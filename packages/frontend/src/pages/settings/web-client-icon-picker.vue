@@ -11,7 +11,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<label v-for="option in options" :key="option.value" :class="[$style.choice, { [$style.selected]: selection === option.value }]">
 			<input v-model="selection" type="radio" :name="id" :value="option.value" :class="$style.radio">
 			<i v-if="option.value === 'random'" class="ti ti-arrows-shuffle" :class="$style.preview" aria-hidden="true"></i>
-			<img v-else :src="`/client-assets/gridspace/client-icons/${option.value}.png`" :class="$style.preview" alt="">
+			<img v-else :src="getWebClientIconUrl(option.value)" :class="$style.preview" alt="">
 			<span :class="$style.label">{{ option.label }}</span>
 		</label>
 	</div>
@@ -21,7 +21,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { computed, useId } from 'vue';
 import type { WebClientIconPreference } from '@/utility/web-client-icon.js';
-import { normalizeWebClientIconPreference, webClientIconNames } from '@/utility/web-client-icon.js';
+import { getWebClientIconUrl, normalizeWebClientIconPreference, webClientIconNames } from '@/utility/web-client-icon.js';
 import { i18n } from '@/i18n.js';
 
 const model = defineModel<WebClientIconPreference>({ required: true });

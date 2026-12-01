@@ -14,8 +14,14 @@ let stopRotation: (() => void) | undefined;
 
 // A shared reactive choice keeps every navigation layout and the favicon together.
 // Keep instance metadata intact: these images belong only to the web client.
-export const webClientIconUrl = computed(() => `/client-assets/gridspace/client-icons/${iconNames[selectedIconIndex.value]}.png`);
-export const webClientFaviconUrl = computed(() => `/client-assets/gridspace/client-icons/${iconNames[selectedIconIndex.value]}-favicon.png`);
+export function getWebClientIconUrl(name: typeof webClientIconNames[number], favicon = false): string {
+	// Updated artwork must bypass the week-long asset cache in all three views.
+	const revision = name === 'tekerets' ? '?v=au0p3ycivywm02ij' : '';
+	return `/client-assets/gridspace/client-icons/${name}${favicon ? '-favicon' : ''}.png${revision}`;
+}
+
+export const webClientIconUrl = computed(() => getWebClientIconUrl(iconNames[selectedIconIndex.value]));
+export const webClientFaviconUrl = computed(() => getWebClientIconUrl(iconNames[selectedIconIndex.value], true));
 
 export function applyWebClientFavicon(document: Document): void {
 	let links = [...document.head.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]')];
