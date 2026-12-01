@@ -125,6 +125,7 @@ describe('web client icon', () => {
 		const preference = ref<WebClientIconPreference>('tekerets');
 		stopRotation = icons.startWebClientIconRotation(document, preference);
 		expect(icons.webClientIconUrl.value).toContain('/tekerets.png');
+		expect(new URL(icons.webClientIconUrl.value, 'https://example.com').searchParams.get('v')).toBe('au0p3ycivywm02ij');
 		expect(document.querySelector('link[rel="icon"]')?.getAttribute('href')).toContain('/tekerets-favicon.png');
 		expect(vi.getTimerCount()).toBe(0);
 		await vi.advanceTimersByTimeAsync(900_000);
@@ -167,7 +168,7 @@ describe('web client icon', () => {
 		const preference = ref('../../outside' as WebClientIconPreference);
 		stopRotation = icons.startWebClientIconRotation(document, preference);
 		expect(icons.normalizeWebClientIconPreference(null)).toBe('random');
-		expect(icons.webClientIconNames.some(name => icons.webClientIconUrl.value.endsWith(`/${name}.png`))).toBe(true);
+		expect(icons.webClientIconNames.some(name => new URL(icons.webClientIconUrl.value, 'https://example.com').pathname.endsWith(`/${name}.png`))).toBe(true);
 		expect(vi.getTimerCount()).toBe(1);
 	});
 });

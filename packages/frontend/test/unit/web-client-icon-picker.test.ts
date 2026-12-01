@@ -20,6 +20,7 @@ test('shows six labeled radio choices with artwork previews and emits fixed/rand
 		global: { stubs: { SearchLabel: { template: '<span><slot/></span>' }, SearchText: { template: '<span><slot/></span>' } } },
 	});
 	expect(view.getAllByRole('radio')).toHaveLength(6);
+	expect(view.container.querySelector('img[src*="tekerets.png"]')?.getAttribute('src')).toBe('/client-assets/gridspace/client-icons/tekerets.png?v=au0p3ycivywm02ij');
 	expect(view.getByRole('radio', { name: 'Random' })).toHaveProperty('checked', true);
 	expect(view.container.querySelectorAll('img')).toHaveLength(5);
 	await fireEvent.click(view.getByRole('radio', { name: '@tekerets artwork' }));
