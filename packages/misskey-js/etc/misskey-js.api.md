@@ -4604,6 +4604,7 @@ export type XriftPreview = {
     startAt?: string;
     endAt?: string;
     eventStatus?: 'upcoming' | 'live' | 'ended' | 'cancelled';
+    eventUrl?: string;
     totalWorlds?: number;
     worlds?: {
         url: string;

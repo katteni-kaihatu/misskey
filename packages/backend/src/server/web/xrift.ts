@@ -59,6 +59,11 @@ function publicWorld(value: unknown, id?: string): JsonObject | null {
 		world.isPublic === true && (world.status == null || world.status === 'ACTIVE') && typeof world.name === 'string' && world.name.trim() ? world : null;
 }
 
+function matchesEventId(event: JsonObject | null, id: string): boolean {
+	return event?.id === id || (event?.seriesId === id && typeof event.id === 'string' &&
+		event.id.startsWith(`${id}::`) && !!date(event.id.slice(id.length + 2)));
+}
+
 export async function fetchXriftSummary(url: string, apiKey: string | null, getJson: (url: string, headers: Record<string, string>) => Promise<unknown>): Promise<XriftSummary | null> {
 	const resource = getXriftResource(url);
 	if (!apiKey || !resource) return null;
@@ -96,9 +101,7 @@ export async function fetchXriftSummary(url: string, apiKey: string | null, getJ
 	try {
 		const plural = resource.type === 'item' ? 'marketplace/items' : resource.type === 'user' ? 'users' : `${resource.type}s`;
 		const data = object(object(await get(`/${plural}/${resource.id}`))?.data);
-		const recurringEvent = resource.type === 'event' && data?.seriesId === resource.id &&
-			typeof data.id === 'string' && data.id.startsWith(`${resource.id}::`) && !!date(data.id.slice(resource.id.length + 2));
-		if (!data || (data.id !== resource.id && !recurringEvent)) throw new Error('Invalid XRift resource');
+		if (!data || !(resource.type === 'event' ? matchesEventId(data, resource.id) : data.id === resource.id)) throw new Error('Invalid XRift resource');
 		if (resource.type === 'event') {
 			if (data.isPublic === false) { summary.xrift.state = 'unavailable'; return summary; }
 			if (typeof data.title !== 'string' || !data.title.trim()) throw new Error('Invalid XRift event');
@@ -160,6 +163,14 @@ export async function fetchXriftSummary(url: string, apiKey: string | null, getJ
 			summary.xrift.maxCapacity = count(data.maxCapacity);
 			if (Array.isArray(data.participants)) {
 				summary.xrift.participantAvatars = data.participants.slice(0, 2).map(participant => xriftImageUrl(object(participant)?.userIconUrl));
+			}
+			if (data.kind === 'EVENT' && typeof data.eventId === 'string' && uuid.test(data.eventId)) {
+				const event = object((await optional(`/events/${data.eventId}`))?.data);
+				if (event && matchesEventId(event, data.eventId) && event.worldId === data.worldId &&
+					event.isPublic !== false && typeof event.title === 'string' && event.title.trim()) {
+					summary.xrift.eventUrl = `https://app.xrift.net/events/${data.eventId}`;
+					summary.thumbnail = xriftImageUrl(event.thumbnailUrl) ?? summary.thumbnail;
+				}
 			}
 		} else {
 			const world = publicWorld(data, resource.id);

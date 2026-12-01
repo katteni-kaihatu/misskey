@@ -42,3 +42,8 @@ export const EventPreview = {
 } satisfies StoryObj<typeof MkXriftPreview>;
 export const EventUpcoming = { ...EventPreview, args: { ...EventPreview.args, summary: { ...EventPreview.args.summary, xrift: { ...EventPreview.args.summary.xrift, eventStatus: 'upcoming', currentUsers: undefined } } } } satisfies StoryObj<typeof MkXriftPreview>;
 export const EventCompact = { ...EventPreview, render: Mobile.render } satisfies StoryObj<typeof MkXriftPreview>;
+export const EventRoom = {
+	...Room,
+	args: { ...Room.args, summary: { ...Room.args.summary, title: 'Music Night 会場', thumbnail: 'https://assets.xrift.net/event-thumbnail.png', xrift: { ...Room.args.summary.xrift, eventUrl: EventPreview.args.url } } },
+} satisfies StoryObj<typeof MkXriftPreview>;
+export const EventRoomCompact = { ...EventRoom, render: Mobile.render } satisfies StoryObj<typeof MkXriftPreview>;

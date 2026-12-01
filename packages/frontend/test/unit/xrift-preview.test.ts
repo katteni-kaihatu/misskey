@@ -7,13 +7,27 @@ import { cleanup, render } from '@testing-library/vue';
 import locales from 'i18n';
 import { updateI18n } from '@/i18n.js';
 import MkXriftPreview from '@/components/MkXriftPreview.vue';
-import { World, Room, Profile, Item, EventPreview } from '@/components/MkXriftPreview.stories.impl.js';
+import { World, Room, Profile, Item, EventPreview, EventRoom } from '@/components/MkXriftPreview.stories.impl.js';
 import { preferState } from '../setup.unit.js';
 
 beforeAll(() => updateI18n(locales['ja-JP']));
 afterEach(cleanup);
 
 describe('XRift cards', () => {
+	test('event instances show the event artwork and both instance and event actions', () => {
+		const view = render(MkXriftPreview, { props: EventRoom.args });
+		expect(view.getByText('イベント会場')).toBeTruthy();
+		expect(view.getByRole('img', { name: 'Music Night 会場' }).getAttribute('src')).toBe(EventRoom.args.summary.thumbnail);
+		expect(view.getByRole('link', { name: 'このインスタンスに参加' }).getAttribute('href')).toBe(EventRoom.args.url);
+		expect(view.getByRole('link', { name: 'イベントを見る' }).getAttribute('href')).toBe(EventRoom.args.summary.xrift.eventUrl);
+	});
+	test.each(['unavailable', 'error'] as const)('event association stays hidden for an %s instance', state => {
+		const summary = { ...EventRoom.args.summary, xrift: { ...EventRoom.args.summary.xrift, state } };
+		const view = render(MkXriftPreview, { props: { ...EventRoom.args, summary } });
+		expect(view.queryByText('イベント会場')).toBeNull();
+		expect(view.queryByRole('link', { name: 'イベントを見る' })).toBeNull();
+		expect(view.queryByRole('img', { name: 'Music Night 会場' })).toBeNull();
+	});
 	test('events show their own title, schedule, attendance and details link', () => {
 		const view = render(MkXriftPreview, { props: EventPreview.args });
 		expect(view.getByText('イベント')).toBeTruthy();

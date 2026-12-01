@@ -13,6 +13,8 @@ const world = { id, name: 'School world', description: 'An afternoon at school.'
 const apiKey = 'xrift_sk_test';
 const itemUrl = `https://app.xrift.net/marketplace/${id}`;
 const item = { ...world, acquireCount: 15, owner: { displayName: 'Item creator' }, sceneUrl: 'https://untrusted.example/remoteEntry.js' };
+const linkedRoom = { id: instanceId, worldId: id, isPublic: true, name: 'Public event room', kind: 'EVENT', eventId: id, currentUsers: 27, world: { ...world, isPublic: false } };
+const linkedEvent = { id, worldId: id, title: 'Music event', thumbnailUrl: `https://assets.xrift.net/events/${id}.png` };
 
 function fixture(overrides: Record<string, unknown> = {}) {
 	const routes: Record<string, unknown> = {
@@ -33,6 +35,29 @@ function fixture(overrides: Record<string, unknown> = {}) {
 }
 
 describe('XRift URL summaries', () => {
+	test('uses the public event thumbnail and link for an event instance without exposing its private venue', async () => {
+		const get = fixture({ [`/instances/${instanceId}`]: { data: linkedRoom }, [`/events/${id}`]: { data: linkedEvent } });
+		const summary = await fetchXriftSummary(`https://app.xrift.net/instance/${instanceId}`, apiKey, get);
+		expect(summary).toMatchObject({ title: linkedRoom.name, description: null, thumbnail: linkedEvent.thumbnailUrl, xrift: { type: 'instance', state: 'available', currentUsers: 27, eventUrl: `https://app.xrift.net/events/${id}` } });
+		expect(summary?.xrift.worldUrl).toBeUndefined();
+		expect(get).toHaveBeenCalledTimes(2);
+	});
+	test.each([403, 404, 429])('a linked event HTTP %i keeps the public room usable', async statusCode => {
+		const get = fixture({ [`/instances/${instanceId}`]: { data: linkedRoom }, [`/events/${id}`]: Object.assign(new Error('Provider failure'), { statusCode }) });
+		const summary = await fetchXriftSummary(`https://app.xrift.net/instance/${instanceId}`, apiKey, get);
+		expect(summary).toMatchObject({ title: linkedRoom.name, thumbnail: null, xrift: { state: 'available' } });
+		expect(summary?.xrift.eventUrl).toBeUndefined();
+	});
+	test.each([{ id: ownerId }, { worldId: ownerId }, { isPublic: false }])('does not attach an inaccessible or mismatched event %j', async override => {
+		const get = fixture({ [`/instances/${instanceId}`]: { data: linkedRoom }, [`/events/${id}`]: { data: { ...linkedEvent, ...override } } });
+		const summary = await fetchXriftSummary(`https://app.xrift.net/instance/${instanceId}`, apiKey, get);
+		expect(summary?.thumbnail).toBeNull();
+		expect(summary?.xrift.eventUrl).toBeUndefined();
+	});
+	test('recognizes a linked recurring event returned as an occurrence', async () => {
+		const get = fixture({ [`/instances/${instanceId}`]: { data: linkedRoom }, [`/events/${id}`]: { data: { ...linkedEvent, id: `${id}::2026-12-01T13:30:00Z`, seriesId: id } } });
+		expect((await fetchXriftSummary(`https://app.xrift.net/instance/${instanceId}`, apiKey, get))?.xrift.eventUrl).toBe(`https://app.xrift.net/events/${id}`);
+	});
 	test('a public room can use a private world without exposing the world metadata', async () => {
 		const get = fixture({ [`/instances/${instanceId}`]: { data: {
 			id: instanceId, worldId: id, isPublic: true, name: 'Public event room', currentUsers: 27,

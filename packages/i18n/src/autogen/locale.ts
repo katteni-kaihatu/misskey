@@ -15846,6 +15846,10 @@ export interface Locale extends ILocale {
          */
         "event": string;
         /**
+         * イベント会場
+         */
+        "eventRoom": string;
+        /**
          * イベントを見る
          */
         "viewEvent": string;
