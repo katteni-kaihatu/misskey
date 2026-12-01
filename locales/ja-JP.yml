@@ -4216,6 +4216,7 @@ _doom:
 _xriftPreview:
   world: "ワールド"
   event: "イベント"
+  eventRoom: "イベント会場"
   viewEvent: "イベントを見る"
   eventUpcoming: "開催予定"
   eventEnded: "終了"

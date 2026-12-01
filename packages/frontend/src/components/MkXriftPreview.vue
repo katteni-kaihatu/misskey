@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <div :class="$style.root">
-	<article :class="[$style.card, { [$style.landscape]: type !== 'user', [$style.eventCard]: type === 'event', [$style.profileSize]: type === 'user', [$style.profile]: type === 'user' && state === 'available' && !loading, [$style.live]: isLive }]" :aria-busy="loading">
+	<article :class="[$style.card, { [$style.landscape]: type !== 'user', [$style.eventCard]: type === 'event' || isEventRoom, [$style.profileSize]: type === 'user', [$style.profile]: type === 'user' && state === 'available' && !loading, [$style.live]: isLive }]" :aria-busy="loading">
 		<div v-if="type !== 'user' || state !== 'available' || loading" :class="$style.brandCorner" role="img" aria-label="XRift">
 			<img :class="[$style.brand, $style.brandFull]" src="/client-assets/xrift/logo-white.svg" alt="" aria-hidden="true" width="886" height="259"/>
 			<img :class="$style.brandCompact" src="/client-assets/xrift/symbol-white.svg" alt="" aria-hidden="true" width="262" height="259"/>
@@ -68,7 +68,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<div :class="$style.brandRow">
 						<span :class="[$style.type, { [$style.activeType]: isLive }]">
 							<i v-if="type === 'world'" class="ti ti-world" aria-hidden="true"></i>
-							<i v-else-if="type === 'instance'" class="ti ti-users" aria-hidden="true"></i>
+							<i v-else-if="type === 'instance'" :class="isEventRoom ? 'ti ti-calendar-event' : 'ti ti-users'" aria-hidden="true"></i>
 							<i v-else-if="type === 'item'" class="ti ti-package" aria-hidden="true"></i>
 							<i v-else-if="type === 'event'" class="ti ti-calendar-event" aria-hidden="true"></i>
 							<i v-else class="ti ti-user" aria-hidden="true"></i>
@@ -82,8 +82,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 					</p>
 					<p v-if="message" :class="[$style.description, { [$style.stateMessage]: state !== 'available' }]">{{ message }}</p>
 					<div :class="$style.footer">
-						<div :class="$style.actions">
+						<div :class="[$style.actions, { [$style.eventActions]: isEventRoom }]">
 							<a :href="url" target="_blank" rel="nofollow noopener" :class="[$style.button, { [$style.primary]: state === 'available' }]">{{ actionLabel }}</a>
+							<a v-if="isEventRoom" :href="data?.eventUrl" target="_blank" rel="nofollow noopener" :class="$style.button">{{ i18n.ts._xriftPreview.viewEvent }}</a>
 						</div>
 					</div>
 				</template>
@@ -132,12 +133,13 @@ function scrollWorlds(direction: number): void {
 }
 
 const state = computed(() => props.failed ? 'error' : data.value?.state ?? 'available');
+const isEventRoom = computed(() => props.type === 'instance' && state.value === 'available' && !props.loading && Boolean(data.value?.eventUrl));
 const isLive = computed(() => (props.type === 'instance' || (props.type === 'event' && data.value?.eventStatus === 'live')) && state.value === 'available' && data.value != null && !props.loading);
 const hideImages = computed(() => props.summary?.sensitive === true || prefer.s.dataSaver.urlPreviewThumbnail);
 const imageFailed = ref(false);
 const imageVisible = computed(() => !hideImages.value && !imageFailed.value && Boolean(props.summary?.thumbnail));
 const format = (value: number): string => value.toLocaleString();
-const typeLabel = computed(() => props.type === 'world' ? i18n.ts._xriftPreview.world : props.type === 'instance' ? i18n.ts._xriftPreview.room : props.type === 'event' ? i18n.ts._xriftPreview.event : props.type === 'item' ? i18n.ts._xriftPreview.item : i18n.ts._xriftPreview.user);
+const typeLabel = computed(() => props.type === 'world' ? i18n.ts._xriftPreview.world : props.type === 'instance' ? (isEventRoom.value ? i18n.ts._xriftPreview.eventRoom : i18n.ts._xriftPreview.room) : props.type === 'event' ? i18n.ts._xriftPreview.event : props.type === 'item' ? i18n.ts._xriftPreview.item : i18n.ts._xriftPreview.user);
 const eventStatusLabel = computed(() => {
 	if (props.type !== 'event') return null;
 	return data.value?.eventStatus === 'live' ? i18n.ts._xriftPreview.active
@@ -312,6 +314,7 @@ function hideFailedImage(event: Event): void {
 }
 @container (max-width: 480px) {
 	.description:not(.stateMessage) { display: none; }
+	.eventActions { flex-direction: column; }
 }
 @container (max-width: 420px) {
 	.card { grid-template-columns: 35% minmax(0, 1fr); font-size: 12px; }
