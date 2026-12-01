@@ -4609,7 +4609,7 @@ type VerifyEmailRequest = operations['verify-email']['requestBody']['content']['
 
 // @public (undocumented)
 export type XriftPreview = {
-    type: 'world' | 'instance' | 'user' | 'item';
+    type: 'world' | 'instance' | 'user' | 'item' | 'event';
     state: 'available' | 'unavailable' | 'error';
     creator: string | null;
     worldUrl?: string;
@@ -4621,6 +4621,9 @@ export type XriftPreview = {
     maxCapacity?: number;
     participantAvatars?: (string | null)[];
     createdAt?: string;
+    startAt?: string;
+    endAt?: string;
+    eventStatus?: 'upcoming' | 'live' | 'ended' | 'cancelled';
     totalWorlds?: number;
     worlds?: {
         url: string;

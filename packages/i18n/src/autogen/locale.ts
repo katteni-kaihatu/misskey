@@ -15854,6 +15854,30 @@ export interface Locale extends ILocale {
          */
         "world": string;
         /**
+         * イベント
+         */
+        "event": string;
+        /**
+         * イベントを見る
+         */
+        "viewEvent": string;
+        /**
+         * 開催予定
+         */
+        "eventUpcoming": string;
+        /**
+         * 終了
+         */
+        "eventEnded": string;
+        /**
+         * 中止
+         */
+        "eventCancelled": string;
+        /**
+         * このイベントは利用できません
+         */
+        "eventUnavailable": string;
+        /**
          * アイテム
          */
         "item": string;

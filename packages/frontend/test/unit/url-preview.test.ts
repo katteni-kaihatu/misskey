@@ -89,6 +89,16 @@ describe('MkUrlPreview', () => {
 		assert.isNull(result.container.querySelector('iframe'));
 	});
 
+	test('renders the dedicated XRift event card for an events URL', async () => {
+		const result = await renderPreviewBy({
+			url: 'https://app.xrift.net/events/3854e7de-a41d-485d-973c-3b6fc6cafeba', title: 'Music event',
+			xrift: { type: 'event', state: 'available', creator: null, eventStatus: 'live', currentUsers: 27 },
+		});
+		assert.isNotNull(result.getByRole('link', { name: 'イベントを見る' }));
+		assert.isNotNull(result.getByText('Music event'));
+		assert.isNull(result.container.querySelector('iframe'));
+	});
+
 	test.each(['medium', 'tiny', 'original', 'blur', 'medium/', 'medium?download=1#image'])('Renders a Catalyst direct image (%s) without fetching a page preview', (variant) => {
 		const url = `${catalystImageBase}/${variant}`;
 		const result = render(MkUrlPreview, { props: { url }, global: { directives, components } });

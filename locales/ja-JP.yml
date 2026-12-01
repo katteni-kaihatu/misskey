@@ -4215,6 +4215,12 @@ _doom:
   saveImage: "結果画像を保存"
 _xriftPreview:
   world: "ワールド"
+  event: "イベント"
+  viewEvent: "イベントを見る"
+  eventUpcoming: "開催予定"
+  eventEnded: "終了"
+  eventCancelled: "中止"
+  eventUnavailable: "このイベントは利用できません"
   item: "アイテム"
   room: "インスタンス"
   participants: "{current}/{max}人"
