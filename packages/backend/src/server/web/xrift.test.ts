@@ -33,6 +33,61 @@ function fixture(overrides: Record<string, unknown> = {}) {
 }
 
 describe('XRift URL summaries', () => {
+	test('a public room can use a private world without exposing the world metadata', async () => {
+		const get = fixture({ [`/instances/${instanceId}`]: { data: {
+			id: instanceId, worldId: id, isPublic: true, name: 'Public event room', currentUsers: 27,
+			world: { ...world, isPublic: false, name: 'Private world', description: 'Private description' },
+		} } });
+		const summary = await fetchXriftSummary(`https://app.xrift.net/instance/${instanceId}`, apiKey, get);
+		expect(summary).toMatchObject({ title: 'Public event room', description: null, thumbnail: null, xrift: { state: 'available', currentUsers: 27 } });
+		expect(summary?.xrift.worldUrl).toBeUndefined();
+		expect(get).toHaveBeenCalledTimes(1);
+	});
+	test('a public room survives an unavailable public-world endpoint', async () => {
+		const get = fixture({
+			[`/instances/${instanceId}`]: { data: { id: instanceId, worldId: id, isPublic: true, name: 'Open room' } },
+			[`/worlds/${id}`]: Object.assign(new Error('World not found'), { statusCode: 404 }),
+		});
+		expect(await fetchXriftSummary(`https://app.xrift.net/instance/${instanceId}`, apiKey, get)).toMatchObject({ title: 'Open room', xrift: { state: 'available' } });
+		expect(get).toHaveBeenCalledTimes(2);
+	});
+	test('an explicitly private room stays hidden even if a stale public list contains it', async () => {
+		const get = fixture({ [`/instances/${instanceId}`]: { data: { id: instanceId, worldId: id, isPublic: false, name: 'Private room', world } } });
+		expect(await fetchXriftSummary(`https://app.xrift.net/instance/${instanceId}`, apiKey, get)).toMatchObject({ title: null, xrift: { state: 'unavailable' } });
+		expect(get).toHaveBeenCalledTimes(1);
+	});
+	test('maps a public event independently of its private venue', async () => {
+		const get = fixture({ [`/events/${id}`]: { data: {
+			id, title: 'Music night', description: 'Welcome', status: 'live', currentUsers: 27,
+			startAt: '2026-12-01T13:30:00Z', endAt: '2026-12-01T15:00:00Z',
+			thumbnailUrl: `https://assets.xrift.net/events/${id}.png`, owner: { displayName: 'Event host' },
+			world: { ...world, isPublic: false, name: 'Private venue' },
+		} } });
+		const summary = await fetchXriftSummary(`https://app.xrift.net/events/${id}?share=1`, apiKey, get);
+		expect(summary).toMatchObject({ title: 'Music night', description: 'Welcome', xrift: { type: 'event', state: 'available', creator: 'Event host', eventStatus: 'live', currentUsers: 27, startAt: '2026-12-01T13:30:00.000Z', endAt: '2026-12-01T15:00:00.000Z' } });
+		expect(summary?.xrift.worldUrl).toBeUndefined();
+		expect(JSON.stringify(summary)).not.toContain('Private venue');
+		expect(get).toHaveBeenCalledExactlyOnceWith(`https://api.xrift.net/api/public/v1/events/${id}`, { Authorization: `Bearer ${apiKey}` });
+	});
+	test.each(['upcoming', 'ended', 'cancelled'])('an event with status %s omits stale attendance', async status => {
+		const get = fixture({ [`/events/${id}`]: { data: { id, title: 'Event', status, currentUsers: 27 } } });
+		const summary = await fetchXriftSummary(`https://app.xrift.net/events/${id}`, apiKey, get);
+		expect(summary?.xrift.eventStatus).toBe(status);
+		expect(summary?.xrift.currentUsers).toBeUndefined();
+	});
+	test('accepts a recurring occurrence returned for its series and omits malformed optional event fields', async () => {
+		const get = fixture({ [`/events/${id}`]: { data: { id: `${id}::2026-12-01T13:30:00.000Z`, seriesId: id, title: 'Recurring event', startAt: 'bad date', thumbnailUrl: 'https://untrusted.example/photo', status: 'other' } } });
+		const summary = await fetchXriftSummary(`https://app.xrift.net/events/${id}`, apiKey, get);
+		expect(summary).toMatchObject({ title: 'Recurring event', thumbnail: null, xrift: { type: 'event', state: 'available' } });
+		expect(summary?.xrift.startAt).toBeUndefined();
+		expect(summary?.xrift.eventStatus).toBeUndefined();
+	});
+	test.each([404, 403, 429])('event HTTP %i does not expose provider details', async statusCode => {
+		const get = fixture({ [`/events/${id}`]: Object.assign(new Error('xrift_sk_secret'), { statusCode }) });
+		const summary = await fetchXriftSummary(`https://app.xrift.net/events/${id}`, apiKey, get);
+		expect(summary?.xrift.state).toBe(statusCode === 404 ? 'unavailable' : 'error');
+		expect(JSON.stringify(summary)).not.toContain('xrift_sk_secret');
+	});
 	test('maps documented world, creator, statistics and instance count without an iframe', async () => {
 		const get = fixture();
 		const summary = await fetchXriftSummary(`${worldUrl}/?source=share#world`, apiKey, get);
