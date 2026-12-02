@@ -32,3 +32,18 @@ export const Error = { ...World, args: { ...World.args, summary: null, failed: t
 export const Item = { ...World, args: { ...World.args, type: 'item', url: url.replace('/world/', '/marketplace/'), summary: { ...summary, title: 'Picture Frame', description: '写真を飾れる額縁。ワールドに置いて、お気に入りの写真を展示できます。', xrift: { type: 'item', state: 'available', creator: 'Item creator', acquireCount: 42 } } } } satisfies StoryObj<typeof MkXriftPreview>;
 
 export const ProfileWithoutWorlds = { ...Profile, args: { ...Profile.args, summary: { ...Profile.args.summary, xrift: { ...Profile.args.summary.xrift, totalWorlds: 0, worlds: [] } } } } satisfies StoryObj<typeof MkXriftPreview>;
+
+export const EventPreview = {
+	...World,
+	args: {
+		...World.args, type: 'event', url: url.replace('/world/', '/events/'),
+		summary: { ...summary, title: 'XRift Music Night', description: '音楽を楽しむイベントです。', xrift: { type: 'event', state: 'available', creator: 'イベント主催者', eventStatus: 'live', currentUsers: 27, startAt: '2026-12-01T13:30:00.000Z', endAt: '2026-12-01T15:00:00.000Z' } },
+	},
+} satisfies StoryObj<typeof MkXriftPreview>;
+export const EventUpcoming = { ...EventPreview, args: { ...EventPreview.args, summary: { ...EventPreview.args.summary, xrift: { ...EventPreview.args.summary.xrift, eventStatus: 'upcoming', currentUsers: undefined } } } } satisfies StoryObj<typeof MkXriftPreview>;
+export const EventCompact = { ...EventPreview, render: Mobile.render } satisfies StoryObj<typeof MkXriftPreview>;
+export const EventRoom = {
+	...Room,
+	args: { ...Room.args, summary: { ...Room.args.summary, title: 'Music Night 会場', thumbnail: 'https://assets.xrift.net/event-thumbnail.png', xrift: { ...Room.args.summary.xrift, eventUrl: EventPreview.args.url } } },
+} satisfies StoryObj<typeof MkXriftPreview>;
+export const EventRoomCompact = { ...EventRoom, render: Mobile.render } satisfies StoryObj<typeof MkXriftPreview>;

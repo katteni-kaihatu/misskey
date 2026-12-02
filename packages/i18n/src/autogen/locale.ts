@@ -10277,6 +10277,18 @@ export interface Locale extends ILocale {
     };
     "_permissions": {
         /**
+         * アプリから自分のホームタイムラインを読む
+         */
+        "read:gridspace-client-timeline": string;
+        /**
+         * アプリから自分の通知を読む（既読にはしない）
+         */
+        "read:gridspace-client-notifications": string;
+        /**
+         * アプリから連携先のタイムライン・通知と、許可された限定投稿を読む
+         */
+        "read:gridspace-client-private": string;
+        /**
          * アカウントの情報を見る
          */
         "read:account": string;
@@ -15841,6 +15853,34 @@ export interface Locale extends ILocale {
          * ワールド
          */
         "world": string;
+        /**
+         * イベント
+         */
+        "event": string;
+        /**
+         * イベント会場
+         */
+        "eventRoom": string;
+        /**
+         * イベントを見る
+         */
+        "viewEvent": string;
+        /**
+         * 開催予定
+         */
+        "eventUpcoming": string;
+        /**
+         * 終了
+         */
+        "eventEnded": string;
+        /**
+         * 中止
+         */
+        "eventCancelled": string;
+        /**
+         * このイベントは利用できません
+         */
+        "eventUnavailable": string;
         /**
          * アイテム
          */

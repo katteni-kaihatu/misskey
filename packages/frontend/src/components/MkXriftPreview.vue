@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <div :class="$style.root">
-	<article :class="[$style.card, { [$style.landscape]: type !== 'user', [$style.profileSize]: type === 'user', [$style.profile]: type === 'user' && state === 'available' && !loading, [$style.live]: isLive }]" :aria-busy="loading">
+	<article :class="[$style.card, { [$style.landscape]: type !== 'user', [$style.eventCard]: type === 'event' || isEventRoom, [$style.profileSize]: type === 'user', [$style.profile]: type === 'user' && state === 'available' && !loading, [$style.live]: isLive }]" :aria-busy="loading">
 		<div v-if="type !== 'user' || state !== 'available' || loading" :class="$style.brandCorner" role="img" aria-label="XRift">
 			<img :class="[$style.brand, $style.brandFull]" src="/client-assets/xrift/logo-white.svg" alt="" aria-hidden="true" width="886" height="259"/>
 			<img :class="$style.brandCompact" src="/client-assets/xrift/symbol-white.svg" alt="" aria-hidden="true" width="262" height="259"/>
@@ -68,20 +68,23 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<div :class="$style.brandRow">
 						<span :class="[$style.type, { [$style.activeType]: isLive }]">
 							<i v-if="type === 'world'" class="ti ti-world" aria-hidden="true"></i>
-							<i v-else-if="type === 'instance'" class="ti ti-users" aria-hidden="true"></i>
+							<i v-else-if="type === 'instance'" :class="isEventRoom ? 'ti ti-calendar-event' : 'ti ti-users'" aria-hidden="true"></i>
 							<i v-else-if="type === 'item'" class="ti ti-package" aria-hidden="true"></i>
+							<i v-else-if="type === 'event'" class="ti ti-calendar-event" aria-hidden="true"></i>
 							<i v-else class="ti ti-user" aria-hidden="true"></i>
 							<span>{{ typeLabel }}</span>
 						</span>
+						<span v-if="state === 'available' && eventStatusLabel" :class="$style.type">{{ eventStatusLabel }}</span>
 					</div>
 					<h3 :class="$style.title">{{ heading }}</h3>
-					<p v-if="state === 'available' && (data?.creator || metaDetail)" :class="[$style.meta, { [$style.instanceMeta]: isLive }]">
+					<p v-if="state === 'available' && (data?.creator || metaDetail)" :class="[$style.meta, { [$style.instanceMeta]: type === 'instance' && isLive, [$style.eventMeta]: type === 'event' }]">
 						<span v-if="data?.creator" :class="$style.creator">{{ data.creator }}</span><span v-if="data?.creator && metaDetail" :class="$style.metaSeparator" aria-hidden="true"> · </span><span v-if="metaDetail" :class="$style.metaDetail">{{ metaDetail }}</span>
 					</p>
 					<p v-if="message" :class="[$style.description, { [$style.stateMessage]: state !== 'available' }]">{{ message }}</p>
 					<div :class="$style.footer">
-						<div :class="$style.actions">
+						<div :class="[$style.actions, { [$style.eventActions]: isEventRoom }]">
 							<a :href="url" target="_blank" rel="nofollow noopener" :class="[$style.button, { [$style.primary]: state === 'available' }]">{{ actionLabel }}</a>
+							<a v-if="isEventRoom" :href="data?.eventUrl" target="_blank" rel="nofollow noopener" :class="$style.button">{{ i18n.ts._xriftPreview.viewEvent }}</a>
 						</div>
 					</div>
 				</template>
@@ -130,15 +133,23 @@ function scrollWorlds(direction: number): void {
 }
 
 const state = computed(() => props.failed ? 'error' : data.value?.state ?? 'available');
-const isLive = computed(() => props.type === 'instance' && state.value === 'available' && data.value != null && !props.loading);
+const isEventRoom = computed(() => props.type === 'instance' && state.value === 'available' && !props.loading && Boolean(data.value?.eventUrl));
+const isLive = computed(() => (props.type === 'instance' || (props.type === 'event' && data.value?.eventStatus === 'live')) && state.value === 'available' && data.value != null && !props.loading);
 const hideImages = computed(() => props.summary?.sensitive === true || prefer.s.dataSaver.urlPreviewThumbnail);
 const imageFailed = ref(false);
 const imageVisible = computed(() => !hideImages.value && !imageFailed.value && Boolean(props.summary?.thumbnail));
 const format = (value: number): string => value.toLocaleString();
-const typeLabel = computed(() => props.type === 'world' ? i18n.ts._xriftPreview.world : props.type === 'instance' ? i18n.ts._xriftPreview.room : props.type === 'item' ? i18n.ts._xriftPreview.item : i18n.ts._xriftPreview.user);
+const typeLabel = computed(() => props.type === 'world' ? i18n.ts._xriftPreview.world : props.type === 'instance' ? (isEventRoom.value ? i18n.ts._xriftPreview.eventRoom : i18n.ts._xriftPreview.room) : props.type === 'event' ? i18n.ts._xriftPreview.event : props.type === 'item' ? i18n.ts._xriftPreview.item : i18n.ts._xriftPreview.user);
+const eventStatusLabel = computed(() => {
+	if (props.type !== 'event') return null;
+	return data.value?.eventStatus === 'live' ? i18n.ts._xriftPreview.active
+		: data.value?.eventStatus === 'upcoming' ? i18n.ts._xriftPreview.eventUpcoming
+		: data.value?.eventStatus === 'ended' ? i18n.ts._xriftPreview.eventEnded
+		: data.value?.eventStatus === 'cancelled' ? i18n.ts._xriftPreview.eventCancelled : null;
+});
 const heading = computed(() => {
 	if (state.value === 'error') return i18n.ts._xriftPreview.error;
-	if (state.value === 'unavailable') return props.type === 'world' ? i18n.ts._xriftPreview.worldUnavailable : props.type === 'instance' ? i18n.ts._xriftPreview.roomUnavailable : props.type === 'item' ? i18n.ts._xriftPreview.itemUnavailable : i18n.ts._xriftPreview.userUnavailable;
+	if (state.value === 'unavailable') return props.type === 'world' ? i18n.ts._xriftPreview.worldUnavailable : props.type === 'instance' ? i18n.ts._xriftPreview.roomUnavailable : props.type === 'event' ? i18n.ts._xriftPreview.eventUnavailable : props.type === 'item' ? i18n.ts._xriftPreview.itemUnavailable : i18n.ts._xriftPreview.userUnavailable;
 	return props.summary?.title ?? 'XRift';
 });
 const message = computed(() => {
@@ -152,6 +163,7 @@ const actionLabel = computed(() => {
 	if (state.value !== 'available') return i18n.ts._xriftPreview.open;
 	if (props.type === 'user') return i18n.ts._xriftPreview.viewProfile;
 	if (props.type === 'item') return i18n.ts._xriftPreview.viewItem;
+	if (props.type === 'event') return i18n.ts._xriftPreview.viewEvent;
 	if (props.type === 'instance') return isLive.value ? i18n.ts._xriftPreview.joinRoom : i18n.ts._xriftPreview.open;
 	return i18n.ts._xriftPreview.enter;
 });
@@ -163,7 +175,15 @@ const elapsed = computed(() => {
 	if (!Number.isFinite(minutes)) return null;
 	return minutes < 60 ? i18n.tsx._xriftPreview.minutes({ count: format(minutes) }) : i18n.tsx._xriftPreview.hoursMinutes({ hours: format(Math.floor(minutes / 60)), minutes: format(minutes % 60) });
 });
-const metaDetail = computed(() => isLive.value && elapsed.value
+const eventSchedule = computed(() => {
+	if (props.type !== 'event' || !data.value?.startAt) return null;
+	const start = new Date(data.value.startAt);
+	if (!Number.isFinite(start.getTime())) return null;
+	const options = { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' } as const;
+	const end = data.value.endAt ? new Date(data.value.endAt) : null;
+	return start.toLocaleString(undefined, options) + (end && Number.isFinite(end.getTime()) ? ` – ${end.toLocaleString(undefined, options)}` : '');
+});
+const metaDetail = computed(() => props.type === 'event' ? eventSchedule.value : isLive.value && elapsed.value
 	? i18n.tsx._xriftPreview.startedAgo({ time: elapsed.value })
 	: props.type === 'item' && data.value?.acquireCount != null ? i18n.tsx._xriftPreview.acquisitions({ count: format(data.value.acquireCount) })
 	: data.value?.totalVisits != null ? i18n.tsx._xriftPreview.visits({ count: format(data.value.totalVisits) }) : null);
@@ -205,6 +225,7 @@ function hideFailedImage(event: Event): void {
 	font-size: 14px;
 	&.live { border-color: var(--xrift-live); }
 	&.landscape { aspect-ratio: 20 / 9; }
+	&.eventCard { aspect-ratio: auto; min-height: 200px; }
 }
 .visual {
 	position: relative;
@@ -213,6 +234,7 @@ function hideFailedImage(event: Event): void {
 	background: var(--xrift-visual);
 	> img { display: block; width: 100%; height: 100%; object-fit: cover; }
 }
+.eventCard .visual > img { position: absolute; inset: 0; }
 .visualIcon { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 28px; color: var(--xrift-muted); }
 .occupancy { position: absolute; left: 12px; bottom: 12px; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 24px); box-sizing: border-box; padding: 5px 9px; border: 1px solid var(--xrift-border); border-radius: 999px; background: var(--xrift-visual); font-size: 12px; font-weight: bold; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .participantAvatars { display: flex; align-items: center; padding-left: 5px; }
@@ -230,6 +252,12 @@ function hideFailedImage(event: Event): void {
 .activeType { color: var(--xrift-visual); background: var(--xrift-active); border-color: transparent; }
 .title { flex-shrink: 0; margin: 0; font-size: 1.35em; line-height: 1.35; font-weight: 750; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .meta { flex-shrink: 0; margin: 0; color: var(--xrift-muted); font-size: 0.83em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eventMeta {
+	white-space: normal;
+	.creator { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.metaSeparator { display: none; }
+	.metaDetail { display: block; }
+}
 .instanceMeta { display: flex; align-items: baseline; gap: 3px; .creator { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .metaDetail { flex-shrink: 0; } }
 .description { min-height: 0; margin: 0; font-size: 0.9em; line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .footer { display: flex; flex-shrink: 0; flex-direction: column; gap: 6px; margin-top: auto; }
@@ -286,6 +314,7 @@ function hideFailedImage(event: Event): void {
 }
 @container (max-width: 480px) {
 	.description:not(.stateMessage) { display: none; }
+	.eventActions { flex-direction: column; }
 }
 @container (max-width: 420px) {
 	.card { grid-template-columns: 35% minmax(0, 1fr); font-size: 12px; }

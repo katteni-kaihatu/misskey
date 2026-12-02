@@ -7,13 +7,54 @@ import { cleanup, render } from '@testing-library/vue';
 import locales from 'i18n';
 import { updateI18n } from '@/i18n.js';
 import MkXriftPreview from '@/components/MkXriftPreview.vue';
-import { World, Room, Profile, Item } from '@/components/MkXriftPreview.stories.impl.js';
+import { World, Room, Profile, Item, EventPreview, EventRoom } from '@/components/MkXriftPreview.stories.impl.js';
 import { preferState } from '../setup.unit.js';
 
 beforeAll(() => updateI18n(locales['ja-JP']));
 afterEach(cleanup);
 
 describe('XRift cards', () => {
+	test('event instances show the event artwork and both instance and event actions', () => {
+		const view = render(MkXriftPreview, { props: EventRoom.args });
+		expect(view.getByText('イベント会場')).toBeTruthy();
+		expect(view.getByRole('img', { name: 'Music Night 会場' }).getAttribute('src')).toBe(EventRoom.args.summary.thumbnail);
+		expect(view.getByRole('link', { name: 'このインスタンスに参加' }).getAttribute('href')).toBe(EventRoom.args.url);
+		expect(view.getByRole('link', { name: 'イベントを見る' }).getAttribute('href')).toBe(EventRoom.args.summary.xrift.eventUrl);
+	});
+	test.each(['unavailable', 'error'] as const)('event association stays hidden for an %s instance', state => {
+		const summary = { ...EventRoom.args.summary, xrift: { ...EventRoom.args.summary.xrift, state } };
+		const view = render(MkXriftPreview, { props: { ...EventRoom.args, summary } });
+		expect(view.queryByText('イベント会場')).toBeNull();
+		expect(view.queryByRole('link', { name: 'イベントを見る' })).toBeNull();
+		expect(view.queryByRole('img', { name: 'Music Night 会場' })).toBeNull();
+	});
+	test('events show their own title, schedule, attendance and details link', () => {
+		const view = render(MkXriftPreview, { props: EventPreview.args });
+		expect(view.getByText('イベント')).toBeTruthy();
+		expect(view.getByText('開催中')).toBeTruthy();
+		expect(view.getByText('27人')).toBeTruthy();
+		expect(view.getByRole('heading', { name: 'XRift Music Night' })).toBeTruthy();
+		expect(view.getByRole('link', { name: 'イベントを見る' }).getAttribute('href')).toBe(EventPreview.args.url);
+		const schedule = new Date(EventPreview.args.summary.xrift.startAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+		expect(view.container.textContent).toContain(schedule);
+		expect(view.queryByRole('link', { name: 'このインスタンスに参加' })).toBeNull();
+	});
+	test.each([['upcoming', '開催予定'], ['ended', '終了'], ['cancelled', '中止']] as const)('event status %s keeps a details link without live attendance', (eventStatus, label) => {
+		const summary = { ...EventPreview.args.summary, xrift: { ...EventPreview.args.summary.xrift, eventStatus } };
+		const view = render(MkXriftPreview, { props: { ...EventPreview.args, summary } });
+		expect(view.getByText(label)).toBeTruthy();
+		expect(view.queryByText('27人')).toBeNull();
+		expect(view.getByRole('link', { name: 'イベントを見る' })).toBeTruthy();
+	});
+	test('unavailable events hide cached metadata and retain a direct link', () => {
+		const summary = { ...EventPreview.args.summary, xrift: { ...EventPreview.args.summary.xrift, state: 'unavailable' as const } };
+		const view = render(MkXriftPreview, { props: { ...EventPreview.args, summary } });
+		expect(view.getByText('このイベントは利用できません')).toBeTruthy();
+		expect(view.queryByText('XRift Music Night')).toBeNull();
+		expect(view.queryByText('開催中')).toBeNull();
+		expect(view.queryByText('27人')).toBeNull();
+		expect(view.getByRole('link', { name: 'XRiftで開く' }).getAttribute('href')).toBe(EventPreview.args.url);
+	});
 	test('items display their creator, acquisition count and a marketplace link', () => {
 		const view = render(MkXriftPreview, { props: Item.args });
 		expect(view.getByText('アイテム')).toBeTruthy();

@@ -15,9 +15,9 @@ export function getXriftResource(url: string): { type: XriftPreview['type']; id:
 	try {
 		const parsed = new URL(url);
 		if (parsed.origin !== 'https://app.xrift.net' || parsed.username || parsed.password) return null;
-		const match = /^\/(world|instance|user|marketplace)\/([^/]+)\/?$/.exec(parsed.pathname);
+		const match = /^\/(world|instance|user|marketplace|events)\/([^/]+)\/?$/.exec(parsed.pathname);
 		if (!match || !uuid.test(match[2])) return null;
-		const type = match[1] === 'marketplace' ? 'item' : match[1] as XriftPreview['type'];
+		const type = match[1] === 'marketplace' ? 'item' : match[1] === 'events' ? 'event' : match[1] as XriftPreview['type'];
 		const id = match[2].toLowerCase();
 		return { type, id, url: `https://app.xrift.net/${match[1]}/${id}` };
 	} catch {
@@ -59,6 +59,11 @@ function publicWorld(value: unknown, id?: string): JsonObject | null {
 		world.isPublic === true && (world.status == null || world.status === 'ACTIVE') && typeof world.name === 'string' && world.name.trim() ? world : null;
 }
 
+function matchesEventId(event: JsonObject | null, id: string): boolean {
+	return event?.id === id || (event?.seriesId === id && typeof event.id === 'string' &&
+		event.id.startsWith(`${id}::`) && !!date(event.id.slice(id.length + 2)));
+}
+
 export async function fetchXriftSummary(url: string, apiKey: string | null, getJson: (url: string, headers: Record<string, string>) => Promise<unknown>): Promise<XriftSummary | null> {
 	const resource = getXriftResource(url);
 	if (!apiKey || !resource) return null;
@@ -96,8 +101,24 @@ export async function fetchXriftSummary(url: string, apiKey: string | null, getJ
 	try {
 		const plural = resource.type === 'item' ? 'marketplace/items' : resource.type === 'user' ? 'users' : `${resource.type}s`;
 		const data = object(object(await get(`/${plural}/${resource.id}`))?.data);
-		if (!data || data.id !== resource.id) throw new Error('Invalid XRift resource');
-		if (resource.type === 'item') {
+		if (!data || !(resource.type === 'event' ? matchesEventId(data, resource.id) : data.id === resource.id)) throw new Error('Invalid XRift resource');
+		if (resource.type === 'event') {
+			if (data.isPublic === false) { summary.xrift.state = 'unavailable'; return summary; }
+			if (typeof data.title !== 'string' || !data.title.trim()) throw new Error('Invalid XRift event');
+			summary.title = data.title;
+			summary.description = typeof data.description === 'string' ? data.description : null;
+			summary.thumbnail = xriftImageUrl(data.thumbnailUrl);
+			const owner = object(data.owner);
+			summary.xrift.creator = typeof owner?.displayName === 'string' ? owner.displayName : null;
+			summary.xrift.startAt = date(data.startAt);
+			summary.xrift.endAt = date(data.endAt);
+			if (['upcoming', 'live', 'ended', 'cancelled'].includes(data.status as string)) {
+				summary.xrift.eventStatus = data.status as XriftPreview['eventStatus'];
+			}
+			if (data.status === 'live') summary.xrift.currentUsers = count(data.currentUsers);
+			// The event is public independently of its venue. Do not copy the
+			// embedded world: it may contain private or unpublished world data.
+		} else if (resource.type === 'item') {
 			if (data.isPublic !== true || data.status !== 'ACTIVE') { summary.xrift.state = 'unavailable'; return summary; }
 			if (typeof data.name !== 'string' || !data.name.trim()) throw new Error('Invalid XRift item');
 			summary.title = data.name;
@@ -121,24 +142,35 @@ export async function fetchXriftSummary(url: string, apiKey: string | null, getJ
 			}
 		} else if (resource.type === 'instance') {
 			if (typeof data.worldId !== 'string' || !uuid.test(data.worldId)) throw new Error('Invalid XRift instance');
-			// Details alone do not establish that a room is public. Bound the
-			// search to avoid draining the provider quota on unusually large worlds.
-			let isPublic = false;
-			for (let offset = 0; offset < 250; offset += 50) {
+			// Older detail responses omit public visibility. Keep the bounded
+			// public-list check as a fallback, but honor an explicit denial.
+			let isPublic = data.isPublic === true;
+			if (data.isPublic === false) { summary.xrift.state = 'unavailable'; return summary; }
+			for (let offset = 0; data.isPublic == null && offset < 250; offset += 50) {
 				const page = object(await get(`/worlds/${data.worldId}/instances?limit=50&offset=${offset}`));
 				if (!Array.isArray(page?.data)) throw new Error('Invalid XRift instance list');
 				if (page.data.some(item => object(item)?.id === resource.id && object(item)?.worldId === data.worldId)) { isPublic = true; break; }
 				if (page.data.length < 50) break;
 			}
 			if (!isPublic) { summary.xrift.state = 'unavailable'; return summary; }
-			const world = publicWorld(object(await get(`/worlds/${data.worldId}`))?.data, data.worldId);
-			if (!world) { summary.xrift.state = 'unavailable'; return summary; }
-			await fillWorld(world);
+			const embeddedWorld = object(data.world);
+			const world = publicWorld(embeddedWorld, data.worldId) ?? (embeddedWorld?.isPublic === false ? null
+				: publicWorld((await optional(`/worlds/${data.worldId}`))?.data, data.worldId));
+			if (world) await fillWorld(world);
+			if (typeof data.name === 'string' && data.name.trim()) summary.title = data.name;
 			summary.xrift.createdAt = date(data.createdAt);
 			summary.xrift.currentUsers = count(data.currentUsers);
 			summary.xrift.maxCapacity = count(data.maxCapacity);
 			if (Array.isArray(data.participants)) {
 				summary.xrift.participantAvatars = data.participants.slice(0, 2).map(participant => xriftImageUrl(object(participant)?.userIconUrl));
+			}
+			if (data.kind === 'EVENT' && typeof data.eventId === 'string' && uuid.test(data.eventId)) {
+				const event = object((await optional(`/events/${data.eventId}`))?.data);
+				if (event && matchesEventId(event, data.eventId) && event.worldId === data.worldId &&
+					event.isPublic !== false && typeof event.title === 'string' && event.title.trim()) {
+					summary.xrift.eventUrl = `https://app.xrift.net/events/${data.eventId}`;
+					summary.thumbnail = xriftImageUrl(event.thumbnailUrl) ?? summary.thumbnail;
+				}
 			}
 		} else {
 			const world = publicWorld(data, resource.id);
