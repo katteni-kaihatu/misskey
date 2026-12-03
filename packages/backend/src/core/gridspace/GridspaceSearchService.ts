@@ -19,6 +19,8 @@ import { RoleService } from '@/core/RoleService.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { ApPersonService } from '@/core/activitypub/models/ApPersonService.js';
+import { LoggerService } from '@/core/LoggerService.js';
+import type Logger from '@/logger.js';
 import { sqlLikeEscape } from '@/misc/sql-like-escape.js';
 import { GridspaceNoteService } from './GridspaceNoteService.js';
 import { GridspaceHistoryService } from './GridspaceHistoryService.js';
@@ -36,6 +38,7 @@ export class GridspaceSearchError extends Error {
 export class GridspaceSearchService {
 	private readonly peer: GridspacePeerConfig | null;
 	private readonly noteTime: string;
+	private readonly logger: Logger;
 	constructor(
 		@Inject(DI.db) private db: DataSource,
 		@Inject(DI.config) config: Config,
@@ -48,9 +51,27 @@ export class GridspaceSearchService {
 		private people: ApPersonService,
 		private sharedNotes: GridspaceNoteService,
 		private history: GridspaceHistoryService,
+		loggerService: LoggerService,
 	) {
 		this.peer = resolveGridspaceConfig(config.gridspace, config.url, process.env);
 		this.noteTime = searchNoteTimeSql(config.id);
+		this.logger = loggerService.getLogger('gridspace-search');
+	}
+
+	private logPartial(stage: string, kind: 'notes' | 'users', options: SearchOptions, viewer: MiLocalUser | null, cursor: string | undefined, error: unknown, durationMs: number): void {
+		const candidate = error as { code?: unknown; driverError?: { code?: unknown } } | null;
+		const rawCode = candidate?.driverError?.code ?? candidate?.code;
+		const code = typeof rawCode === 'string' && /^[A-Z0-9_]{2,32}$/.test(rawCode) ? rawCode : undefined;
+		this.logger.warn({
+			message: 'GridSpace search peer stage failed',
+			eventName: 'gridspace.search.partial',
+			attributes: {
+				stage, kind, authorScoped: options.userId != null, authenticated: viewer != null,
+				continuation: cursor != null, durationMs,
+				errorType: error instanceof Error ? error.name : typeof error,
+				...(code ? { code } : {}),
+			},
+		});
 	}
 
 	public info() { return { enabled: this.peer != null, origins: this.peer ? [this.peer.origin, this.peer.peerOrigin] : [] }; }
@@ -179,6 +200,38 @@ export class GridspaceSearchService {
 	}
 
 	public async search(kind: 'notes' | 'users', options: SearchOptions, viewer: MiLocalUser | null, limit: number, cursor?: string) {
+		const startedAt = Date.now();
+		try {
+			const result = await this.searchPage(kind, options, viewer, limit, cursor);
+			this.logger.info({
+				message: 'GridSpace search completed',
+				eventName: 'gridspace.search.completed',
+				attributes: {
+					kind, authorScoped: options.userId != null, authenticated: viewer != null,
+					continuation: cursor != null, durationMs: Date.now() - startedAt,
+					peerAvailable: result.peerAvailable, noteCount: result.notes.length, userCount: result.users.length,
+				},
+			});
+			return result;
+		} catch (error) {
+			const candidate = error as { code?: unknown; driverError?: { code?: unknown } } | null;
+			const rawCode = candidate?.driverError?.code ?? candidate?.code;
+			const code = typeof rawCode === 'string' && /^[A-Z0-9_]{2,32}$/.test(rawCode) ? rawCode : undefined;
+			this.logger.warn({
+				message: 'GridSpace search failed',
+				eventName: 'gridspace.search.failed',
+				attributes: {
+					kind, authorScoped: options.userId != null, authenticated: viewer != null,
+					continuation: cursor != null, durationMs: Date.now() - startedAt,
+					errorType: error instanceof Error ? error.name : typeof error,
+					...(code ? { code } : {}),
+				},
+			});
+			throw error;
+		}
+	}
+
+	private async searchPage(kind: 'notes' | 'users', options: SearchOptions, viewer: MiLocalUser | null, limit: number, cursor?: string) {
 		if (!this.peer || !options.query.trim()) throw new GridspaceSearchError('UNAVAILABLE');
 		if (kind === 'users' && (options.userId || options.rangeStartAt != null || options.rangeEndAt != null)) throw new GridspaceSearchError('UNAVAILABLE');
 		options = { query: options.query.trim(), userId: options.userId, rangeStartAt: options.rangeStartAt, rangeEndAt: options.rangeEndAt };
@@ -220,13 +273,19 @@ export class GridspaceSearchService {
 		let peerAvailable = true;
 		let remote = { active: true, items: [] as { id: string; date: number }[] };
 		if (fetchPeer) {
-			try { remote = await this.remote({ ...input, before: position.remote ?? undefined, head: position.remoteHead ?? undefined, limit: cursor && !position.remoteHead ? 0 : limit }); } catch { peerAvailable = false; }
+			const startedAt = Date.now();
+			try { remote = await this.remote({ ...input, before: position.remote ?? undefined, head: position.remoteHead ?? undefined, limit: cursor && !position.remoteHead ? 0 : limit }); } catch (error) {
+				peerAvailable = false;
+				this.logPartial('peer_page', kind, options, viewer, cursor, error, Date.now() - startedAt);
+			}
 		}
 		if (!remote.active) throw new GridspaceSearchError('LINK_UNAVAILABLE');
 		if (!cursor) { position.localHead = local[0]?.id ?? null; position.remoteHead = remote.items[0]?.id ?? null; }
 		const selected = mergeHistory(local.map(row => ({ id: row.id, date: this.ids.parse(row.id).date.getTime() })), remote.items, limit);
 		const mapped = new Map<string, string>();
 		const budget = { remaining: 64, deadline: Date.now() + 15000 };
+		const resolveStartedAt = Date.now();
+		let resolveStage = 'resolve_items';
 		try {
 			for (let offset = 0; offset < selected.length; offset += 4) {
 				await Promise.all(selected.slice(offset, offset + 4).map(async item => {
@@ -238,6 +297,7 @@ export class GridspaceSearchService {
 			// Recheck the authoritative source after imports; neither stale caches nor a block race may expose a result.
 			const remoteIds = selected.filter(item => item.source === 'remote').map(item => item.id);
 			if (remoteIds.length) {
+				resolveStage = 'verify_items';
 				const fresh = await this.remote({ ...input, ids: remoteIds });
 				if (!fresh.active) throw new GridspaceSearchError('LINK_UNAVAILABLE');
 				const allowed = new Set(fresh.items.map(item => item.id));
@@ -246,6 +306,7 @@ export class GridspaceSearchService {
 		} catch (error) {
 			if (error instanceof GridspaceSearchError) throw error;
 			peerAvailable = false;
+			this.logPartial(resolveStage, kind, options, viewer, cursor, error, Date.now() - resolveStartedAt);
 		}
 		if (link && !await this.db.getRepository(MiGridspaceLink).existsBy({ id: link.id, generation: link.generation, state: 'active' })) throw new GridspaceSearchError('LINK_UNAVAILABLE');
 		if (!peerAvailable) for (const key of mapped.keys()) if (key.startsWith('remote:')) mapped.delete(key);
@@ -274,6 +335,7 @@ export class GridspaceSearchService {
 				await Promise.all(candidates.slice(offset, offset + 4).map(async candidate => {
 					const currentLink = await this.history.findLink(candidate.user.id);
 					if (!currentLink) return;
+					const startedAt = Date.now();
 					try {
 						const checked = await this.remote({ kind: 'users', query: options.query, viewerId: viewer?.id, targetId: currentLink.peerUserId,
 							ids: [currentLink.peerUserId], limit: 1, link: { id: currentLink.id, generation: currentLink.generation, counterpartId: currentLink.localUserId } }, deadline);
@@ -283,7 +345,10 @@ export class GridspaceSearchService {
 							: await this.db.getRepository(MiUser).findOneBy({ id: currentLink.localUserId });
 						candidate.link = currentLink;
 						if (counterpart) candidate.accountIds = [counterpart.id];
-					} catch { peerAvailable = false; }
+					} catch (error) {
+						peerAvailable = false;
+						this.logPartial('linked_user', kind, options, viewer, cursor, error, Date.now() - startedAt);
+					}
 				}));
 			}
 			const ids = [...new Set(candidates.flatMap(item => [item.user.id, ...item.accountIds]))];
@@ -291,12 +356,16 @@ export class GridspaceSearchService {
 			const peerIds = currentUsers.filter(user => user.host === peerHost).map(user => user.uri?.slice((peer.peerOrigin + '/users/').length)).filter((id): id is string => !!id);
 			const authorizedPeerIds = new Set<string>();
 			if (fetchPeer && peerAvailable) {
+				const startedAt = Date.now();
 				try {
 					for (let offset = 0; offset < peerIds.length; offset += 20) {
 						const checked = await this.remote({ kind: 'users', query: options.query, viewerId: viewer?.id, ids: peerIds.slice(offset, offset + 20), limit: 20 });
 						for (const item of checked.items) authorizedPeerIds.add(item.id);
 					}
-				} catch { peerAvailable = false; authorizedPeerIds.clear(); }
+				} catch (error) {
+					peerAvailable = false; authorizedPeerIds.clear();
+					this.logPartial('verify_users', kind, options, viewer, cursor, error, Date.now() - startedAt);
+				}
 			}
 			const safeUsers = new Map(currentUsers.filter(user => user.host == null || authorizedPeerIds.has(user.uri?.slice((peer.peerOrigin + '/users/').length) ?? '')).map(user => [user.id, user]));
 			for (const candidate of candidates) {
