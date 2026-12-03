@@ -4,7 +4,7 @@
 
 Implement the accepted M1–M8 plan in both forks, test it, start isolated test servers through kokopi.me, and verify the user flows in a browser. The user confirmed kokopi.me after the original request said copilot.me.
 
-Public channels keep their existing public URL and Drive behavior. Removing a placement removes its list, home route, pin and aggregate membership; it does not make the original private. D1–D5 remain deferred. No production deployment, push, PR or merge is requested.
+Public channels keep their existing public URL and Drive behavior. Removing a placement removes its list, home route, pin and aggregate membership; it does not make the original private. D1–D5 remain deferred. The initial work plan did not include a production deployment; the 2026-12-03 follow-up is recorded in [the session and quote release](session-quote-embed-release.md).
 
 ## Latest requirement revision — 2026-11-21
 
