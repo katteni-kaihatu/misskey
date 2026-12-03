@@ -46,7 +46,7 @@ test('a default-and-channel post exposes same-channel actions in the native menu
 	await button(menu, 'Inside quote').action({} as PointerEvent);
 	expect(post).toHaveBeenCalledWith(expect.objectContaining({
 		gridspaceQuote: expect.stringContaining('gridspaceChannelId=current'),
-		fixedQuoteDestination: expect.objectContaining(channel), initialVisibility: 'public', initialLocalOnly: true,
+		initialChannelDestination: expect.objectContaining(channel), initialVisibility: 'public', initialLocalOnly: true,
 	}));
 });
 

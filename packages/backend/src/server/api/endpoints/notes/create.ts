@@ -284,7 +284,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 					renoteId: ps.renoteId ?? null,
 					cw: ps.cw ?? null,
 					localOnly: ps.localOnly,
-					prepareGridspaceQuote: quoteUrl ? () => this.gridspaceQuotes.prepare(me, quoteUrl, destination) : undefined,
+					prepareGridspaceQuote: quoteUrl ? () => this.gridspaceQuotes.prepare(me, quoteUrl, destination, multiNote?.includeDefault === true) : undefined,
 					noRelay: ps.noRelay,
 					reactionAcceptance: ps.reactionAcceptance,
 					visibility: ps.visibility,

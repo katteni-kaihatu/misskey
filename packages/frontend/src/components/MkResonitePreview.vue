@@ -5,12 +5,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <div :class="$style.root">
-	<article :class="[$style.card, { [$style.live]: availableSession, [$style.full]: full }]" :aria-busy="loading">
+	<article :class="[$style.card, { [$style.live]: availableSession, [$style.full]: full, [$style.compactSession]: compactSession }]" :aria-busy="loading">
 		<div :class="$style.brand" role="img" aria-label="Resonite">
 			<img :class="$style.wordmark" src="/client-assets/resonite/logo-white.svg" alt="" aria-hidden="true"/>
 			<img :class="$style.symbol" src="/client-assets/resonite/symbol.svg" alt="" aria-hidden="true"/>
 		</div>
-		<div :class="[$style.visual, { [$style.placeholder]: !imageVisible }]">
+		<div v-if="!compactSession" :class="[$style.visual, { [$style.placeholder]: !imageVisible }]">
 			<MkPanorama v-if="imageVisible" :src="summary!.thumbnail!" :alt="summary?.title ?? ''" @error="imageFailed = true"/>
 			<i v-if="!loading && state !== 'available'" :class="['ti', state === 'error' ? 'ti-alert-circle' : 'ti-world-off', $style.stateIcon]" aria-hidden="true"></i>
 			<span v-if="availableSession && data?.currentUsers != null" :class="$style.occupancy"><i class="ti ti-users" aria-hidden="true"></i>{{ data.maxUsers != null ? i18n.tsx._resonitePreview.participants({ current: format(data.currentUsers), max: format(data.maxUsers) }) : i18n.tsx._resonitePreview.currentParticipants({ count: format(data.currentUsers) }) }}</span>
@@ -68,6 +68,7 @@ const link = computed(() => getResoniteLink(props.url));
 const data = computed(() => props.summary?.resonite);
 const state = computed(() => props.failed ? 'error' : data.value?.state ?? 'available');
 const availableSession = computed(() => props.type === 'session' && state.value === 'available' && !props.loading);
+const compactSession = computed(() => props.type === 'session' && state.value !== 'available' && !props.loading);
 const full = computed(() => availableSession.value && data.value?.currentUsers != null && data.value.maxUsers != null && data.value.maxUsers > 0 && data.value.currentUsers >= data.value.maxUsers);
 const worldLink = computed(() => data.value?.worldUrl ? getResoniteLink(data.value.worldUrl) : null);
 const imageFailed = ref(false);
@@ -111,6 +112,12 @@ const primaryLabel = computed(() => (full.value || state.value === 'ended') && w
 	color: var(--resonite-fg);
 }
 .card { position: relative; display: grid; grid-template-columns: 45% minmax(0, 1fr); aspect-ratio: 20 / 9; border: 1px solid var(--resonite-border); border-radius: var(--MI-radius); overflow: hidden; background: var(--resonite-panel); font-size: 14px; box-sizing: border-box; &.live { border-color: var(--resonite-green); } &.full { border-color: var(--resonite-border); } }
+.card.compactSession { grid-template-columns: minmax(0, 1fr); aspect-ratio: auto; }
+.compactSession .body { gap: 5px; padding: 12px 14px; }
+.compactSession .title { margin-top: 0; }
+.compactSession .description { -webkit-line-clamp: 1; }
+.compactSession .actions { margin-top: 2px; padding-top: 0; }
+.compactSession .button { flex: 0 0 auto; min-height: 30px; padding: 4px 12px; }
 .brand { position: absolute; right: 0; top: 0; z-index: 2; padding: 9px 12px 10px; border-bottom-left-radius: 12px; background: var(--resonite-dark); &::after { content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 3px; background: linear-gradient(90deg, var(--resonite-yellow), var(--resonite-green), var(--resonite-cyan), var(--resonite-purple), var(--resonite-red), var(--resonite-orange)); } }
 .wordmark { display: block; width: 94px; height: auto; }
 .symbol { display: none; }

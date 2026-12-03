@@ -20,6 +20,7 @@ import { IdService } from '@/core/IdService.js';
 import type { RoleService } from '@/core/RoleService.js';
 import type { GridspaceSearchService } from '@/core/gridspace/GridspaceSearchService.js';
 import type { GridspacePlacementService } from '@/core/gridspace/GridspacePlacementService.js';
+import type { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import type { PlacementPreview } from '@/core/gridspace/placement-protocol.js';
 import { isRenote, isQuote } from '@/misc/is-renote.js';
 import { recordPlacementChange, refreshPlacementChannel } from '@/core/gridspace/timeline/placement-change.js';
@@ -135,19 +136,20 @@ export class NotePlacementService {
 	}
 
 	/** Recheck the original under the insertion transaction, including channel export policy. */
-	public async authorizeRenote(userId: string, noteId: string, manager?: EntityManager, destination?: { origin: string; channelId: string }) {
+	public async authorizeRenote(userId: string, noteId: string, manager?: EntityManager, destination?: { origin: string; channelId: string }, allowRestricted = false, requireExport = false) {
 		if (manager && !await manager.findOne(MiNote, { where: { id: noteId }, lock: { mode: 'pessimistic_read' } })) {
 			throw new PlacementError('renote-source-unavailable');
 		}
-		const note = await this.readable(userId, noteId, manager);
-		if (!note || !['public', 'home'].includes(note.visibility) || (note.includeDefault === false && !note.channelId) || (isRenote(note) && !isQuote(note)) ||
+		const note = allowRestricted ? await (manager ?? this.db.manager).findOneBy(MiNote, { id: noteId }) : await this.readable(userId, noteId, manager);
+		if (!note || (!allowRestricted && !['public', 'home'].includes(note.visibility)) || (note.includeDefault === false && !note.channelId) || (isRenote(note) && !isQuote(note)) ||
 			(note.gridspaceQuote && !note.text && !note.cw && !note.fileIds.length && !note.hasPoll)) throw new PlacementError('renote-source-unavailable');
+		if (allowRestricted && (await this.moduleRef.get<NoteEntityService>('NoteEntityService', { strict: false }).pack(note, { id: userId })).isHidden) throw new PlacementError('renote-source-unavailable');
 		if (note.channelId) {
 			if (manager && destination?.origin === this.origin && destination.channelId < note.channelId) {
 				await manager.findOne(MiChannel, { where: { id: destination.channelId }, lock: { mode: 'for_no_key_update' } });
 			}
 			const channel = await (manager ?? this.db.manager).findOne(MiChannel, { where: { id: note.channelId }, ...(manager ? { lock: { mode: 'for_no_key_update' as const } } : {}) });
-			const sameChannel = destination?.origin === this.origin && destination.channelId === note.channelId;
+			const sameChannel = !requireExport && destination?.origin === this.origin && destination.channelId === note.channelId;
 			if (!channel || channel.isArchived || (!sameChannel && !channel.allowRenoteToExternal)) throw new PlacementError('channel-disallows-external-renotes');
 		}
 		return note;

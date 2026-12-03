@@ -722,7 +722,10 @@ export class GridspacePlacementService implements OnModuleInit, OnApplicationShu
 		const actor = await this.db.getRepository(MiUser).findOneBy({ id: row.authorId, host: IsNull() });
 		if (!actor) throw revoked();
 		await this.currentActorCredential(actor as MiLocalUser);
-		const referenced = note.renoteId ? await this.modules.get(NotePlacementService).authorizeRenote(actor.id, note.renoteId) : null;
+		const reference = note.renoteId ? await this.db.getRepository(MiNote).findOneBy({ id: note.renoteId }) : null;
+		// A restricted original is never sent to the peer as moderation preview content.
+		const referenced = reference && ['public', 'home'].includes(reference.visibility)
+			? await this.modules.get(NotePlacementService).authorizeRenote(actor.id, reference.id) : null;
 		const fileIds = [...note.fileIds, ...(referenced?.fileIds ?? [])];
 		const files = fileIds.length ? await this.db.getRepository(MiDriveFile).findBy({ id: In(fileIds) }) : [];
 		const indexed = new Map(files.map(f => [f.id, f]));

@@ -20,7 +20,7 @@ import { applyNoteViewPlugins } from '@/utility/note-view-plugins.js';
 const { handler } = vi.hoisted(() => ({ handler: vi.fn<(note: entities.Note) => entities.Note | null>() }));
 vi.mock('@/plugin.js', () => ({ getPluginHandlers: () => [{ handler }] }));
 vi.mock('@/preferences.js', () => ({ prefer: { s: {} } }));
-vi.mock('@/i18n.js', () => ({ i18n: { ts: { deletedNote: 'Deleted', _visibility: {}, _multiNote: {} } } }));
+vi.mock('@/i18n.js', () => ({ i18n: { ts: { deletedNote: 'Deleted', invisibleNote: 'Private note', _visibility: {}, _multiNote: {} } } }));
 vi.mock('@/components/MkNoteHeader.vue', () => ({ default: { template: '<header/>' } }));
 vi.mock('@/components/global/MkAvatar.vue', () => ({ default: { props: ['user'], template: '<div data-avatar :data-cat="user.isCat"/>' } }));
 vi.mock('@/components/MkAutoTranslatedNote.vue', () => ({ default: { props: ['note', 'active'], template: '<slot :text="note.text" :translated="false"/>' } }));
@@ -39,7 +39,7 @@ const global = {
  },
 };
 const original = { id: 'source', text: 'テスト用 ばなな', cw: null, files: [], emojis: {}, visibility: 'public',
- userId: 'nil', user: { id: 'nil', username: 'nil', host: null, isCat: true }, createdAt: '2026-12-02T00:00:00Z' } as entities.Note;
+ userId: 'nil', user: { id: 'nil', username: 'nil', host: null, isCat: true }, createdAt: '2026-12-02T00:00:00Z' } as unknown as entities.Note;
 
 function mountNative(source: string, note: entities.Note) {
  const viewed = applyNoteViewPlugins(note)!;
@@ -88,6 +88,13 @@ test('a hidden quote stays hidden without showing a deleted-note placeholder', (
  expect(view.container.querySelector('[data-note-simple]')).toBeNull();
  expect(view.queryByText('Deleted')).toBeNull();
  expect(view.container.textContent).not.toContain('テスト用');
+});
+
+test('a quote source hidden from this viewer shows a private-note placeholder', () => {
+	const view = render(Simple, { props: { note: { ...original, text: null, isHidden: true } }, global });
+	expect(view.getByText('Private note')).toBeTruthy();
+	expect(view.container.textContent).not.toContain('テスト用 ばなな');
+	expect(view.container.querySelector('[data-avatar]')).toBeNull();
 });
 
 test('the delegated quote slot does not execute view hooks a second time', () => {

@@ -19,6 +19,45 @@ import { MiUser } from '@/models/User.js';
 import { api, initTestDb, origin, role, signup, successfulApiCall, uploadFile } from '../utils.js';
 
 describe('Channel-targeted native renotes', () => {
+	test('quotes a public note to the ordinary timeline and one channel', async () => {
+		const owner = await signup({ username: 'mixedquoteowner' });
+		const actor = await signup({ username: 'mixedquoteactor' });
+		const channel = await successfulApiCall({ endpoint: 'channels/create', user: actor, parameters: { name: 'mixed quote' } });
+		const source = (await successfulApiCall({ endpoint: 'notes/create', user: owner, parameters: { text: 'public original' } })).createdNote;
+		const request = { renoteId: source.id, text: 'Comment', includeDefault: true, channelIds: [channel.id], clientRequestId: randomUUID() };
+		const result = await successfulApiCall({ endpoint: 'notes/create', user: actor, parameters: request });
+		expect(result.createdNote).toMatchObject({ text: 'Comment', renoteId: source.id, includeDefault: true, localOnly: false });
+		expect((await successfulApiCall({ endpoint: 'channels/timeline', user: actor, parameters: { channelId: channel.id } })).map(note => note.id)).toContain(result.createdNote.id);
+		expect((await successfulApiCall({ endpoint: 'notes/show', user: owner, parameters: { noteId: result.createdNote.id } })).renote?.id).toBe(source.id);
+	});
+	test('quotes an exportable channel post to its channel and the ordinary timeline', async () => {
+		const actor = await signup({ username: 'expquoteactor' });
+		const channel = await successfulApiCall({ endpoint: 'channels/create', user: actor, parameters: { name: 'exportable quote', allowRenoteToExternal: true } });
+		const source = (await successfulApiCall({ endpoint: 'notes/create', user: actor, parameters: { text: 'channel original', channelId: channel.id } })).createdNote;
+		const quoted = (await successfulApiCall({ endpoint: 'notes/create', user: actor, parameters: {
+			renoteId: source.id, text: 'Comment outside channel', includeDefault: true, channelIds: [channel.id], clientRequestId: randomUUID(),
+		} })).createdNote;
+		expect(quoted).toMatchObject({ text: 'Comment outside channel', renoteId: source.id, includeDefault: true, localOnly: true });
+		expect((await successfulApiCall({ endpoint: 'channels/timeline', user: actor, parameters: { channelId: channel.id } })).map(note => note.id)).toContain(quoted.id);
+	});
+	test('shows a restricted quoted source only to readers with access', async () => {
+		const owner = await signup({ username: 'privatequoteowner' });
+		const actor = await signup({ username: 'privatequoteactor' });
+		const outsider = await signup({ username: 'privatequoteoutsider' });
+		const channel = await successfulApiCall({ endpoint: 'channels/create', user: actor, parameters: { name: 'private quote' } });
+		const source = (await successfulApiCall({ endpoint: 'notes/create', user: owner, parameters: { text: 'private original', visibility: 'specified', visibleUserIds: [actor.id] } })).createdNote;
+		const quoted = (await successfulApiCall({ endpoint: 'notes/create', user: actor, parameters: {
+			renoteId: source.id, text: 'Public comment', includeDefault: true, channelIds: [channel.id], clientRequestId: randomUUID(),
+		} })).createdNote;
+		const authorized = await successfulApiCall({ endpoint: 'notes/show', user: actor, parameters: { noteId: quoted.id } });
+		const hidden = await successfulApiCall({ endpoint: 'notes/show', user: outsider, parameters: { noteId: quoted.id } });
+		expect(authorized.renote?.text).toBe('private original');
+		expect(hidden).toMatchObject({ text: 'Public comment', renote: { isHidden: true, text: null, files: [] } });
+		expect((await api('notes/create', {
+			renoteId: source.id, text: 'Unauthorized quote', includeDefault: true, channelIds: [channel.id], clientRequestId: randomUUID(),
+		}, outsider)).status).toBe(400);
+	});
+
 	test('quotes a legacy channel post into its non-exportable local channel using the composer destination', async () => {
 		const owner = await signup({ username: 'quoteowner' });
 		const channel = await successfulApiCall({ endpoint: 'channels/create', user: owner, parameters: { name: 'same channel', allowRenoteToExternal: false } });
@@ -29,7 +68,7 @@ describe('Channel-targeted native renotes', () => {
 		const request = { renoteId: source.id, text: 'Comment', includeDefault: false, channelIds: [channel.id], clientRequestId: randomUUID() };
 		const result = await successfulApiCall({ endpoint: 'notes/create', user: owner, parameters: request });
 		expect(result.createdNote).toMatchObject({ text: 'Comment', renoteId: source.id, localOnly: true, includeDefault: false });
-		expect(result.createdNote.renote?.files[0]).toMatchObject({ id: uploaded.body!.id, isSensitive: true });
+		expect(result.createdNote.renote?.files?.[0]).toMatchObject({ id: uploaded.body!.id, isSensitive: true });
 		expect((await successfulApiCall({ endpoint: 'channels/timeline', user: owner, parameters: { channelId: channel.id } })).some(note => note.id === result.createdNote.id)).toBe(true);
 		expect((await api('notes/create', { ...request, includeDefault: true, clientRequestId: randomUUID() }, owner)).status).toBe(400);
 	});
@@ -211,9 +250,13 @@ describe('Multi-note creation', () => {
 		const outside = await api('notes/create', { gridspaceQuote: reference(first) }, author);
 		expect(outside.status).toBe(200);
 		expect(outside.body.createdNote).toMatchObject({ gridspaceQuote: reference(first), includeDefault: true, localOnly: true });
+		const mixedQuote = await api('notes/create', { gridspaceQuote: reference(first), text: 'Comment', includeDefault: true, channelIds: [first], clientRequestId: randomUUID() }, author);
+		expect(mixedQuote.status, JSON.stringify(mixedQuote.body)).toBe(200);
+		expect(mixedQuote.body.createdNote).toMatchObject({ gridspaceQuote: reference(first), text: 'Comment', includeDefault: true, localOnly: true });
 
 		const request = { gridspaceQuote: quote, includeDefault: false, channelIds: [restricted], clientRequestId: randomUUID() };
 		expect((await api('notes/create', { ...request, includeDefault: true }, author)).status).toBe(400);
+		expect((await api('notes/create', { ...request, text: 'Comment', includeDefault: true, clientRequestId: randomUUID() }, author)).status).toBe(400);
 		expect((await api('notes/create', { ...request, channelIds: [restricted, first] }, author)).status).toBe(400);
 		const result = await api('notes/create', request, author);
 		expect(result.status).toBe(200);

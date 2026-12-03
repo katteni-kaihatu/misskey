@@ -52,7 +52,7 @@ vi.mock('@/components/MkPollEditor.vue', () => ({ default: { template: '<div/>' 
 vi.mock('@/components/MkGridspaceNoteLinkPreview.vue', () => ({ default: { template: '<div/>' } }));
 vi.mock('@/components/MkNoteSimple.vue', () => ({ default: { template: '<div/>' } }));
 vi.mock('@/components/MkRippleEffect.vue', () => ({ default: { template: '<div/>' } }));
-vi.mock('@/components/MkPostFormActionBar.vue', () => ({ default: { template: '<div/>' } }));
+vi.mock('@/components/MkPostFormActionBar.vue', () => ({ default: { template: '<button data-testid="toggle-cw" @click="$emit(\'cw\')">CW</button>' } }));
 vi.mock('@/components/MkNoteDestinations.vue', () => ({ default: {
 	props: ['modelValue', 'disabled'],
 	emits: ['update:modelValue'],
@@ -156,6 +156,114 @@ it.each([true, false])('pastes a local note URL as a quote while retaining the s
 		channelIds: peer ? [] : ['talk'], channelTargets: peer ? [{ origin: channel.origin, channelId: 'talk' }] : [], clientRequestId: expect.any(String) });
 });
 
+it('quotes a public note to the regular timeline and selected channel together', async () => {
+	api.mockImplementation(async path => path === 'notes/show' ? quoteSource : { createdNote: { id: 'new' } });
+	const form = openComposer(false, { initialChannelDestination: channel, initialText: 'My comment' });
+	await fireEvent.click(form.getByTestId('mixed-current-destination'));
+	await nextTick(); await nextTick();
+	await paste(form.getByTestId('post-form-text'), `${url}/notes/quoted`);
+	await waitFor(() => expect(form.getByText('Quote attached')).toBeTruthy());
+	expect((form.getByTestId('post-form-text') as HTMLTextAreaElement).value).toBe('My comment');
+	expect((form.getByTestId('post-form-submit') as HTMLButtonElement).disabled).toBe(false);
+	await fireEvent.click(form.getByTestId('post-form-submit'));
+	await waitFor(() => expect(form.emitted().posted).toHaveLength(1));
+	expect(api.mock.calls.at(-1)![1]).toMatchObject({ renoteId: 'quoted', text: 'My comment', includeDefault: true, localOnly: false,
+		channelTargets: [{ origin: channel.origin, channelId: 'talk' }] });
+});
+
+it('lets an exportable channel quote add the regular timeline while keeping its channel', async () => {
+	const sourceChannel = { id: 'source-channel', name: 'Source', color: '#888', allowRenoteToExternal: true };
+	const source = { ...quoteSource, channelId: sourceChannel.id, channel: sourceChannel, includeDefault: false, localOnly: true } as entities.Note;
+	api.mockResolvedValue({ createdNote: { id: 'new' } });
+	const form = openComposer(false, { renote: source, channel: sourceChannel as PostFormProps['channel'], initialText: 'My comment' });
+	expect(form.getByTestId('selected-channel').textContent).toBe('Source');
+	await fireEvent.click(form.getByTestId('mixed-current-destination'));
+	expect((form.getByTestId('post-form-submit') as HTMLButtonElement).disabled).toBe(false);
+	await fireEvent.click(form.getByTestId('post-form-submit'));
+	await waitFor(() => expect(form.emitted().posted).toHaveLength(1));
+	expect(api.mock.calls.at(-1)![1]).toMatchObject({ renoteId: 'quoted', text: 'My comment', includeDefault: true,
+		channelIds: ['source-channel'], channelTargets: [] });
+});
+
+it('keeps an ordinary quote postable before any channel is selected', async () => {
+	api.mockResolvedValue({ createdNote: { id: 'new' } });
+	const form = openComposer(false, { renote: quoteSource, initialText: 'My comment' });
+	expect(form.getByTestId('has-default').textContent).toBe('true');
+	expect((form.getByTestId('post-form-submit') as HTMLButtonElement).disabled).toBe(false);
+	await fireEvent.click(form.getByTestId('post-form-submit'));
+	await waitFor(() => expect(form.emitted().posted).toHaveLength(1));
+	expect(api.mock.calls.at(-1)![1]).toMatchObject({ renoteId: 'quoted', text: 'My comment' });
+	expect(api.mock.calls.at(-1)![1]).not.toHaveProperty('clientRequestId');
+});
+
+it('keeps a non-exportable channel quote in its channel', () => {
+	const sourceChannel = { id: 'source-channel', name: 'Source', color: '#888', allowRenoteToExternal: false };
+	const source = { ...quoteSource, channelId: sourceChannel.id, channel: sourceChannel, includeDefault: false } as entities.Note;
+	const form = openComposer(false, { renote: source, channel: sourceChannel as PostFormProps['channel'], initialText: 'My comment' });
+	expect(form.queryByTestId('mixed-current-destination')).toBeNull();
+});
+
+it('lets an exportable placement reference quote add the regular timeline', async () => {
+	const reference = 'https://peer.example/notes/quoted?gridspaceChannelOrigin=https%3A%2F%2Fpeer.example&gridspaceChannelId=talk';
+	api.mockResolvedValue({ createdNote: { id: 'new' } });
+	const form = openComposer(false, { gridspaceQuote: reference, initialChannelDestination: { ...channel, allowRenoteToExternal: true }, initialText: 'My comment' });
+	expect(form.getByTestId('selected-channel').textContent).toBe('Talk');
+	await fireEvent.click(form.getByTestId('mixed-current-destination'));
+	expect((form.getByTestId('post-form-submit') as HTMLButtonElement).disabled).toBe(false);
+	await fireEvent.click(form.getByTestId('post-form-submit'));
+	await waitFor(() => expect(form.emitted().posted).toHaveLength(1));
+	expect(api.mock.calls.at(-1)![1]).toMatchObject({ gridspaceQuote: reference, text: 'My comment', includeDefault: true,
+		channelTargets: [{ origin: channel.origin, channelId: channel.channelId }] });
+});
+
+it('attaches a readable private note to a mixed quote without pasting its URL into the comment', async () => {
+	api.mockImplementation(async path => path === 'notes/show' ? { ...quoteSource, visibility: 'specified', isHidden: false } : { createdNote: { id: 'new' } });
+	const form = openComposer(false, { initialChannelDestination: channel, initialText: 'My comment' });
+	await fireEvent.click(form.getByTestId('mixed-current-destination'));
+	await paste(form.getByTestId('post-form-text'), `${url}/notes/quoted`);
+	await waitFor(() => expect(form.getByText('Quote attached')).toBeTruthy());
+	expect((form.getByTestId('post-form-text') as HTMLTextAreaElement).value).toBe('My comment');
+	await fireEvent.click(form.getByTestId('post-form-submit'));
+	await waitFor(() => expect(form.emitted().posted).toHaveLength(1));
+	expect(api.mock.calls.at(-1)![1]).toMatchObject({ renoteId: 'quoted', text: 'My comment', includeDefault: true });
+});
+
+it('leaves a private note URL in the draft when the quote has no comment', async () => {
+	api.mockImplementation(async path => path === 'notes/show' ? { ...quoteSource, visibility: 'specified', isHidden: false } : { createdNote: { id: 'new' } });
+	const form = openComposer(false, { initialChannelDestination: channel });
+	await fireEvent.click(form.getByTestId('mixed-current-destination'));
+	await paste(form.getByTestId('post-form-text'), `${url}/notes/quoted`);
+	await waitFor(() => expect(alert).toHaveBeenCalledWith({ type: 'error', text: 'Unavailable' }));
+	expect((form.getByTestId('post-form-text') as HTMLTextAreaElement).value).toBe(`${url}/notes/quoted`);
+	expect(form.queryByText('Quote attached')).toBeNull();
+});
+
+it('does not count a disabled CW as a comment on a private quote', async () => {
+	api.mockImplementation(async path => path === 'notes/show' ? { ...quoteSource, visibility: 'specified', isHidden: false } : { createdNote: { id: 'new' } });
+	const form = openComposer(false, { initialChannelDestination: channel, initialCw: 'Stale CW' });
+	await fireEvent.click(form.getByTestId('mixed-current-destination'));
+	await fireEvent.click(form.getByTestId('toggle-cw'));
+	await paste(form.getByTestId('post-form-text'), `${url}/notes/quoted`);
+	await waitFor(() => expect(alert).toHaveBeenCalledWith({ type: 'error', text: 'Unavailable' }));
+	expect(form.queryByText('Quote attached')).toBeNull();
+});
+
+it('rechecks a mixed quote source when restoring its draft', async () => {
+	api.mockImplementation(async path => path === 'notes/show' ? quoteSource : { createdNote: { id: 'new' } });
+	const form = openComposer(false, { initialChannelDestination: channel, initialText: 'Saved comment' });
+	await fireEvent.click(form.getByTestId('mixed-current-destination'));
+	await paste(form.getByTestId('post-form-text'), `${url}/notes/quoted`);
+	await waitFor(() => expect(form.getByText('Quote attached')).toBeTruthy());
+	await waitFor(() => expect(miLocalStorage.getItem('drafts')).toContain('"quoteId":"quoted"'));
+	const drafts = JSON.parse(miLocalStorage.getItem('drafts')!);
+	const draftKey = Object.keys(drafts).find(key => drafts[key].data.quoteId === 'quoted')!;
+	form.unmount();
+	const restored = openComposer(false, { initialChannelDestination: channel, initialPendingDraftKey: draftKey });
+	await waitFor(() => expect(restored.getByText('Quote attached')).toBeTruthy());
+	await waitFor(() => expect((restored.getByTestId('post-form-submit') as HTMLButtonElement).disabled).toBe(false));
+	expect(api.mock.calls.filter(call => call[0] === 'notes/show')).toHaveLength(2);
+});
+
 it('keeps a cancelled or unreadable pasted quote as text', async () => {
 	const form = openComposer(); await nextTick(); await nextTick();
 	confirm.mockResolvedValueOnce({ canceled: true });
@@ -193,6 +301,21 @@ it('attaches the qualified original to a same-channel quote without requiring ex
 	await fireEvent.click(form.getByTestId('post-form-submit'));
 	await waitFor(() => expect(form.emitted().posted).toHaveLength(1));
 	expect(api.mock.calls.at(-1)![1]).toMatchObject({ gridspaceQuote: reference, includeDefault: false, channelTargets: [{ origin: channel.origin, channelId: 'talk' }] });
+});
+
+it('attaches an exportable placement link to a mixed quote without pasting the URL', async () => {
+	const reference = `${channel.origin}/notes/quoted?gridspaceChannelOrigin=${encodeURIComponent(channel.origin)}&gridspaceChannelId=talk`;
+	api.mockResolvedValue({ localNote: null, note: { ...quoteSource, multiNoteKind: 'root', includeDefault: false,
+		channelPlacements: [{ ...channel, canonicalUri: `${channel.origin}/notes/quoted`, state: 'active', isArchived: false, allowRenoteToExternal: true }] } });
+	const form = openComposer(false, { initialChannelDestination: channel, initialText: 'My comment' });
+	await fireEvent.click(form.getByTestId('mixed-current-destination'));
+	await paste(form.getByTestId('post-form-text'), reference);
+	await waitFor(() => expect(form.getByText('Quote attached')).toBeTruthy());
+	expect((form.getByTestId('post-form-text') as HTMLTextAreaElement).value).toBe('My comment');
+	api.mockResolvedValueOnce({ createdNote: { id: 'new' } });
+	await fireEvent.click(form.getByTestId('post-form-submit'));
+	await waitFor(() => expect(form.emitted().posted).toHaveLength(1));
+	expect(api.mock.calls.at(-1)![1]).toMatchObject({ gridspaceQuote: reference, text: 'My comment', includeDefault: true });
 });
 
 it('opens a legacy paired-channel quote in the chosen destination with the draft preserved', async () => {

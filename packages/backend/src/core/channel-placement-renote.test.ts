@@ -19,16 +19,21 @@ import type { MiLocalUser } from '@/models/User.js';
 const user = { id: 'viewer' } as MiLocalUser;
 const original = { id: 'original', userId: 'author', visibility: 'public', channelId: null, includeDefault: null, text: 'Original', fileIds: [], renoteId: null } as unknown as MiNote;
 const input = { createdAt: new Date(), fileIds: [], text: null, cw: null, replyId: null, renoteId: original.id, visibility: 'public', visibleUserIds: [], channelId: null,
+	localOnly: false, reactionAcceptance: null, poll: null,
 	multiNote: { includeDefault: false, channelIds: [], channelTargets: [{ origin: 'https://peer.test', channelId: 'peer-channel' }], clientRequestId: 'request', inputHash: 'hash' } };
 let current: MiNote | null;
+let sourceHidden = false;
 const manager = mockDeep<EntityManager>();
 let placements: NotePlacementService;
 
 beforeEach(() => {
 	vi.clearAllMocks();
 	current = { ...original };
+	sourceHidden = false;
 	manager.findOne.mockImplementation((async entity => entity === MiNote ? current : entity === MiChannel ? { isArchived: false, allowRenoteToExternal: true } : null) as EntityManager['findOne']);
-	placements = Object.assign(Object.create(NotePlacementService.prototype), { readable: vi.fn(async () => current), db: { manager }, config: { url: 'https://local.test' } });
+	manager.findOneBy.mockImplementation((async entity => entity === MiNote ? current : null) as EntityManager['findOneBy']);
+	placements = Object.assign(Object.create(NotePlacementService.prototype), { readable: vi.fn(async () => current), db: { manager }, config: { url: 'https://local.test' },
+		moduleRef: { get: () => ({ pack: async () => ({ isHidden: sourceHidden }) }) } });
 });
 
 function fixture() {
@@ -44,7 +49,7 @@ function fixture() {
 
 test('a native note can be renoted to one peer channel, locally, with an insertion-time authorization check', async () => {
 	const f = fixture();
-	await f.service.fetchAndCreate(user, input);
+	await f.service.fetchAndCreate(user, { ...input });
 	const data = f.create.mock.calls[0][1];
 	expect(data).toMatchObject({ renote: original, multiNote: input.multiNote, localOnly: true });
 	await data.placedRenoteCheck(manager);
@@ -53,12 +58,59 @@ test('a native note can be renoted to one peer channel, locally, with an inserti
 	await expect(data.placedRenoteCheck(manager)).rejects.toThrow('renote-source-unavailable');
 });
 
+test('a public ordinary note can be quoted to the regular timeline and one channel', async () => {
+	const f = fixture();
+	await f.service.fetchAndCreate(user, { ...input, text: 'Comment', multiNote: { ...input.multiNote, includeDefault: true } });
+	const data = f.create.mock.calls[0][1];
+	expect(data).toMatchObject({ renote: original, text: 'Comment', multiNote: { includeDefault: true } });
+	expect(data.localOnly).toBe(false);
+	await expect(data.placedRenoteCheck(manager)).resolves.toBeUndefined();
+	current = { ...original, includeDefault: false };
+	await expect(data.placedRenoteCheck(manager)).rejects.toThrow('renote-source-unavailable');
+});
+
+test('a channel source can be quoted to its channel and the regular timeline only while export is allowed', async () => {
+	current = { ...original, includeDefault: false, channelId: 'source-channel' };
+	const f = fixture();
+	await f.service.fetchAndCreate(user, { ...input, text: 'Comment', multiNote: { ...input.multiNote, includeDefault: true, channelIds: ['source-channel'], channelTargets: [] } });
+	const data = f.create.mock.calls[0][1];
+	await expect(data.placedRenoteCheck(manager)).resolves.toBeUndefined();
+	manager.findOne.mockImplementation((async entity => entity === MiNote ? current : { isArchived: false, allowRenoteToExternal: false }) as EntityManager['findOne']);
+	await expect(data.placedRenoteCheck(manager)).rejects.toThrow('channel-disallows-external-renotes');
+});
+
+test.each(['followers', 'specified'] as const)('a readable %s note can be quoted while a revoked source stays hidden', async visibility => {
+	current = { ...original, visibility };
+	const f = fixture();
+	await f.service.fetchAndCreate(user, { ...input, text: 'Comment', multiNote: { ...input.multiNote, includeDefault: true } });
+	const data = f.create.mock.calls[0][1];
+	expect(data).toMatchObject({ text: 'Comment', visibility: 'public', multiNote: { includeDefault: true } });
+	await expect(data.placedRenoteCheck(manager)).resolves.toBeUndefined();
+	sourceHidden = true;
+	await expect(data.placedRenoteCheck(manager)).rejects.toThrow('renote-source-unavailable');
+});
+
+test('a note hidden from the quoting author cannot be attached', async () => {
+	current = { ...original, visibility: 'specified' };
+	sourceHidden = true;
+	const f = fixture();
+	await expect(f.service.fetchAndCreate(user, { ...input, text: 'Comment', multiNote: { ...input.multiNote, includeDefault: true } })).rejects.toThrow('renote-source-unavailable');
+	expect(f.create).not.toHaveBeenCalled();
+});
+
 test.each([
-	{ includeDefault: true }, { channelIds: ['local'] }, { channelTargets: [] },
+	{ channelIds: ['local'] }, { channelTargets: [] },
 	{ channelTargets: [{ origin: 'https://peer.test', channelId: 'one' }, { origin: 'https://peer.test', channelId: 'two' }] },
-])('rejects mixed or multiple destinations for a native renote (%j)', async patch => {
+])('rejects multiple or missing channel destinations for a native renote (%j)', async patch => {
 	const f = fixture();
 	await expect(f.service.fetchAndCreate(user, { ...input, multiNote: { ...input.multiNote, ...patch } })).rejects.toThrow('incompatible-destination');
+	expect(f.create).not.toHaveBeenCalled();
+});
+
+test.each([{ channelId: 'source-channel' }, { includeDefault: false }])('rejects a source requiring content or a dedicated placement reference for mixed quote destinations (%j)', async patch => {
+	current = { ...original, ...patch } as MiNote;
+	const f = fixture();
+	await expect(f.service.fetchAndCreate(user, { ...input, multiNote: { ...input.multiNote, includeDefault: true } })).rejects.toThrow('incompatible-destination');
 	expect(f.create).not.toHaveBeenCalled();
 });
 
@@ -105,6 +157,15 @@ test('legacy peer references can target one local channel but cannot bypass perm
 	await expect(f.service.fetchAndCreate(user, request)).rejects.toThrow('incompatible-destination');
 });
 
+test('an exportable placement reference can be quoted to the regular timeline and one channel with a comment', async () => {
+	const f = fixture();
+	const check = vi.fn();
+	const request = { ...input, renoteId: null, text: 'Comment', prepareGridspaceQuote: async () => ({ url: 'https://local.test/notes/root', placement: true, check }) };
+	await f.service.fetchAndCreate(user, { ...request, multiNote: { ...input.multiNote, includeDefault: true } });
+	expect(f.create.mock.calls[0][1]).toMatchObject({ gridspaceQuoteCheck: check, multiNote: { includeDefault: true } });
+	await expect(f.service.fetchAndCreate(user, { ...request, text: null, multiNote: { ...input.multiNote, includeDefault: true } })).rejects.toThrow('incompatible-destination');
+});
+
 test('replays an existing receipt before consulting source or peer availability', async () => {
 	const f = fixture();
 	vi.mocked(f.service['notePlacementService'].status).mockResolvedValue({ status: 'created', note: { id: 'existing' } as MiNote });
@@ -117,7 +178,7 @@ test('peer delivery moderates the referenced text, poll and files and rechecks t
 	const target = { ...original, cw: 'warning', hasPoll: true, fileIds: ['file'] };
 	const authorize = vi.fn(async () => target);
 	const service = Object.assign(Object.create(GridspacePlacementService.prototype), {
-		db: { getRepository: (entity: unknown) => entity === MiNote ? { findOneBy: async () => note } : entity === MiUser ? { findOneBy: async () => user }
+		db: { getRepository: (entity: unknown) => entity === MiNote ? { findOneBy: async ({ id }: { id: string }) => id === note.id ? note : target } : entity === MiUser ? { findOneBy: async () => user }
 			: entity === MiPoll ? { findOneBy: async () => ({ choices: ['choice'] }) } : entity === MiDriveFile ? { findBy: async () => [{ id: 'file', name: 'image', isSensitive: true }] } : null },
 		currentActorCredential: async () => ({}), modules: { get: () => ({ authorizeRenote: authorize }) },
 	}) as GridspacePlacementService;
@@ -125,4 +186,8 @@ test('peer delivery moderates the referenced text, poll and files and rechecks t
 	expect(await service['sourcePreview'](row)).toMatchObject({ text: 'Original', cw: 'warning', pollChoices: ['choice'], files: [{ name: 'image', isSensitive: true }] });
 	authorize.mockRejectedValue(new Error('source revoked'));
 	await expect(service['sourcePreview'](row)).rejects.toThrow('source revoked');
+	authorize.mockClear();
+	Object.assign(target, { visibility: 'specified' });
+	expect(await service['sourcePreview'](row)).toMatchObject({ text: null, cw: null, files: [], pollChoices: [] });
+	expect(authorize).not.toHaveBeenCalled();
 });

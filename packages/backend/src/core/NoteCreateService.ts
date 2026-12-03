@@ -336,18 +336,20 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 		gridspaceReply?: Option['gridspaceReply'];
 		prepareGridspaceQuote?: () => ReturnType<GridspaceQuoteService['prepare']>;
 	}): Promise<MiNote> {
+		const quoteWithContent = !!data.multiNote && (data.text != null || data.cw != null || data.fileIds.length > 0 || data.poll != null);
 		if (data.multiNote) {
 			const existing = await this.notePlacementService.status(user.id, data.multiNote.clientRequestId, data.multiNote.inputHash);
 			if (existing.status === 'deleted') throw new PlacementError('request-note-deleted');
 			if (existing.note) return existing.note;
-			if (data.channelId || data.replyId || (data.renoteId && (data.multiNote.includeDefault || data.multiNote.channelIds.length + data.multiNote.channelTargets.length !== 1))) throw new PlacementError('incompatible-destination');
-			if (data.prepareGridspaceQuote && (data.multiNote.includeDefault || data.multiNote.channelIds.length + data.multiNote.channelTargets.length !== 1)) {
+			if (data.channelId || data.replyId || (data.renoteId && data.multiNote.channelIds.length + data.multiNote.channelTargets.length !== 1)) throw new PlacementError('incompatible-destination');
+			if (data.prepareGridspaceQuote && ((data.multiNote.includeDefault && !quoteWithContent) || data.multiNote.channelIds.length + data.multiNote.channelTargets.length !== 1)) {
 				throw new PlacementError('incompatible-destination');
 			}
 			if (data.visibility !== 'public' && !(data.multiNote.includeDefault && data.visibility === 'home')) throw new PlacementError('public-visibility-required');
 		}
 		// Resolve live source permissions only after checking for an already committed request.
 		const quote = await data.prepareGridspaceQuote?.();
+		if (data.multiNote?.includeDefault && quote && !quote.placement) throw new PlacementError('incompatible-destination');
 		if (data.multiNote && quote && !quote.placement && data.multiNote.channelTargets.length !== 0) throw new PlacementError('incompatible-destination');
 		const renoteDestination = data.multiNote?.channelIds.length === 1 ? { origin: this.config.url, channelId: data.multiNote.channelIds[0] } : data.multiNote?.channelTargets[0];
 		const visibleUsers = data.visibleUserIds.length > 0 ? await this.usersRepository.findBy({
@@ -387,6 +389,9 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 			} else if (isRenote(renote) && !isQuote(renote)) {
 				throw new IdentifiableError('bde24c37-121f-4e7d-980d-cec52f599f02', 'Cannot renote pure renote');
 			}
+			if (data.multiNote?.includeDefault && ((!quoteWithContent && renote.visibility !== 'public') || (renote.channelId && !quoteWithContent) || (renote.includeDefault === false && !renote.channelId))) {
+				throw new PlacementError('incompatible-destination');
+			}
 
 			// Check blocking
 			if (renote.userId !== user.id) {
@@ -401,10 +406,10 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 				}
 			}
 
-			if (renote.visibility === 'followers' && renote.userId !== user.id) {
+			if (renote.visibility === 'followers' && renote.userId !== user.id && !quoteWithContent) {
 				// 他人のfollowers noteはreject
 				throw new IdentifiableError('90b9d6f0-893a-4fef-b0f1-e9a33989f71a', 'Renote target visibility');
-			} else if (renote.visibility === 'specified') {
+			} else if (renote.visibility === 'specified' && !quoteWithContent) {
 				// specified / direct noteはreject
 				throw new IdentifiableError('48d7a997-da5c-4716-b3c3-92db3f37bf7d', 'Renote target visibility');
 			}
@@ -423,9 +428,10 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 			}
 		}
 		if (data.multiNote && renote) {
-			await this.notePlacementService.authorizeRenote(user.id, renote.id, undefined, renoteDestination);
-			// Channel placements are shared only with the configured peer, never through federation.
-			data.localOnly = true;
+			const source = await this.notePlacementService.authorizeRenote(user.id, renote.id, undefined, renoteDestination, quoteWithContent && !['public', 'home'].includes(renote.visibility), data.multiNote.includeDefault);
+			if (data.multiNote.includeDefault && ((!quoteWithContent && source.visibility !== 'public') || (source.channelId && !quoteWithContent) || (source.includeDefault === false && !source.channelId))) throw new PlacementError('incompatible-destination');
+			// Channel-only placements are shared only with the configured peer, never through federation.
+			if (!data.multiNote.includeDefault) data.localOnly = true;
 		}
 
 		let reply: MiNote | null = null;
@@ -500,7 +506,10 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 			gridspaceQuote: quote?.url,
 			gridspaceQuoteCheck: quote?.check,
 			gridspacePlacementQuote: quote?.placement,
-			placedRenoteCheck: data.multiNote && renote ? async manager => { await this.notePlacementService.authorizeRenote(user.id, renote.id, manager, renoteDestination); } : undefined,
+			placedRenoteCheck: data.multiNote && renote ? async manager => {
+				const source = await this.notePlacementService.authorizeRenote(user.id, renote.id, manager, renoteDestination, quoteWithContent && !['public', 'home'].includes(renote.visibility), data.multiNote?.includeDefault);
+				if (data.multiNote?.includeDefault && ((!quoteWithContent && source.visibility !== 'public') || (source.channelId && !quoteWithContent) || (source.includeDefault === false && !source.channelId))) throw new PlacementError('incompatible-destination');
+			} : undefined,
 		});
 	}
 
@@ -587,24 +596,25 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 					break;
 				case 'home':
 					// home noteはhome以下にrenote可能
-					if (data.visibility === 'public') {
+					if (!(data.multiNote && this.isQuote(data)) && data.visibility === 'public') {
 						data.visibility = 'home';
 					}
 					break;
 				case 'followers':
 					// 他人のfollowers noteはreject
-					if (data.renote.userId !== user.id) {
+					if (data.renote.userId !== user.id && !(data.multiNote && this.isQuote(data))) {
 						throw new Error('Renote target is not public or home');
 					}
 
 					// followers noteはfollowers以下にrenote可能
-					if (data.visibility === 'public' || data.visibility === 'home') {
+					if (!(data.multiNote && this.isQuote(data)) && (data.visibility === 'public' || data.visibility === 'home')) {
 						data.visibility = 'followers';
 					}
 					break;
 				case 'specified':
 					// specified / direct noteはreject
-					throw new Error('Renote target is not public or home');
+					if (!(data.multiNote && this.isQuote(data))) throw new Error('Renote target is not public or home');
+					break;
 			}
 
 			// ローカルのみをRenoteしたらローカルのみにする
@@ -746,7 +756,7 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 		}
 
 		if (data.multiNote) {
-			const peerReference = data.multiNote.channelTargets.some(target => target.origin !== this.config.url) ? data.renote : null;
+			const peerReference = data.multiNote.channelTargets.some(target => target.origin !== this.config.url) && data.renote?.visibility === 'public' ? data.renote : null;
 			const referencedFiles = peerReference?.fileIds.length ? await this.driveFilesRepository.findBy({ id: In(peerReference.fileIds) }) : [];
 			const referencedPoll = peerReference?.hasPoll ? await this.db.getRepository(MiPoll).findOneBy({ noteId: peerReference.id }) : null;
 			const preview = {
@@ -1215,9 +1225,7 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 	}
 
 	@bindThis
-	private isQuote(note: Option & { renote: MiNote }): note is Option & { renote: MiNote } & (
-		{ text: string } | { cw: string } | { reply: MiNote } | { poll: IPoll } | { files: MiDriveFile[] }
-		) {
+	private isQuote(note: Option): boolean {
 		// NOTE: SYNC WITH misc/is-quote.ts
 		return note.text != null ||
 			note.reply != null ||

@@ -35,7 +35,7 @@ function label(channel: ChannelRoute & { name?: string | null }) {
 export function placementRenoteMenu(note: Note, accountId: string, context: ChannelRoute | null, active: () => boolean, changed: () => void, publicActions?: PublicActions): MenuItem[] {
 	const sources = placementSources(note, context);
 	const menu = (source: Source): MenuItem[] => {
-		const target = { origin: source.origin, channelId: source.channelId, name: source.name ?? i18n.ts.channel, color: source.color ?? '' };
+		const target = { origin: source.origin, channelId: source.channelId, name: source.name ?? i18n.ts.channel, color: source.color ?? '', allowRenoteToExternal: source.allowRenoteToExternal };
 		const reference = placementReferenceUri(source.canonicalUri, source);
 		const create = async (destination?: PostingChannel) => {
 			if (!active()) return;
@@ -60,7 +60,7 @@ export function placementRenoteMenu(note: Note, accountId: string, context: Chan
 			inChannelRenote: () => create(target),
 			inChannelQuote: () => {
 				if (!active()) return;
-				void os.post({ gridspaceQuote: reference, fixedQuoteDestination: target, initialLocalOnly: true, initialVisibility: 'public' });
+				void os.post({ gridspaceQuote: reference, ...(source.allowRenoteToExternal === true ? { initialChannelDestination: target } : { fixedQuoteDestination: target }), initialLocalOnly: true, initialVisibility: 'public' });
 			},
 			channels: () => renoteChannelChoices(source),
 			renoteToChannel: destination => create(destination.channel),

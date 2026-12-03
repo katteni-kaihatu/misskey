@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <div :class="$style.root">
-	<article :class="[$style.card, { [$style.landscape]: type !== 'user', [$style.eventCard]: type === 'event' || isEventRoom, [$style.profileSize]: type === 'user', [$style.profile]: type === 'user' && state === 'available' && !loading, [$style.live]: isLive }]" :aria-busy="loading">
+	<article :class="[$style.card, { [$style.landscape]: type !== 'user', [$style.eventCard]: type === 'event' || isEventRoom, [$style.profileSize]: type === 'user', [$style.profile]: type === 'user' && state === 'available' && !loading, [$style.live]: isLive, [$style.compactRoom]: compactRoom }]" :aria-busy="loading">
 		<div v-if="type !== 'user' || state !== 'available' || loading" :class="$style.brandCorner" role="img" aria-label="XRift">
 			<img :class="[$style.brand, $style.brandFull]" src="/client-assets/xrift/logo-white.svg" alt="" aria-hidden="true" width="886" height="259"/>
 			<img :class="$style.brandCompact" src="/client-assets/xrift/symbol-white.svg" alt="" aria-hidden="true" width="262" height="259"/>
@@ -42,7 +42,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 		</template>
 		<template v-else>
-			<div :class="[$style.visual, { [$style.placeholder]: !imageVisible || state !== 'available' || loading }]">
+			<div v-if="!compactRoom" :class="[$style.visual, { [$style.placeholder]: !imageVisible || state !== 'available' || loading }]">
 				<img v-if="imageVisible && state === 'available' && !loading" :src="summary?.thumbnail ?? undefined" :alt="summary?.title ?? ''" loading="lazy" @error="imageFailed = true"/>
 				<span v-if="!loading && state !== 'available'" :class="$style.visualIcon" aria-hidden="true"><i :class="['ti', state === 'error' ? 'ti-alert-circle' : type === 'user' ? 'ti-user-off' : 'ti-lock']"></i></span>
 				<div v-if="isLive && data?.currentUsers != null" :class="$style.occupancy">
@@ -135,6 +135,7 @@ function scrollWorlds(direction: number): void {
 const state = computed(() => props.failed ? 'error' : data.value?.state ?? 'available');
 const isEventRoom = computed(() => props.type === 'instance' && state.value === 'available' && !props.loading && Boolean(data.value?.eventUrl));
 const isLive = computed(() => (props.type === 'instance' || (props.type === 'event' && data.value?.eventStatus === 'live')) && state.value === 'available' && data.value != null && !props.loading);
+const compactRoom = computed(() => props.type === 'instance' && state.value !== 'available' && !props.loading);
 const hideImages = computed(() => props.summary?.sensitive === true || prefer.s.dataSaver.urlPreviewThumbnail);
 const imageFailed = ref(false);
 const imageVisible = computed(() => !hideImages.value && !imageFailed.value && Boolean(props.summary?.thumbnail));
@@ -227,6 +228,12 @@ function hideFailedImage(event: Event): void {
 	&.landscape { aspect-ratio: 20 / 9; }
 	&.eventCard { aspect-ratio: auto; min-height: 200px; }
 }
+.card.compactRoom { grid-template-columns: minmax(0, 1fr); aspect-ratio: auto; }
+.compactRoom .body { gap: 5px; padding: 12px 14px; }
+.compactRoom .description { -webkit-line-clamp: 1; }
+.compactRoom .footer { margin-top: 2px; }
+.compactRoom .actions { padding-top: 0; }
+.compactRoom .actions .button { flex: 0 0 auto; min-height: 30px; padding: 4px 12px; }
 .visual {
 	position: relative;
 	min-width: 0;

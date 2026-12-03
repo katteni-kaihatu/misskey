@@ -24,6 +24,7 @@ export const Mobile = { ...Session, render(args) { return { components: { MkReso
 export const Full = { ...Session, args: { ...Session.args, summary: { ...Session.args.summary, resonite: { ...Session.args.summary.resonite, currentUsers: 32 } } } } satisfies StoryObj<typeof MkResonitePreview>;
 export const Featured = { ...World, args: { ...World.args, summary: { ...summary, resonite: { ...summary.resonite, featured: true } } } } satisfies StoryObj<typeof MkResonitePreview>;
 export const Ended = { ...Session, args: { ...Session.args, summary: { ...Session.args.summary, resonite: { ...Session.args.summary.resonite, state: 'ended' } } } } satisfies StoryObj<typeof MkResonitePreview>;
+export const EndedMobile = { ...Ended, render: Mobile.render } satisfies StoryObj<typeof MkResonitePreview>;
 export const Unavailable = { ...World, args: { ...World.args, summary: { ...summary, resonite: { type: 'world', state: 'unavailable' } } } } satisfies StoryObj<typeof MkResonitePreview>;
 export const Loading = { ...World, args: { ...World.args, summary: null, loading: true } } satisfies StoryObj<typeof MkResonitePreview>;
 export const Error = { ...World, args: { ...World.args, summary: null, failed: true } } satisfies StoryObj<typeof MkResonitePreview>;

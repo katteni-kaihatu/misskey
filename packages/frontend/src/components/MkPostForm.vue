@@ -246,13 +246,25 @@ const preparing = ref(false);
 const otherPendingDrafts = ref<string[]>([]);
 let pauseDraftSaving = false;
 let lastDraftRevision: string | undefined;
-const initiallyPlaced = !props.reply && !props.renote && !props.gridspaceQuote && !props.initialNote?.gridspaceQuote && !props.instant && initialChannel != null &&
-	(props.initialChannelDestination != null || instance.features?.multiNote === true);
+const selectableQuote = props.renote != null && (initialChannel == null || initialChannel.allowRenoteToExternal === true) &&
+	(props.renote.channelId ? props.renote.channel?.allowRenoteToExternal === true : props.renote.includeDefault !== false);
+const selectablePlacementQuote = !!props.gridspaceQuote && !!parsePlacementReference(props.gridspaceQuote);
+const initiallyPlaced = !props.reply && !props.fixedQuoteDestination && !props.initialNote?.gridspaceQuote && !props.instant &&
+	((!props.renote && !props.gridspaceQuote && initialChannel != null && (props.initialChannelDestination != null || instance.features?.multiNote === true)) ||
+		((selectableQuote || selectablePlacementQuote) && instance.features?.multiNote === true));
 const keepDestinationSelection = ref(initiallyPlaced);
 const hasQuote = computed(() => !!renoteTargetNote.value || !!quoteId.value || !!gridspaceQuote.value);
 const legacyPlacementQuote = computed(() => keepDestinationSelection.value && !!gridspaceQuote.value && !parsePlacementReference(gridspaceQuote.value));
 const unsupportedQuoteDestination = computed(() => legacyPlacementQuote.value && destinations.value.channels.some(channel => channel.origin !== localOrigin));
-const invalidQuoteDestinations = computed(() => keepDestinationSelection.value && hasQuote.value && (destinations.value.includeDefault || destinations.value.channels.length !== 1));
+const quoteHasContent = computed(() => !!text.value.trim() || (useCw.value && cw.value != null) || files.value.length > 0 || uploader.items.value.length > 0 || poll.value != null || (withHashtags.value && !!hashtags.value.trim()));
+const mixedReadableQuote = computed(() => destinations.value.includeDefault && destinations.value.channels.length === 1 &&
+	renoteTargetNote.value != null && !renoteTargetNote.value.isHidden &&
+	(renoteTargetNote.value.channelId ? renoteTargetNote.value.channel?.allowRenoteToExternal === true : renoteTargetNote.value.includeDefault !== false) &&
+	((renoteTargetNote.value.visibility === 'public' && !renoteTargetNote.value.channelId) || quoteHasContent.value));
+const mixedPlacementQuote = computed(() => destinations.value.includeDefault && destinations.value.channels.length === 1 &&
+	!!gridspaceQuote.value && !!parsePlacementReference(gridspaceQuote.value) && quoteHasContent.value);
+const invalidQuoteDestinations = computed(() => keepDestinationSelection.value && hasQuote.value && destinations.value.channels.length > 0 &&
+	!mixedReadableQuote.value && !mixedPlacementQuote.value && (destinations.value.includeDefault || destinations.value.channels.length !== 1));
 watch(destinations, value => {
 	if (!props.instant && !replyTargetNote.value && !renoteTargetNote.value && !quoteId.value && !gridspaceQuote.value && !scheduledAt.value && (value.channels.length || !value.includeDefault)) keepDestinationSelection.value = true;
 }, { deep: true, flush: 'sync' });
@@ -852,13 +864,14 @@ async function copyLinkedQuoteFiles(): Promise<LinkedQuoteAttachment[]> {
 /** Keep the selected destination; never turn a channel draft into an ordinary post. */
 async function pasteChannelQuote(paste: string): Promise<boolean> {
 	if (!explicitDestinations.value || fixedQuoteDestination.value || pendingCreate.value || hasQuote.value || replyTargetNote.value ||
-		destinations.value.includeDefault || destinations.value.channels.length !== 1 || scheduledAt.value || postAccount.value) return false;
+		destinations.value.channels.length !== 1 || scheduledAt.value || postAccount.value) return false;
 	let localId: string | undefined;
 	try {
 		const link = new URL(paste.trim());
 		if (link.origin === localOrigin && !link.search && !link.hash) localId = /^\/notes\/([a-zA-Z0-9]{1,32})\/?$/.exec(link.pathname)?.[1];
 	} catch { return false; }
 	const placement = parsePlacementReference(paste.trim());
+	if (destinations.value.includeDefault && !localId && !placement) return false;
 	if (!localId && !placement && !isGridspaceNoteLink(paste.trim())) return false;
 	resolvingLinkedQuote.value = true;
 	textAreaReadOnly.value = true;
@@ -873,13 +886,17 @@ async function pasteChannelQuote(paste: string): Promise<boolean> {
 		const result = localId ? { localNote: await misskeyApi('notes/show', { noteId: localId }), note: null } : await misskeyApi('gridspace/note-link', { url: paste.trim() });
 		if (!unchanged()) return true;
 		const source = result.localNote ?? result.note;
-		if (!source || !['public', 'home'].includes(source.visibility) || result.localNote?.isHidden) throw new Error('Quote unavailable');
+		if (!source || result.localNote?.isHidden || (!result.localNote && !['public', 'home'].includes(source.visibility))) throw new Error('Quote unavailable');
+		if (result.localNote && !['public', 'home'].includes(source.visibility) && !text.value.trim() && !(useCw.value && cw.value != null) && files.value.length === 0 && uploader.items.value.length === 0 && poll.value == null && !(withHashtags.value && hashtags.value.trim())) throw new Error('Quote needs content');
+		if (destinations.value.includeDefault && !placement && (!result.localNote || (result.localNote.channelId ? result.localNote.channel?.allowRenoteToExternal !== true : result.localNote.includeDefault === false && result.localNote.multiNoteKind !== 'root'))) throw new Error('Quote unavailable');
+		if (destinations.value.includeDefault && source.channelId && !quoteHasContent.value) throw new Error('Quote needs content');
 		const destination = destinations.value.channels[0];
 		if (placement || (source.multiNoteKind === 'root' && source.includeDefault === false)) {
 			const candidates = (source.channelPlacements ?? []).filter(item => item.state === 'active' && item.isArchived === false && item.canonicalUri &&
 				(!placement || (sameChannel(item, placement) && item.canonicalUri === placement.canonicalUri)));
 			const selected = candidates.find(item => sameChannel(item, destination)) ?? candidates.find(item => item.allowRenoteToExternal === true);
 			if (!selected?.canonicalUri || (!sameChannel(selected, destination) && selected.allowRenoteToExternal !== true)) throw new Error('Channel export is unavailable');
+			if (destinations.value.includeDefault && (selected.allowRenoteToExternal !== true || !quoteHasContent.value)) throw new Error('Channel export is unavailable');
 			gridspaceQuote.value = placementReferenceUri(selected.canonicalUri, selected);
 		} else if (result.localNote) {
 			if (result.localNote.channel && !sameChannel({ origin: localOrigin, channelId: result.localNote.channel.id }, destination) && !result.localNote.channel.allowRenoteToExternal) throw new Error('Channel export is unavailable');
@@ -1891,6 +1908,12 @@ onMounted(() => {
 				}
 				quoteId.value = draft.data.quoteId;
 				gridspaceQuote.value = draft.data.gridspaceQuote ?? null;
+				if (draft.data.quoteId && draft.data.destinations?.includeDefault && draft.data.destinations.channels.length === 1 && !renoteTargetNote.value) {
+					const restoringQuoteId = draft.data.quoteId;
+					void misskeyApi('notes/show', { noteId: restoringQuoteId }).then(note => {
+						if (quoteId.value === restoringQuoteId && !note.isHidden) renoteTargetNote.value = note;
+					}).catch(() => {});
+				}
 				reactionAcceptance.value = draft.data.reactionAcceptance;
 				scheduledAt.value = draft.data.scheduledAt ?? null;
 				fixedQuoteDestination.value = draft.data.fixedQuoteDestination ?? props.fixedQuoteDestination;

@@ -4,7 +4,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div v-if="!hideByPlugin && (note || $slots.default)" :class="$style.root" data-note-simple>
+<div v-if="!hideByPlugin && note?.isHidden" :class="$style.deleted">{{ i18n.ts.invisibleNote }}</div>
+<div v-else-if="!hideByPlugin && (note || $slots.default)" :class="$style.root" data-note-simple>
 	<slot name="avatar" :avatarClass="[$style.avatar, prefer.s.useStickyIcons ? $style.useSticky : null]">
 		<MkAvatar v-if="note" :class="[$style.avatar, prefer.s.useStickyIcons ? $style.useSticky : null]" :user="note.user" link preview/>
 	</slot>

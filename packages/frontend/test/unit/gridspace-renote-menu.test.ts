@@ -68,7 +68,7 @@ test('dedicated renote menu scopes all five actions to the selected source and p
 	await items[3].action();
 	expect(api.mock.calls[1][1]).toMatchObject({ gridspaceQuote: reference, visibility: 'public', includeDefault: false, channelIds: [], channelTargets: [{ origin: peerSource.origin, channelId: 'same' }], clientRequestId: expect.any(String) });
 	await items[4].action();
-	expect(os.post).toHaveBeenCalledWith(expect.objectContaining({ gridspaceQuote: reference, fixedQuoteDestination: expect.objectContaining({ origin: peerSource.origin, channelId: 'same' }) }));
+	expect(os.post).toHaveBeenCalledWith(expect.objectContaining({ gridspaceQuote: reference, initialChannelDestination: expect.objectContaining({ origin: peerSource.origin, channelId: 'same' }) }));
 	const destinations = await items[6].children();
 	expect(destinations.map(item => item.text)).toEqual(['Same', 'Same · Peer site']);
 	await destinations[0].action();

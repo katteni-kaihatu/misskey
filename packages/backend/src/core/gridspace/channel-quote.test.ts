@@ -75,6 +75,13 @@ test('a dedicated source uses the canonical signed conversation and the selected
 	await expect(f.service.prepare(viewer, reference, { origin: 'https://r.example', channelId: 'channel' })).rejects.toMatchObject({ code: 'ACTION_REJECTED' });
 });
 
+test('ordinary publication requires export permission even when the selected channel is the source', async () => {
+	const f = placementFixture();
+	await expect(f.service.prepare(viewer, reference, { origin: owner, channelId: 'channel' }, true)).resolves.toMatchObject({ placement: true });
+	f.source.allowRenoteToExternal = false;
+	await expect(f.service.prepare(viewer, reference, { origin: owner, channelId: 'channel' }, true)).rejects.toMatchObject({ code: 'ACTION_REJECTED' });
+});
+
 test.each([true, false])('a published root can be quoted in its channel (localOnly=%s)', async localOnly => {
 	const f = placementFixture();
 	Object.assign(f.note, { includeDefault: true, localOnly });

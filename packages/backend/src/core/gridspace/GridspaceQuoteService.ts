@@ -91,11 +91,11 @@ export class GridspaceQuoteService {
 		} else if (localNote && !await manager.findOne(MiGridspacePlacementTarget, { where: { ...where, peerOrigin: target.sourceOrigin, noteId: target.noteId }, lock })) throw rejected();
 	}
 
-	public async prepare(viewer: MiLocalUser, value: string, destination?: Destination | string | null) {
+	public async prepare(viewer: MiLocalUser, value: string, destination?: Destination | string | null, includeDefault = false) {
 		const placement = this.placementReference(value);
 		if (placement) {
 			const route = typeof destination === 'string' ? { origin: this.config.url, channelId: destination } : destination;
-			const external = route?.origin !== placement.sourceOrigin || route.channelId !== placement.channelId;
+			const external = includeDefault || route?.origin !== placement.sourceOrigin || route.channelId !== placement.channelId;
 			const check = async (manager?: EntityManager) => {
 				if (!this.config.multiNote?.enabled) throw rejected();
 				if (manager) await this.lockPlacement(manager, placement, external, route);
