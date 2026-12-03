@@ -10,6 +10,7 @@ import type { GridspaceQuoteService } from '@/core/gridspace/GridspaceQuoteServi
 import { MiNoteCreateDispatch } from '@/models/NotePlacement.js';
 import { MiGridspaceNoteDelivery, MiGridspaceNoteTombstone, MiGridspaceReplyReceipt } from '@/models/Gridspace.js';
 import { canShareGridspaceNote, canonicalGridspaceNoteUri, gridspaceNoteUris } from '@/core/gridspace/note-protocol.js';
+import { parsePlacementQuote } from '@/core/gridspace/quote-reference.js';
 import { TimelinePeerService } from '@/core/gridspace/timeline/TimelinePeerService.js';
 import { setImmediate } from 'node:timers/promises';
 import * as mfm from 'mfm-js';
@@ -989,15 +990,21 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 		await this.roleService.addNoteToRoleTimeline(packed);
 		for (const antenna of antennas) await this.globalEventService.publishCreatedNoteOnce(`antennaStream:${antenna.id}`, packed);
 
-		const recipients = new Map<string, 'reply' | 'mention'>();
-		for (const mention of mentions) if (mention.host === null) recipients.set(mention.id, 'mention');
+		const recipients = new Map<string, { type: 'reply' | 'mention' | 'quote' | 'renote'; targetNoteId?: string }>();
+		for (const mention of mentions) if (mention.host === null) recipients.set(mention.id, { type: 'mention' });
 		if (note.reply && (note.reply.userHost === null || this.notificationService.isGuestConversationRecipient(note.reply))) {
-			recipients.set(note.reply.userId, 'reply');
+			recipients.set(note.reply.userId, { type: 'reply' });
 		}
-		for (const [targetId, type] of recipients) {
+		if (isRenote(note) && note.renoteUserHost === null && note.renoteUserId) {
+			recipients.set(note.renoteUserId, { type: isQuote(note) ? 'quote' : 'renote', targetNoteId: note.renoteId });
+		}
+		const quoteSource = await this.localPlacementQuoteSource(note);
+		if (quoteSource) recipients.set(quoteSource.userId, { type: this.isReferenceQuote(note) ? 'quote' : 'renote', targetNoteId: quoteSource.noteId });
+		for (const [targetId, notification] of recipients) {
 			if (targetId === user.id || !await this.notePlacementService.readable(targetId, note.id)) continue;
 			if (await this.noteThreadMutingsRepository.existsBy({ userId: targetId, threadId: note.threadId ?? note.id })) continue;
-			await this.notificationService.createNoteNotificationOnce(targetId, type, note.id, user.id);
+			if (notification.type === 'renote') await this.notificationService.createRenoteNotificationOnce(targetId, note.id, notification.targetNoteId!, user.id);
+			else await this.notificationService.createNoteNotificationOnce(targetId, notification.type, note.id, user.id);
 		}
 		if (note.localOnly || !includesDefault(note) || !this.userEntityService.isLocalUser(user)) return;
 		const activity = await this.renderNoteOrRenoteActivity({}, note);
@@ -1175,7 +1182,14 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 				}
 			}
 
-			if (!note.multiNoteKind) nm.notify();
+			if (!note.multiNoteKind) {
+				const quoteSource = await this.localPlacementQuoteSource(note);
+				if (quoteSource && await this.notePlacementService.readable(quoteSource.userId, note.id)) {
+					if (this.isReferenceQuote(note)) nm.push(quoteSource.userId, 'quote');
+					else await this.notificationService.createRenoteNotificationOnce(quoteSource.userId, note.id, quoteSource.noteId, user.id);
+				}
+				await nm.notify();
+			}
 
 			//#region AP deliver
 			if (!note.multiNoteKind && !data.localOnly && this.userEntityService.isLocalUser(user)) {
@@ -1232,6 +1246,23 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 			note.cw != null ||
 			note.poll != null ||
 			(note.files != null && note.files.length > 0);
+	}
+
+	private isReferenceQuote(note: MiNote): boolean {
+		return note.text != null || note.cw != null || note.replyId != null || note.hasPoll || note.fileIds.length > 0;
+	}
+
+	private async localPlacementQuoteSource(note: MiNote): Promise<{ userId: string; noteId: string } | null> {
+		if (!note.gridspaceQuote || note.userHost !== null) return null;
+		let quote;
+		try {
+			quote = parsePlacementQuote(note.gridspaceQuote);
+		} catch {
+			return null;
+		}
+		if (!quote || new URL(quote.canonicalUri).origin !== this.config.url) return null;
+		const source = await this.notesRepository.findOneBy({ id: quote.noteId, uri: IsNull(), userHost: IsNull() });
+		return source ? { userId: source.userId, noteId: source.id } : null;
 	}
 
 	@bindThis

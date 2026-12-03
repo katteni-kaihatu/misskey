@@ -77,11 +77,14 @@ test('note dispatch uses a permanent receipt for each notification type and exac
 	const f = fixture();
 	try {
 		f.client.eval.mockResolvedValue(0);
-		for (const type of ['reply', 'mention', 'note'] as const) {
+		for (const type of ['reply', 'mention', 'note', 'quote'] as const) {
 			await f.service.createNoteNotificationOnce('guest', type, 'noteId', 'writer');
 			expect(f.client.eval).toHaveBeenLastCalledWith(reactionNotificationOnceScript, 2, 'notificationTimeline:guest',
 				`gridspace:note-create:noteId:${type}:guest`, expect.any(String), expect.any(String), expect.any(String), 'persistent');
 		}
+		await f.service.createRenoteNotificationOnce('guest', 'noteId', 'targetId', 'writer');
+		expect(f.client.eval).toHaveBeenLastCalledWith(reactionNotificationOnceScript, 2, 'notificationTimeline:guest',
+			'gridspace:note-create:noteId:renote:guest', expect.any(String), expect.any(String), expect.any(String), 'persistent');
 		expect(f.events.publishMainStream).not.toHaveBeenCalled();
 	} finally { f.service.onApplicationShutdown(); }
 });

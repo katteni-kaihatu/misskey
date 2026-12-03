@@ -110,9 +110,15 @@ export class NotificationService implements OnApplicationShutdown {
 		await this.#createNotificationInternal(note.userId, 'reaction', { noteId: note.id, reaction }, notifierId, { key: `gridspace:reaction-notification:${receipt}`, persistent: false });
 	}
 
-	public async createNoteNotificationOnce(notifieeId: string, type: 'note' | 'reply' | 'mention', noteId: string, notifierId: string): Promise<void> {
+	public async createNoteNotificationOnce(notifieeId: string, type: 'note' | 'reply' | 'mention' | 'quote', noteId: string, notifierId: string): Promise<void> {
 		await this.#createNotificationInternal(notifieeId, type, { noteId }, notifierId, {
 			key: `gridspace:note-create:${noteId}:${type}:${notifieeId}`, persistent: true,
+		});
+	}
+
+	public async createRenoteNotificationOnce(notifieeId: string, noteId: string, targetNoteId: string, notifierId: string): Promise<void> {
+		await this.#createNotificationInternal(notifieeId, 'renote', { noteId, targetNoteId }, notifierId, {
+			key: `gridspace:note-create:${noteId}:renote:${notifieeId}`, persistent: true,
 		});
 	}
 

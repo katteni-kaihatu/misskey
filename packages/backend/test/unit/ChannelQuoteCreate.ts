@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { Test, type TestingModule } from '@nestjs/testing';
 import type { DataSource } from 'typeorm';
@@ -18,7 +19,7 @@ import { MiNote } from '@/models/Note.js';
 import { MiNoteDraft } from '@/models/NoteDraft.js';
 import type { MiLocalUser } from '@/models/User.js';
 import { PostScheduledNoteProcessorService } from '@/queue/processors/PostScheduledNoteProcessorService.js';
-import type { NotificationService } from '@/core/NotificationService.js';
+import { NotificationService } from '@/core/NotificationService.js';
 import type { QueueLoggerService } from '@/queue/QueueLoggerService.js';
 import Create from '@/server/api/endpoints/notes/create.js';
 import { allSettled } from '@/misc/promise-tracker.js';
@@ -26,12 +27,13 @@ import { IdService } from '@/core/IdService.js';
 import { UserWebhookService } from '@/core/UserWebhookService.js';
 import { QueryService } from '@/core/QueryService.js';
 import { MiChannel } from '@/models/Channel.js';
+import type { Config } from '@/config.js';
 
 describe('channel quote persistence', () => {
-	let app: TestingModule, db: DataSource, user: MiLocalUser, endpoint: Create;
+	let app: TestingModule, db: DataSource, user: MiLocalUser, sourceUser: MiLocalUser, endpoint: Create;
 	const reference = 'https://g.example/gridspace/private?noteId=source&channelId=channel';
 	const check = vi.fn<() => Promise<void>>();
-	const quotes = { prepare: vi.fn(async () => ({ url: reference, check })) };
+	const quotes = { prepare: vi.fn(async (_viewer: unknown, value: string): Promise<{ url: string; check: typeof check; placement?: boolean }> => ({ url: value, check })) };
 	beforeAll(async () => {
 		app = await Test.createTestingModule({ imports: [GlobalModule, CoreModule] })
 			.overrideProvider(GridspaceQuoteService).useValue(quotes)
@@ -40,9 +42,13 @@ describe('channel quote persistence', () => {
 		await app.init();
 		db = app.get(DI.db);
 		user = (await app.get(SignupService).signup({ username: `quote${Date.now()}` })).account as MiLocalUser;
+		sourceUser = (await app.get(SignupService).signup({ username: `qs${Date.now()}` })).account as MiLocalUser;
 		endpoint = new Create(app.get(NoteEntityService), app.get(NoteCreateService), quotes as unknown as GridspaceQuoteService);
 	}, 60000);
-	beforeEach(() => { check.mockReset(); check.mockResolvedValue(); quotes.prepare.mockClear(); });
+	beforeEach(() => {
+		check.mockReset(); check.mockResolvedValue();
+		quotes.prepare.mockReset(); quotes.prepare.mockImplementation(async (_viewer, value) => ({ url: value, check }));
+	});
 	afterAll(async () => { await app?.get(NoteCreateService).dispose(); await allSettled(); await app?.close(); });
 
 	test('normal create persists only the reference and forces local-only even if false was requested', async () => {
@@ -50,6 +56,25 @@ describe('channel quote persistence', () => {
 		const saved = await db.getRepository(MiNote).findOneByOrFail({ id: result.createdNote.id });
 		expect(saved).toMatchObject({ userId: user.id, text: 'channel-quote-saved', gridspaceQuote: reference, localOnly: true, renoteId: null });
 		expect(check).toHaveBeenCalledOnce();
+	});
+
+	test('local channel quotes notify the original author through legacy and multi-note paths', async () => {
+		const channel = await db.getRepository(MiChannel).save({ id: app.get(IdService).gen(), userId: user.id, name: 'Quote notifications', description: null });
+		const source = await endpoint.exec({ text: 'source for notifications', includeDefault: true, channelIds: [channel.id], clientRequestId: randomUUID() }, sourceUser, null);
+		const origin = app.get<Config>(DI.config).url;
+		const placementReference = `${origin}/notes/${source.createdNote.id}?${new URLSearchParams({ gridspaceChannelOrigin: origin, gridspaceChannelId: channel.id })}`;
+		quotes.prepare.mockResolvedValue({ url: placementReference, check, placement: true });
+		const legacy = await endpoint.exec({ text: 'legacy reference quote', channelId: channel.id, gridspaceQuote: placementReference }, user, null);
+		const placed = await endpoint.exec({ text: 'multi-note reference quote', includeDefault: false, channelIds: [channel.id], clientRequestId: randomUUID(), gridspaceQuote: placementReference }, user, null);
+		const native = await endpoint.exec({ text: 'multi-note native quote', includeDefault: true, channelIds: [channel.id], clientRequestId: randomUUID(), renoteId: source.createdNote.id, localOnly: true }, user, null);
+		const pure = await endpoint.exec({ channelId: channel.id, gridspaceQuote: placementReference }, user, null);
+		const ids = [legacy, placed, native].map(result => result.createdNote.id);
+		const notifications = app.get(NotificationService);
+		await vi.waitFor(async () => {
+			const rows = await notifications.getNotifications(sourceUser.id, { limit: 30 });
+			for (const id of ids) expect(rows.filter(row => row.type === 'quote' && row.noteId === id)).toHaveLength(1);
+			expect(rows.filter(row => row.type === 'renote' && row.noteId === pure.createdNote.id && row.targetNoteId === source.createdNote.id)).toHaveLength(1);
+		}, { timeout: 10000 });
 	});
 
 	test('reference-only renotes pass the actual validator and retain the G author in a G channel', async () => {
