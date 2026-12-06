@@ -30,6 +30,7 @@ import { GridspaceActionService } from './gridspace/GridspaceActionService.js';
 import { GridspaceIdentityService } from './gridspace/GridspaceIdentityService.js';
 import { GridspaceFollowExpansionService } from './gridspace/GridspaceFollowExpansionService.js';
 import { GridspaceAdminService } from './gridspace/GridspaceAdminService.js';
+import { GridspaceNowPlayingService } from './gridspace/GridspaceNowPlayingService.js';
 import { GridspaceLinkService } from './gridspace/GridspaceLinkService.js';
 import { GridspaceSharedDriveService } from './gridspace/GridspaceSharedDriveService.js';
 import { GridspaceManagedResourceService } from './gridspace/GridspaceManagedResourceService.js';
@@ -393,6 +394,7 @@ const $ApQuestionService: Provider = { provide: 'ApQuestionService', useExisting
 		GridspaceManagedResourceService,
 		GridspaceClipReferenceService,
 		GridspaceLinkService,
+		GridspaceNowPlayingService,
 		GridspaceChannelService,
 		GridspaceChannelAuthService,
 		GridspaceAdminService,
@@ -758,6 +760,7 @@ const $ApQuestionService: Provider = { provide: 'ApQuestionService', useExisting
 		GridspaceManagedResourceService,
 		GridspaceClipReferenceService,
 		GridspaceLinkService,
+		GridspaceNowPlayingService,
 		GridspaceChannelService,
 		GridspaceChannelAuthService,
 		GridspaceAdminService,

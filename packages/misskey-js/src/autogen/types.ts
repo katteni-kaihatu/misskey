@@ -4581,7 +4581,7 @@ export type paths = {
     '/users/listening': {
         /**
          * users/listening
-         * @description List currently playing tracks from recently active local users who allow public discovery.
+         * @description List currently playing tracks from recently active local and paired-server users who allow public discovery.
          *
          *     **Credential required**: *No*
          */
@@ -4707,7 +4707,7 @@ export type paths = {
     '/users/now-playing': {
         /**
          * users/now-playing
-         * @description Get the current Last.fm track for opted-in local users. Returns null when playback is unavailable.
+         * @description Get the current Last.fm track for opted-in local and paired-server users. Returns null when playback is unavailable.
          *
          *     **Credential required**: *No*
          */
@@ -47547,7 +47547,6 @@ export interface operations {
                 };
                 content: {
                     'application/json': {
-                        /** Format: id */
                         userId: string;
                         track: {
                             title: string;
