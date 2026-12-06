@@ -321,6 +321,15 @@ export const PREF_DEF = definePreferences({
 	showMusicStatusInNoteHeader: {
 		default: true,
 	},
+	musicStatusIconOnly: {
+		default: false,
+	},
+	showMusicStatusRing: {
+		default: true,
+	},
+	showMusicStatusInUserPreview: {
+		default: true,
+	},
 	numberOfPageCache: {
 		default: 3,
 	},
