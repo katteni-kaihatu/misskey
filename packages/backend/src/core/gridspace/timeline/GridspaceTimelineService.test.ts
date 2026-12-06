@@ -133,6 +133,61 @@ function fixture(initialLocal: TimelineReference[], initialPeer: TimelineReferen
 }
 
 describe('unified timeline coordinator with real Redis checkpoints', () => {
+	test('checks native and channel changes concurrently before returning authorized bodies', async () => {
+		const placements = mockDeep<TimelinePlacementSource>();
+		placements.supportHome.mockResolvedValue(true);
+		placements.read.mockResolvedValue({ references: [], next: null, upper: null, sequence: '1' });
+		placements.bodies.mockResolvedValue(new Map());
+		const f = fixture([ref('local', 100)], [ref('peer', 90)], placements);
+		const first = await f.service.page(viewer, options, 20);
+		const timeline = f.delegated.timeline.getMockImplementation()!;
+		let release!: () => void;
+		const gate = new Promise<void>(resolve => { release = resolve; });
+		let nativeStarted = false;
+		let channelStarted = false;
+		f.delegated.timeline.mockImplementation(async (...args) => {
+			nativeStarted = true;
+			await gate;
+			return timeline(...args);
+		});
+		placements.read.mockImplementation(async (_viewer, _origin, request) => {
+			if (request.after) { channelStarted = true; await gate; }
+			return { references: [], next: null, upper: null, sequence: '2' };
+		});
+		const pending = f.changes(first, first.items);
+		try {
+			await vi.waitFor(() => { expect(nativeStarted).toBe(true); expect(channelStarted).toBe(true); });
+		} finally { release(); }
+		const result = await pending;
+		expect(result.resetRequired).toBe(false);
+		expect(result.items.map(item => item.key)).toEqual(first.items.map(item => item.key));
+		expect(f.decodeUpdates(result)).toMatchObject({ peerSequence: '0', placementSequence: '2' });
+	});
+	test('native bodies progress while channel bodies are waiting, with a bounded authorization lease', async () => {
+		const placements = mockDeep<TimelinePlacementSource>();
+		placements.supportHome.mockResolvedValue(true);
+		placements.read.mockResolvedValue({ references: [], next: null, upper: null, sequence: '1' });
+		const f = fixture([ref('local', 100)], [ref('peer', 90)], placements);
+		const hydrate = f.local.hydrate.getMockImplementation()!;
+		let release!: () => void;
+		const gate = new Promise<void>(resolve => { release = resolve; });
+		let nativeStarted = false;
+		let channelStarted = false;
+		placements.bodies.mockImplementation(async () => { channelStarted = true; await gate; return new Map(); });
+		f.local.hydrate.mockImplementation(async (...args) => {
+			if (args[2].length) nativeStarted = true;
+			return hydrate(...args);
+		});
+		const pending = f.service.page(viewer, options, 20);
+		try {
+			await vi.waitFor(() => { expect(channelStarted).toBe(true); expect(nativeStarted).toBe(true); });
+		} finally { release(); }
+		const result = await pending;
+		expect(result.complete).toBe(true);
+		expect(result.items.map(item => item.key)).toEqual([ref('local', 100).canonicalUri, ref('peer', 90).canonicalUri]);
+		expect(result.items[1].validForMs).toBeGreaterThan(0);
+		expect(result.items[1].validForMs).toBeLessThanOrEqual(10000);
+	});
 	test('retains recently used sessions when another view fills the bounded viewer budget', async () => {
 		const sessions = new TimelineSessionStore(redis);
 		const owner = 'session-capacity-viewer';

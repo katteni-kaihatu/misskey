@@ -165,16 +165,20 @@ export class GridspaceTimelineService {
 		}
 		if (checkpoint.options.channelOrigin) return this.hydratePlacements(viewer, checkpoint, selected, deadline);
 		const native = selected.filter(ref => !ref.placement);
-		const placements = checkpoint.merge.localPlacement && !singleLocal ? await this.hydratePlacements(viewer, checkpoint, selected, deadline) : [];
+		const localSource = this.localSource(checkpoint.options);
+		const localRefs = native.filter(ref => ref.source === 'local');
+		const peerRefs = native.filter(ref => ref.source === 'peer');
+		const started = Date.now();
+		const [placements, initialLocal, remote] = await Promise.all([
+			checkpoint.merge.localPlacement && !singleLocal ? this.hydratePlacements(viewer, checkpoint, selected, deadline) : Promise.resolve([]),
+			singleLocal ? this.local.hydrateSingle(viewer, checkpoint.options as TimelineLocalOptions, selected[0]) : localSource.hydrate(viewer, localRefs),
+			peerRefs.length ? authorizedPeer ?? this.delegated.timeline(viewer, { ids: peerRefs.map(ref => ref.noteId), candidates: peerRefs, ...checkpoint.options, deadline }) : Promise.resolve(null),
+		]);
 		// A removed or muted channel can leave the author's home route intact.
 		const fallbackUris = selected.filter(ref => ref.placement && !placements.some(item => item.key === ref.canonicalUri)).map(ref => ref.canonicalUri);
-		if (fallbackUris.length) native.push(...await this.localSource(checkpoint.options).ownerReferences(viewer, fallbackUris));
-		const started = Date.now();
-		const local = singleLocal
-			? await this.local.hydrateSingle(viewer, checkpoint.options as TimelineLocalOptions, selected[0])
-			: await this.localSource(checkpoint.options).hydrate(viewer, native.filter(ref => ref.source === 'local'));
-		const peerRefs = native.filter(ref => ref.source === 'peer');
-		const remote = peerRefs.length ? authorizedPeer ?? await this.delegated.timeline(viewer, { ids: peerRefs.map(ref => ref.noteId), candidates: peerRefs, ...checkpoint.options, deadline }) : null;
+		const fallback = fallbackUris.length ? await localSource.ownerReferences(viewer, fallbackUris) : [];
+		native.push(...fallback);
+		const local = fallback.length ? [...initialLocal, ...await localSource.hydrate(viewer, fallback)] : initialLocal;
 		const items = new Map<string, TimelineItem>();
 		for (const row of local) {
 			const ref = native.find(candidate => candidate.source === 'local' && candidate.noteId === row.reference.noteId)!;
@@ -213,7 +217,14 @@ export class GridspaceTimelineService {
 			const body = remote?.notes.find(note => note.id === ref.noteId && canonicalGridspaceNoteUri(note.uri, this.peer!.peerOrigin) === ref.canonicalUri);
 			if (body && remote!.validForMs > 0) items.set(ref.canonicalUri, { key: ref.canonicalUri, sortKey: { sortAt: ref.sortAt, uri: ref.canonicalUri }, ref: this.referenceToken(viewer, checkpoint, ref), representation: 'delegated', payload: body, validForMs: remote!.validForMs, nextPolicyCheckAt: null });
 		}
-		for (const item of placements) items.set(item.key, item);
+		for (const ref of peerRefs) {
+			const item = items.get(ref.canonicalUri);
+			if (item?.validForMs != null) item.validForMs = Math.max(0, item.validForMs - (Date.now() - started));
+		}
+		for (const item of placements) {
+			if (item.validForMs != null) item.validForMs = Math.max(0, item.validForMs - (Date.now() - started));
+			items.set(item.key, item);
+		}
 		return selected.flatMap(ref => items.has(ref.canonicalUri) ? [items.get(ref.canonicalUri)!] : []);
 	}
 	private async partialPage(viewer: MiLocalUser, checkpoint: Checkpoint, id: string, limit: number, states: TimelineSourceState[]): Promise<TimelinePage> {
@@ -339,8 +350,13 @@ export class GridspaceTimelineService {
 			await this.placements?.followsAny(viewer.id, channels) === true;
 		const ids = [...new Set(changes.events.flatMap(event => event.noteId ? [event.noteId] : []))];
 		const candidates = checkpoint.options.kind !== 'favorites' && ids.length ? (await this.references.getMany(ids)).map(ref => ({ ...ref, source: 'local' as const })) : [];
-		const readable = await this.localSource(checkpoint.options).hydrate(viewer, candidates);
-		const visible = new Set(readable.map(row => row.reference.noteId));
+		// Only root membership is needed to classify events. Pack new bodies once,
+		// in hydrate(), with its fresh root and nested authorization checks.
+		const nativeTimeline = checkpoint.options.kind === 'home' || checkpoint.options.kind === 'social' || checkpoint.options.kind === 'relay-social';
+		const readable = nativeTimeline
+			? await this.localSource(checkpoint.options).ownerCandidates(viewer, candidates.map(ref => ref.canonicalUri))
+			: (await this.localSource(checkpoint.options).hydrate(viewer, candidates)).map(row => row.reference);
+		const visible = new Set(readable.map(row => row.noteId));
 		const retainedIds = new Set(retained.filter(ref => ref.source === 'local').map(ref => ref.noteId));
 		const policy = changes.events.some(event => !event.channelId && !event.noteId && (!event.affectedUserId || event.affectedUserId === viewer.id));
 		const updated = changes.events.some(event => event.noteId && (retainedIds.has(event.noteId) || visible.has(event.noteId)) && event.kind !== 'insert');
@@ -536,44 +552,48 @@ export class GridspaceTimelineService {
 		const checkpoint = JSON.parse(optionsValue) as Checkpoint;
 		if (checkpoint.revision !== input.revision) throw new GridspaceLinkError('INVALID_CURSOR');
 		if (checkpoint.viewerId != null && checkpoint.viewerId !== viewer.id) throw new GridspaceLinkError('INVALID_CURSOR');
-		const events = input.phase === 'changes' ? await this.relevantChanges(viewer, checkpoint, update.sequence, selected) : null;
 		const deadline = Date.now() + 8000;
-		let authorizedPeer: Awaited<ReturnType<GridspacePrivateService['timeline']>> | undefined;
-		let peerStartedAt = 0;
-		let peerChanged = false;
-		let peerInserts: TimelineReference[] = [];
-		if (checkpoint.options.kind === 'clip' && this.clipReferences && input.phase === 'changes') {
-			const page = await this.clipReferences.readPage(viewer, checkpoint.options, 'local', { limit: 1, deadline });
-			peerChanged = checkpoint.clipRevision != null && page.revision != null && checkpoint.clipRevision !== page.revision;
-			checkpoint.clipRevision = page.revision;
+		const peerRefs = selected.filter(ref => ref.source === 'peer' && !ref.placement);
+		const peerStartedAt = Date.now();
+		// These probes use the same signed starting positions and do not depend on
+		// each other's results. Keep body hydration after all probes have finished.
+		const [events, clipPage, placementPage, peerPage] = await Promise.all([
+			input.phase === 'changes' ? this.relevantChanges(viewer, checkpoint, update.sequence, selected) : Promise.resolve(null),
+			checkpoint.options.kind === 'clip' && this.clipReferences && input.phase === 'changes'
+				? this.clipReferences.readPage(viewer, checkpoint.options, 'local', { limit: 1, deadline }) : Promise.resolve(null),
+			update.placementSequence && input.phase === 'changes'
+				? this.placements!.read(viewer, this.peer.peerOrigin, {
+					channelId: checkpoint.options.channelId, followed: !checkpoint.options.channelOrigin, pinnedOnly: checkpoint.options.pinnedOnly,
+					...(checkpoint.options.channelOrigin === this.peer.origin ? { replyChannelOrigin: this.peer.origin } : {}),
+					uris: [], limit: 1, after: update.placementSequence,
+				}, deadline) : Promise.resolve(null),
+			!checkpoint.options.channelOrigin && checkpoint.options.kind !== 'clip' && input.phase === 'changes' && update.peerSequence
+				? this.delegated.timeline(viewer, { ids: peerRefs.map(ref => ref.noteId), candidates: peerRefs, sequence: update.peerSequence, ...checkpoint.options, deadline }) : Promise.resolve(null),
+		]);
+		let peerChanged = placementPage?.changed === true || peerPage?.changed === true;
+		if (clipPage) {
+			peerChanged ||= checkpoint.clipRevision != null && clipPage.revision != null && checkpoint.clipRevision !== clipPage.revision;
+			checkpoint.clipRevision = clipPage.revision;
 		}
-		if (update.placementSequence && input.phase === 'changes') {
-			const peer = await this.placements!.read(viewer, this.peer.peerOrigin, { channelId: checkpoint.options.channelId,
-																																																																												followed: !checkpoint.options.channelOrigin, pinnedOnly: checkpoint.options.pinnedOnly,
-																																																																												...(checkpoint.options.channelOrigin === this.peer.origin ? { replyChannelOrigin: this.peer.origin } : {}), uris: [], limit: 1, after: update.placementSequence }, deadline);
-			peerChanged = peer.changed === true;
-			checkpoint.placementSequence = peer.sequence;
-		}
-		if (!checkpoint.options.channelOrigin && checkpoint.options.kind !== 'clip' && input.phase === 'changes' && update.peerSequence) {
-			const peerRefs = selected.filter(ref => ref.source === 'peer' && !ref.placement);
-			peerStartedAt = Date.now();
-			const peer = await this.delegated.timeline(viewer, { ids: peerRefs.map(ref => ref.noteId), candidates: peerRefs, sequence: update.peerSequence, ...checkpoint.options, deadline });
-			authorizedPeer = peer;
-			peerChanged ||= peer.changed;
-			peerInserts = peer.newReferences;
-			checkpoint.peerSequence = peer.sequence;
-		}
-		const owners = await this.localSource(checkpoint.options).ownerReferences(viewer, selected.filter(ref => ref.source === 'peer' && !ref.placement).map(ref => ref.canonicalUri));
+		if (placementPage) checkpoint.placementSequence = placementPage.sequence;
+		if (peerPage) checkpoint.peerSequence = peerPage.sequence;
+		const peerInserts = peerPage?.newReferences ?? [];
+		let authorizedPeer = peerPage ?? undefined;
+		const [owners, locallyOwned] = await Promise.all([
+			this.localSource(checkpoint.options).ownerReferences(viewer, peerRefs.map(ref => ref.canonicalUri)),
+			this.localSource(checkpoint.options).ownerReferences(viewer, peerInserts.map(ref => ref.canonicalUri)),
+		]);
 		const ownershipChanged = owners.length > 0;
 		const compare = this.compare(checkpoint.options);
 		if (authorizedPeer) authorizedPeer = { ...authorizedPeer, validForMs: Math.max(0, authorizedPeer.validForMs - (Date.now() - peerStartedAt)) };
-		const items = await this.hydrate(viewer, checkpoint, selected.filter(ref => !owners.some(owner => owner.canonicalUri === ref.canonicalUri)).sort(compare), deadline, authorizedPeer);
 		if (events) checkpoint.sequence = events.cursor;
-		const locallyOwned = await this.localSource(checkpoint.options).ownerReferences(viewer, peerInserts.map(ref => ref.canonicalUri));
 		const inserts = [...(events?.inserts ?? []), ...peerInserts.filter(ref => !locallyOwned.some(owner => owner.canonicalUri === ref.canonicalUri))].filter(ref => !selected.some(existing => existing.canonicalUri === ref.canonicalUri)).sort(compare);
 		const head = checkpoint.windowHead;
 		const late = inserts.some(ref => head && compare(ref, head) > 0);
-		const newItems = late ? [] : await this.hydrate(viewer, checkpoint, inserts);
+		const [items, newItems] = await Promise.all([
+			this.hydrate(viewer, checkpoint, selected.filter(ref => !owners.some(owner => owner.canonicalUri === ref.canonicalUri)).sort(compare), deadline, authorizedPeer),
+			late ? Promise.resolve([]) : this.hydrate(viewer, checkpoint, inserts, deadline),
+		]);
 		if (!late && inserts[0] && (!checkpoint.windowHead || compare(inserts[0], checkpoint.windowHead) < 0)) checkpoint.windowHead = inserts[0];
 		const mergedCheckpoint = JSON.parse(await this.sessions.putSession(checkpoint.session, JSON.stringify(checkpoint), checkpoint.expires)) as Checkpoint;
 		checkpoint.windowHead = mergedCheckpoint.windowHead;
