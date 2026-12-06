@@ -4,7 +4,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<MkGridspaceNoteLinkPreview v-if="linkedNote" :url="url"/>
+<MkLastFmTrackCard v-if="lastFmTrack" :url="lastFmTrack.url"/>
+<MkGridspaceNoteLinkPreview v-else-if="linkedNote" :url="url"/>
 <MkXriftPreview v-else-if="xriftType && (fetching || unknownUrl || summalyResult?.xrift)" :url="url" :type="xriftType" :summary="summalyResult" :loading="fetching" :failed="unknownUrl"/>
 <MkResonitePreview v-else-if="resoniteLink && (fetching || unknownUrl || summalyResult?.resonite)" :url="url" :type="resoniteLink.type" :summary="summalyResult" :loading="fetching" :failed="unknownUrl"/>
 <template v-else-if="player.url && playerEnabled">
@@ -192,6 +193,8 @@ import MkXriftPreview from '@/components/MkXriftPreview.vue';
 import MkResonitePreview from '@/components/MkResonitePreview.vue';
 import { getResoniteLink } from '@/utility/resonite-link.js';
 import type { XriftPreview, ResonitePreview } from 'misskey-js';
+import MkLastFmTrackCard from '@/components/MkLastFmTrackCard.vue';
+import { parseLastFmTrackUrl } from '@/utility/lastfm-track.js';
 
 const props = withDefaults(defineProps<{
 	url: string;
@@ -256,6 +259,7 @@ function openLightbox(src: string, alt?: string, id?: string) {
 
 const requestUrl = new URL(props.url, window.location.href);
 if (!['http:', 'https:'].includes(requestUrl.protocol)) throw new Error('invalid url');
+const lastFmTrack = parseLastFmTrackUrl(props.url);
 
 const catalystImageUrl = requestUrl.hostname === 'citlali.natsuneko.com'
 	&& /^\/r2\/[^/]+\/[^/]+\/(?:tiny|medium|original|blur)\/?$/.test(requestUrl.pathname)
@@ -289,7 +293,7 @@ if (requestUrl.hostname === 'catalyst.natsuneko.com') {
 requestUrl.hash = '';
 
 function fetchPreview() {
-	if (catalystImageUrl) return;
+	if (catalystImageUrl || lastFmTrack) return;
 	// Revalidate XRift metadata; the server coalesces and caches provider calls.
 	window.fetch(`/url?url=${encodeURIComponent(requestUrl.href)}&lang=${versatileLang}`, xriftType.value || resoniteLink.value ? { cache: 'no-cache' } : undefined)
 		.then(res => {

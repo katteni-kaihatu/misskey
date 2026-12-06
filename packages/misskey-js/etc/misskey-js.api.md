@@ -2373,6 +2373,8 @@ declare namespace entities {
         InviteLimitResponse,
         InviteListRequest,
         InviteListResponse,
+        LastfmTrackRequest,
+        LastfmTrackResponse,
         MetaRequest,
         MetaResponse,
         MiauthGenTokenRequest,
@@ -2559,6 +2561,8 @@ declare namespace entities {
         UsersGetFollowingUsersByBirthdayResponse,
         UsersGetFrequentlyRepliedUsersRequest,
         UsersGetFrequentlyRepliedUsersResponse,
+        UsersListeningRequest,
+        UsersListeningResponse,
         UsersListsCreateRequest,
         UsersListsCreateResponse,
         UsersListsCreateFromPublicRequest,
@@ -2579,6 +2583,8 @@ declare namespace entities {
         UsersListsUpdateMembershipRequest,
         UsersNotesRequest,
         UsersNotesResponse,
+        UsersNowPlayingRequest,
+        UsersNowPlayingResponse,
         UsersPagesRequest,
         UsersPagesResponse,
         UsersReactionsRequest,
@@ -3504,6 +3510,12 @@ type IWebhooksTestRequest = operations['i___webhooks___test']['requestBody']['co
 
 // @public (undocumented)
 type IWebhooksUpdateRequest = operations['i___webhooks___update']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type LastfmTrackRequest = operations['lastfm___track']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type LastfmTrackResponse = operations['lastfm___track']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type MeDetailed = components['schemas']['MeDetailed'];
@@ -4482,6 +4494,12 @@ type UsersGetFrequentlyRepliedUsersRequest = operations['users___get-frequently-
 type UsersGetFrequentlyRepliedUsersResponse = operations['users___get-frequently-replied-users']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
+type UsersListeningRequest = operations['users___listening']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type UsersListeningResponse = operations['users___listening']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
 type UsersListsCreateFromPublicRequest = operations['users___lists___create-from-public']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
@@ -4540,6 +4558,12 @@ type UsersNotesRequest = operations['users___notes']['requestBody']['content']['
 
 // @public (undocumented)
 type UsersNotesResponse = operations['users___notes']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type UsersNowPlayingRequest = operations['users___now-playing']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type UsersNowPlayingResponse = operations['users___now-playing']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type UsersPagesRequest = operations['users___pages']['requestBody']['content']['application/json'];

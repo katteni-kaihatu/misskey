@@ -318,6 +318,9 @@ export const PREF_DEF = definePreferences({
 	showAvatarDecorations: {
 		default: true,
 	},
+	showMusicStatusInNoteHeader: {
+		default: true,
+	},
 	numberOfPageCache: {
 		default: 3,
 	},

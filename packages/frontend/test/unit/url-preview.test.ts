@@ -99,6 +99,13 @@ describe('MkUrlPreview', () => {
 		assert.isNull(result.container.querySelector('iframe'));
 	});
 
+	test('uses the Last.fm music card without requesting a generic page preview', () => {
+		const url = 'https://www.last.fm/music/King+Gnu/_/GO+GHOST';
+		const result = render(MkUrlPreview, { props: { url }, global: { directives, components, stubs: { MkLastFmTrackCard: { template: '<div data-testid="music-card"/>' } } } });
+		assert.ok(result.getByTestId('music-card'));
+		assert.strictEqual(fetchMock.mock.calls.length, 0);
+	});
+
 	test.each(['medium', 'tiny', 'original', 'blur', 'medium/', 'medium?download=1#image'])('Renders a Catalyst direct image (%s) without fetching a page preview', (variant) => {
 		const url = `${catalystImageBase}/${variant}`;
 		const result = render(MkUrlPreview, { props: { url }, global: { directives, components } });
