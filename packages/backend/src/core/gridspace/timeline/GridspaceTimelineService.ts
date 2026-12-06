@@ -38,6 +38,7 @@ type Checkpoint = {
 	clipRevision?: string;
 };
 type Cursor = { session: string; id: string; expires: number };
+type PlacementPage = Awaited<ReturnType<TimelinePlacementSource['read']>>;
 export type TimelineStreamEvent = { source: 'local' | 'peer'; noteId: string };
 export type TimelineStreamResult = { session: string; revision: string; item?: TimelineItem; resetRequired: boolean };
 
@@ -124,13 +125,17 @@ export class GridspaceTimelineService {
 			return cursor;
 		} catch { throw new GridspaceLinkError('INVALID_CURSOR'); }
 	}
-	private async hydratePlacements(viewer: MiLocalUser, checkpoint: Checkpoint, selected: TimelineReference[], deadline: number): Promise<TimelineItem[]> {
+	private async hydratePlacements(viewer: MiLocalUser, checkpoint: Checkpoint, selected: TimelineReference[], deadline: number, initialPeerPage?: PlacementPage): Promise<TimelineItem[]> {
 		if (!selected.length) return [];
 		const { channelOrigin, channelId, pinnedOnly, withFiles } = checkpoint.options;
 		const origins = channelOrigin ? [...new Set(selected.map(ref => ref.source === 'peer' ? this.peer!.peerOrigin : this.peer!.origin))] : [this.peer!.origin, ...(checkpoint.mode === 'unified' ? [this.peer!.peerOrigin] : [])];
 		const request = { channelId, pinnedOnly, followed: !channelOrigin, uris: selected.map(ref => ref.canonicalUri), limit: selected.length };
-		const read = async () => (await Promise.all(origins.map(origin => this.placements!.read(viewer, origin, channelOrigin && origin !== channelOrigin ? { ...request, replyChannelOrigin: channelOrigin } : request, deadline)))).flatMap(page => page.references);
-		const active = (await read()).filter(ref => !checkpoint.options.clientLocalOnly || ref.placement?.noteOrigin === this.peer!.origin);
+		const read = async (peerPage?: PlacementPage) => (await Promise.all(origins.map(origin => origin === this.peer!.peerOrigin && peerPage
+			? peerPage : this.placements!.read(viewer, origin, channelOrigin && origin !== channelOrigin ? { ...request, replyChannelOrigin: channelOrigin } : request, deadline)))).flatMap(page => page.references);
+		const wanted = new Set(request.uris);
+		// The change probe already fetched these locators under the same grant.
+		// Bodies still get their own authorization and a fresh route read below.
+		const active = (await read(initialPeerPage)).filter(ref => wanted.has(ref.canonicalUri) && (!checkpoint.options.clientLocalOnly || ref.placement?.noteOrigin === this.peer!.origin));
 		const unique = new Map(active.map(ref => [ref.canonicalUri, ref]));
 		const bodies = await this.placements!.bodies(viewer, [...unique.values()], deadline, checkpoint.options);
 		if (!bodies.size) return [];
@@ -158,19 +163,19 @@ export class GridspaceTimelineService {
 													ref: this.referenceToken(viewer, checkpoint, { ...paths[0], placement: { ...paths[0].placement!, chips: undefined }, routes }), ...body }];
 		});
 	}
-	private async hydrate(viewer: MiLocalUser, checkpoint: Checkpoint, selected: TimelineReference[], deadline = Date.now() + 8000, authorizedPeer?: Awaited<ReturnType<GridspacePrivateService['timeline']>>, singleLocal = false): Promise<TimelineItem[]> {
+	private async hydrate(viewer: MiLocalUser, checkpoint: Checkpoint, selected: TimelineReference[], deadline = Date.now() + 8000, authorizedPeer?: Awaited<ReturnType<GridspacePrivateService['timeline']>>, singleLocal = false, initialPeerPlacements?: PlacementPage): Promise<TimelineItem[]> {
 		if (checkpoint.options.kind === 'clip' && this.clipReferences) {
 			const rows = await this.clipReferences.hydrate(viewer, checkpoint.options, selected, deadline);
 			return rows.map(({ reference, ...body }) => ({ key: reference.canonicalUri, sortKey: { sortAt: reference.sortAt, uri: reference.canonicalUri }, ref: this.referenceToken(viewer, checkpoint, reference), ...body }));
 		}
-		if (checkpoint.options.channelOrigin) return this.hydratePlacements(viewer, checkpoint, selected, deadline);
+		if (checkpoint.options.channelOrigin) return this.hydratePlacements(viewer, checkpoint, selected, deadline, initialPeerPlacements);
 		const native = selected.filter(ref => !ref.placement);
 		const localSource = this.localSource(checkpoint.options);
 		const localRefs = native.filter(ref => ref.source === 'local');
 		const peerRefs = native.filter(ref => ref.source === 'peer');
 		const started = Date.now();
 		const [placements, initialLocal, remote] = await Promise.all([
-			checkpoint.merge.localPlacement && !singleLocal ? this.hydratePlacements(viewer, checkpoint, selected, deadline) : Promise.resolve([]),
+			checkpoint.merge.localPlacement && !singleLocal ? this.hydratePlacements(viewer, checkpoint, selected, deadline, initialPeerPlacements) : Promise.resolve([]),
 			singleLocal ? this.local.hydrateSingle(viewer, checkpoint.options as TimelineLocalOptions, selected[0]) : localSource.hydrate(viewer, localRefs),
 			peerRefs.length ? authorizedPeer ?? this.delegated.timeline(viewer, { ids: peerRefs.map(ref => ref.noteId), candidates: peerRefs, ...checkpoint.options, deadline }) : Promise.resolve(null),
 		]);
@@ -565,7 +570,7 @@ export class GridspaceTimelineService {
 				? this.placements!.read(viewer, this.peer.peerOrigin, {
 					channelId: checkpoint.options.channelId, followed: !checkpoint.options.channelOrigin, pinnedOnly: checkpoint.options.pinnedOnly,
 					...(checkpoint.options.channelOrigin === this.peer.origin ? { replyChannelOrigin: this.peer.origin } : {}),
-					uris: [], limit: 1, after: update.placementSequence,
+					uris: selected.map(ref => ref.canonicalUri), limit: Math.max(1, selected.length), after: update.placementSequence,
 				}, deadline) : Promise.resolve(null),
 			!checkpoint.options.channelOrigin && checkpoint.options.kind !== 'clip' && input.phase === 'changes' && update.peerSequence
 				? this.delegated.timeline(viewer, { ids: peerRefs.map(ref => ref.noteId), candidates: peerRefs, sequence: update.peerSequence, ...checkpoint.options, deadline }) : Promise.resolve(null),
@@ -591,7 +596,7 @@ export class GridspaceTimelineService {
 		const head = checkpoint.windowHead;
 		const late = inserts.some(ref => head && compare(ref, head) > 0);
 		const [items, newItems] = await Promise.all([
-			this.hydrate(viewer, checkpoint, selected.filter(ref => !owners.some(owner => owner.canonicalUri === ref.canonicalUri)).sort(compare), deadline, authorizedPeer),
+			this.hydrate(viewer, checkpoint, selected.filter(ref => !owners.some(owner => owner.canonicalUri === ref.canonicalUri)).sort(compare), deadline, authorizedPeer, false, placementPage ?? undefined),
 			late ? Promise.resolve([]) : this.hydrate(viewer, checkpoint, inserts, deadline),
 		]);
 		if (!late && inserts[0] && (!checkpoint.windowHead || compare(inserts[0], checkpoint.windowHead) < 0)) checkpoint.windowHead = inserts[0];

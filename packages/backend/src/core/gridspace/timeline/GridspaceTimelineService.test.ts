@@ -133,6 +133,34 @@ function fixture(initialLocal: TimelineReference[], initialPeer: TimelineReferen
 }
 
 describe('unified timeline coordinator with real Redis checkpoints', () => {
+	test.each([
+		{ phase: 'changes' as const, revoked: false },
+		{ phase: 'changes' as const, revoked: true },
+		{ phase: 'validate' as const, revoked: true },
+	])('reuses change locators but rechecks channel access after packing: $phase, revoked=$revoked', async ({ phase, revoked }) => {
+		const placements = mockDeep<TimelinePlacementSource>();
+		placements.supportHome.mockResolvedValue(true);
+		const route = { ...ref('peer', 100), placement: { channelId: 'followed', channelOrigin: 'https://peer.example', noteOrigin: 'https://peer.example', includeDefault: false, legacy: false } };
+		let readable = true;
+		placements.read.mockImplementation(async (_viewer, origin) => ({ references: origin === 'https://peer.example' && readable ? [route] : [], next: null, upper: null, sequence: '1' }));
+		placements.bodies.mockResolvedValue(new Map([[route.canonicalUri, { representation: 'delegated', payload: { id: route.noteId }, validForMs: 60000, nextPolicyCheckAt: null }]]) as never);
+		const f = fixture([], [], placements);
+		const first = await f.service.page(viewer, options, 20);
+		expect(first.items).toHaveLength(1);
+		placements.read.mockClear();
+		placements.bodies.mockImplementation(async () => {
+			readable = !revoked;
+			return new Map([[route.canonicalUri, { representation: 'delegated', payload: { id: route.noteId }, validForMs: 60000, nextPolicyCheckAt: null }]]) as never;
+		});
+		const renewed = await f.changes(first, first.items, phase);
+		expect(renewed.items.map(item => item.key)).toEqual(revoked ? [] : [route.canonicalUri]);
+		const reads = placements.read.mock.calls.filter(([, origin]) => origin === 'https://peer.example');
+		expect(reads).toHaveLength(2);
+		expect(reads[0][2]).toMatchObject({ uris: [route.canonicalUri], limit: 1 });
+		expect(reads[0][2].after).toBe(phase === 'changes' ? '1' : undefined);
+		expect(reads[1][2].after).toBeUndefined();
+	});
+
 	test('checks native and channel changes concurrently before returning authorized bodies', async () => {
 		const placements = mockDeep<TimelinePlacementSource>();
 		placements.supportHome.mockResolvedValue(true);
