@@ -110,3 +110,15 @@ Validation: PASS — 25 engine tests, 17 frontend tests, 14 bank unit tests, the
 The updated local preview is `bubble-misskey-preview-35`, image `codex-bubble-gridspace:2026.11.1-grid-space.35`, at http://localhost:3200. Health is passing and the browser displayed the new version and a fresh 100-point NORMAL game. The existing preview databases were retained. Bank/worker supervision now uses the excluded bank `.tmp/clear-services.cjs`, which starts the two services without resetting data. The stopped version-34 container is retained. Production is still version 32; no production deployment, Git commit or push was performed.
 
 Changelog candidate: バブルゲームのブラウザとサーバーで盤面がずれる問題を修正し、チャレンジの🐘消去報酬を従来の1/5に調整。
+
+## Production v8 release (2026-12-08)
+
+The owner approved deployment after the local trial. Released GridSpace `2026.11.1-grid-space.35` from `b92272bf18` (pushed to `katteni-kaihatu/misskey` master), bank backend `0d063bc` and bank frontend `8f13e3c` (both pushed to their main branches). The GridSpace image `6fa6b7f972d9` was verified against SHA-256 hashes of all 24 changed runtime/source files from that commit before rollout; the later plan-only commit is not an application change.
+
+The [Nevi pre-deployment notice](https://misskey.grid-space.io/notes/auhefpw2zplq06z8) was posted through Chrome as @kokoa, with the actual account, text and successful post checked in the browser. New admission was disabled before rollout. No paid game was active. Both full PostgreSQL backups passed `pg_restore --list`; snapshots and original Compose files are retained under each server's `backups/20261208-bubble-v8/` with private permissions.
+
+Applied the four pending bank migrations, then restarted bank backend/frontend, GridSpace worker and GridSpace web in that order. The migration's before/after account count and aggregate balance matched. DB, Redis and KokoAuth were not restarted. Existing four settled v3 game records and one expired record remained intact. Old application images and backups remain available for rollback.
+
+PASS — bank web HTTP 200; both GridSpace containers healthy; worker and bank application connection checks; deployed engine version 8. The control-panel connection test passed, and admission was re-enabled through the browser with a 2% spawn chance, stakes 100/200/500, five-stake annihilation cap and original 120-second disconnect timeout. The old fragment settings are retained only for legacy games. The live entry page displayed 1–10 elephant points at stake 100, with no clear-count limit. Production verification did not charge a participation fee or issue test rewards. The bank production-dependency audit also reported zero known vulnerabilities; GitHub's remaining dependency alerts concern the wider dependency graph and were not suppressed.
+
+Only the authorized GridSpace and bank release was deployed. The Resonite.love Misskey fork and Auth application were not changed by this rollout.
