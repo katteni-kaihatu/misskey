@@ -27,8 +27,8 @@ export const defaultChallengeSettings: ChallengeSettings = {
 	idleSeconds: 120,
 };
 
-export const challengeSettingsSchema = {
-	type: 'object', optional: false, nullable: false,
+export const challengeSettingsParamDef = {
+	type: 'object',
 	properties: {
 		enabled: { type: 'boolean' },
 		bankApiUrl: { type: 'string', maxLength: 512 },
@@ -42,6 +42,8 @@ export const challengeSettingsSchema = {
 	},
 	required: ['enabled', 'bankApiUrl', 'bankPageUrl', 'authUrl', 'stakes', 'rewardMultiplier', 'fragmentPercent', 'fragmentEvery', 'idleSeconds'],
 } as const;
+
+export const challengeSettingsSchema = { ...challengeSettingsParamDef, optional: false, nullable: false } as const;
 
 export const challengeSessionSchema = {
 	type: 'object', optional: false, nullable: true,

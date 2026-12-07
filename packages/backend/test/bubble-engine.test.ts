@@ -4,8 +4,16 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import Ajv from 'ajv';
 import { ChallengeEngine } from '../src/core/bubble-challenge/engine.js';
-import { defaultChallengeSettings } from '../src/core/bubble-challenge/contracts.js';
+import { challengeSettingsParamDef, defaultChallengeSettings } from '../src/core/bubble-challenge/contracts.js';
+
+test('control panel settings compile with strict request validation', () => {
+	const validate = new Ajv().compile(challengeSettingsParamDef);
+	assert.equal(validate(defaultChallengeSettings), true);
+	assert.equal(validate({ ...defaultChallengeSettings, stakes: [100, 100] }), false);
+	assert.equal(validate({ ...defaultChallengeSettings, rewardMultiplier: 11 }), false);
+});
 
 test('fragments unlock before any maximum bubble, and each tier has its own cap', () => {
 	for (const stake of [100, 200, 500]) {

@@ -6,7 +6,7 @@ import { Injectable } from '@nestjs/common';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
 import { MetaService } from '@/core/MetaService.js';
-import { challengeSettingsSchema, defaultChallengeSettings } from '@/core/bubble-challenge/contracts.js';
+import { challengeSettingsParamDef, challengeSettingsSchema, defaultChallengeSettings } from '@/core/bubble-challenge/contracts.js';
 import { bubbleWorkerCommand, validServiceUrl } from '@/core/bubble-challenge/proxy.js';
 
 export const meta = {
@@ -21,7 +21,7 @@ export const meta = {
 export const paramDef = {
 	type: 'object', properties: {
 		action: { type: 'string', enum: ['get', 'save', 'test'] },
-		settings: challengeSettingsSchema,
+		settings: challengeSettingsParamDef,
 		apiKey: { type: 'string', minLength: 32, maxLength: 256, pattern: '^[A-Za-z0-9_-]+$' },
 		clearApiKey: { type: 'boolean' },
 	}, required: ['action'],
