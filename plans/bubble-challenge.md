@@ -16,6 +16,19 @@ Settings belong in the Misskey control panel: enablement, bank API/page origin, 
 
 Exercise duplicate approval, insufficient balance, wrong owner/app, reordered settlement/refund, reward cap, response-loss retries, restart replay, pre-annihilation fragments and all configured stakes. Keep contracts, saved HTTP requests and unit/integration tests in the repositories. Generate misskey-js and check migration parity/SPDX/locales before shipping. Back up databases and current images, add new tables/columns without changing existing balances, deploy bank before the game worker/web, then enable the control-panel configuration and verify low-value production operations.
 
-Validated locally: three engine tests; thirteen bank transaction tests; real bank HTTP + worker restart, offline settlement retry and abandoned-entry refund; six saved Postman requests with twelve passing assertions. The additive Misskey migration was applied, reverted and reapplied in isolated PostgreSQL 18; schema parity reports zero pending DDL. Production builds pass. Broader frontend/backend typechecking has existing unrelated diagnostics, with none in the new feature files. Production rollout remains pending.
+Validated locally: four engine/schema tests; thirteen bank transaction tests; real bank HTTP + worker restart, offline settlement retry and abandoned-entry refund; six saved Postman requests with twelve passing assertions. The additive Misskey migration was applied, reverted and reapplied in isolated PostgreSQL 18; schema parity reports zero pending DDL. Production builds pass. Broader frontend/backend typechecking has existing unrelated diagnostics, with none in the new feature files.
+
+## Production release, 2026-12-08
+
+- Misskey master: implementation `9ccdebe64d`, strict request-schema correction `a1b080e01d`; image `codex-bubble-gridspace:2026.11.1-grid-space.28`.
+- Bank backend main: `92836a3`; frontend main: `49d7a8c`. Their runtime dependency audits report zero advisories.
+- Before rollout, @kokoa posted the [Nevi deployment notice](https://misskey.grid-space.io/notes/auh9lynvrq8g0du4) through the browser. Fresh private database/configuration backups are retained on both production hosts under `backups/20261208-bubble`.
+- Applied only the additive bank and Misskey migrations. Bank account count and aggregate balances matched before/after migration; production Misskey schema parity is clean. Database and Auth processes were not restarted.
+- Created a dedicated scoped production game key and BOT wallet, then installed the key without returning it to the browser. The control panel connection test succeeded, and admission was enabled with 100/200/500, 5× annihilation rewards, 10% fragments, every eight qualifying merges and a 120-second disconnect timeout.
+- Verified the real linked @kokoa account reaches the bank confirmation with the correct source wallet, 100 fee and 510 reward ceiling. This production verification did not approve a debit: the intent was cancelled and its worker session became inactive/expired. The user's balance remained 18051.5. Real money-movement/reward tests were run against isolated local databases; production issuance/game completion was not exercised.
+- Both production web and game-worker containers are healthy. Normal free play remains at `/bubble-game`, paid play at `/bubble-challenge`, and settings at `/admin/bubble-game`.
+- Regression caught during release: using response-schema `optional` metadata as an Ajv input schema prevents server startup. Request/response schema roots are now separated and a strict Ajv compilation test covers the configuration.
+
+Changelog candidate: Add a server-verified Bubble Challenge with Zoubank entry fees, bounded BOT rewards and control-panel settings.
 
 Before GridSpace deployment, the user requires an AI Nevi announcement through the browser from @kokoa, describing changes, impact and services to restart. Do not post by API.
