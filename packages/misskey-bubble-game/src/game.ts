@@ -5,6 +5,7 @@
 
 import { EventEmitter } from 'eventemitter3';
 import Matter from 'matter-js';
+import DeterministicMatter from './deterministic-matter.js';
 import seedrandom from 'seedrandom';
 import { NORAML_MONOS, SQUARE_MONOS, SWEETS_MONOS, YEN_MONOS } from './monos.js';
 
@@ -18,6 +19,12 @@ export type Mono = {
 	verticesSize?: number;
 	score: number;
 	dropCandidate: boolean;
+	isBonus?: boolean;
+};
+
+export const ELEPHANT_MONO: Mono = {
+	id: '0cd58792-76f1-4f93-ab43-669eab6b673f', level: 0,
+	sizeX: 48, sizeY: 48, shape: 'circle', score: 0, dropCandidate: true, isBonus: true,
 };
 
 type Log = {
@@ -38,14 +45,18 @@ export class DropAndFusionGame extends EventEmitter<{
 	changeStock: (newStock: { id: string; mono: Mono }[]) => void;
 	changeHolding: (newHolding: { id: string; mono: Mono } | null) => void;
 	dropped: (x: number) => void;
-	fusioned: (x: number, y: number, nextMono: Mono | null, scoreDelta: number) => void;
+	fusioned: (x: number, y: number, nextMono: Mono | null, scoreDelta: number, isBonus?: boolean) => void;
+	bonusCleared: (x: number, y: number, level: number) => void;
 	collision: (energy: number, bodyA: Matter.Body, bodyB: Matter.Body) => void;
 	monoAdded: (mono: Mono) => void;
 	gameOver: () => void;
 }> {
+	private get matter() { return this.GAME_VERSION >= 8 ? DeterministicMatter : Matter; }
+
 	private PHYSICS_QUALITY_FACTOR = 16; // 低いほどパフォーマンスが高いがガタガタして安定しなくなる、逆に高すぎても何故か不安定になる
 	private COMBO_INTERVAL = 60; // frame
-	public readonly GAME_VERSION = 3;
+	public static readonly LATEST_GAME_VERSION = 8;
+	public readonly GAME_VERSION: number;
 	public readonly GAME_WIDTH = 450;
 	public readonly GAME_HEIGHT = 600;
 	public readonly DROP_COOLTIME = 30; // frame
@@ -60,6 +71,7 @@ export class DropAndFusionGame extends EventEmitter<{
 	private isGameOver = false;
 	private gameMode: 'normal' | 'yen' | 'square' | 'sweets' | 'space';
 	private rng: () => number;
+	private bonusChancePercent = 0;
 	private logs: Log[] = [];
 
 	/**
@@ -81,6 +93,10 @@ export class DropAndFusionGame extends EventEmitter<{
 	private holding: { id: string; mono: Mono } | null = null;
 
 	public get monoDefinitions() {
+		return this.bonusChancePercent > 0 ? [...this.baseMonoDefinitions, ELEPHANT_MONO] : this.baseMonoDefinitions;
+	}
+
+	private get baseMonoDefinitions() {
 		switch (this.gameMode) {
 			case 'normal': return NORAML_MONOS;
 			case 'yen': return YEN_MONOS;
@@ -115,6 +131,8 @@ export class DropAndFusionGame extends EventEmitter<{
 	constructor(env: {
 		seed: string;
 		gameMode: DropAndFusionGame['gameMode'];
+		gameVersion?: number;
+		bonusChancePercent?: number;
 		getMonoRenderOptions?: (mono: Mono) => Partial<Matter.IBodyRenderOptions>;
 	}) {
 		super();
@@ -124,12 +142,15 @@ export class DropAndFusionGame extends EventEmitter<{
 		//#endregion
 
 		this.gameMode = env.gameMode;
+		this.GAME_VERSION = env.gameVersion === 3 || env.gameVersion === 4 || env.gameVersion === 5 || env.gameVersion === 6 || env.gameVersion === 7 ? env.gameVersion : DropAndFusionGame.LATEST_GAME_VERSION;
+		this.bonusChancePercent = env.bonusChancePercent ?? 0;
+		if (!Number.isFinite(this.bonusChancePercent) || this.bonusChancePercent < 0 || this.bonusChancePercent > 100) throw new Error('Invalid bonus probability');
 		this.getMonoRenderOptions = env.getMonoRenderOptions ?? null;
 		this.rng = seedrandom(env.seed);
 
 		// sweetsモードは重いため
 		const physicsQualityFactor = this.gameMode === 'sweets' ? 4 : this.PHYSICS_QUALITY_FACTOR;
-		this.engine = Matter.Engine.create({
+		this.engine = this.matter.Engine.create({
 			constraintIterations: 2 * physicsQualityFactor,
 			positionIterations: 6 * physicsQualityFactor,
 			velocityIterations: 4 * physicsQualityFactor,
@@ -158,14 +179,16 @@ export class DropAndFusionGame extends EventEmitter<{
 		};
 
 		const thickness = 100;
-		Matter.Composite.add(this.engine.world, [
-			Matter.Bodies.rectangle(this.GAME_WIDTH / 2, this.GAME_HEIGHT + (thickness / 2) - this.PLAYAREA_MARGIN, this.GAME_WIDTH, thickness, WALL_OPTIONS),
-			Matter.Bodies.rectangle(this.GAME_WIDTH + (thickness / 2) - this.PLAYAREA_MARGIN, this.GAME_HEIGHT / 2, thickness, this.GAME_HEIGHT, WALL_OPTIONS),
-			Matter.Bodies.rectangle(-((thickness / 2) - this.PLAYAREA_MARGIN), this.GAME_HEIGHT / 2, thickness, this.GAME_HEIGHT, WALL_OPTIONS),
+		this.matter.Composite.add(this.engine.world, [
+			this.matter.Bodies.rectangle(this.GAME_WIDTH / 2, this.GAME_HEIGHT + (thickness / 2) - this.PLAYAREA_MARGIN, this.GAME_WIDTH, thickness, WALL_OPTIONS),
+			this.matter.Bodies.rectangle(this.GAME_WIDTH + (thickness / 2) - this.PLAYAREA_MARGIN, this.GAME_HEIGHT / 2, thickness, this.GAME_HEIGHT, WALL_OPTIONS),
+			this.matter.Bodies.rectangle(-((thickness / 2) - this.PLAYAREA_MARGIN), this.GAME_HEIGHT / 2, thickness, this.GAME_HEIGHT, WALL_OPTIONS),
 		]);
 		//#endregion
 
-		this.overflowCollider = Matter.Bodies.rectangle(this.GAME_WIDTH / 2, 0, this.GAME_WIDTH, 200, {
+		// The visible red rim ends at y=50. Retain the old boundary only for version 3 replays.
+		const overflowHeight = this.GAME_VERSION === 3 ? 200 : 100;
+		this.overflowCollider = this.matter.Bodies.rectangle(this.GAME_WIDTH / 2, 0, this.GAME_WIDTH, overflowHeight, {
 			label: '_overflow_',
 			isStatic: true,
 			isSensor: true,
@@ -174,7 +197,7 @@ export class DropAndFusionGame extends EventEmitter<{
 				fillStyle: 'transparent',
 			},
 		});
-		Matter.Composite.add(this.engine.world, this.overflowCollider);
+		this.matter.Composite.add(this.engine.world, this.overflowCollider);
 	}
 
 	public msToFrame(ms: number) {
@@ -198,11 +221,11 @@ export class DropAndFusionGame extends EventEmitter<{
 			render: this.getMonoRenderOptions ? this.getMonoRenderOptions(mono) : undefined,
 		} satisfies Matter.IChamferableBodyDefinition;
 		if (mono.shape === 'circle') {
-			return Matter.Bodies.circle(x, y, mono.sizeX / 2, options);
+			return this.matter.Bodies.circle(x, y, mono.sizeX / 2, options);
 		} else if (mono.shape === 'rectangle') {
-			return Matter.Bodies.rectangle(x, y, mono.sizeX, mono.sizeY, options);
+			return this.matter.Bodies.rectangle(x, y, mono.sizeX, mono.sizeY, options);
 		} else if (mono.shape === 'custom' && mono.vertices != null && mono.verticesSize != null) { //eslint-disable-line @typescript-eslint/no-unnecessary-condition
-			return Matter.Bodies.fromVertices(x, y, mono.vertices.map(i => i.map(j => ({
+			return this.matter.Bodies.fromVertices(x, y, mono.vertices.map(i => i.map(j => ({
 				x: (j.x / mono.verticesSize!) * mono.sizeX, //eslint-disable-line @typescript-eslint/no-non-null-assertion
 				y: (j.y / mono.verticesSize!) * mono.sizeY, //eslint-disable-line @typescript-eslint/no-non-null-assertion
 			}))), options);
@@ -212,6 +235,7 @@ export class DropAndFusionGame extends EventEmitter<{
 	}
 
 	private fusion(bodyA: Matter.Body, bodyB: Matter.Body) {
+		if (this.GAME_VERSION >= 6 && (!this.engine.world.bodies.includes(bodyA) || !this.engine.world.bodies.includes(bodyB))) return;
 		if (this.latestFusionedAt > this.frame - this.COMBO_INTERVAL) {
 			this.combo++;
 		} else {
@@ -224,7 +248,7 @@ export class DropAndFusionGame extends EventEmitter<{
 
 		this.fusionReadyBodyIds = this.fusionReadyBodyIds.filter(x => x !== bodyA.id && x !== bodyB.id);
 		this.gameOverReadyBodyIds = this.gameOverReadyBodyIds.filter(x => x !== bodyA.id && x !== bodyB.id);
-		Matter.Composite.remove(this.engine.world, [bodyA, bodyB]);
+		this.matter.Composite.remove(this.engine.world, [bodyA, bodyB]);
 
 		const currentMono = this.monoDefinitions.find(y => y.id === bodyA.label);
 
@@ -232,11 +256,11 @@ export class DropAndFusionGame extends EventEmitter<{
 			throw new Error('Current Mono Not Found');
 		}
 
-		const nextMono = this.monoDefinitions.find(x => x.level === currentMono.level + 1) ?? null;
+		const nextMono = currentMono.isBonus ? null : this.baseMonoDefinitions.find(x => x.level === currentMono.level + 1) ?? null;
 
 		if (nextMono) {
 			const body = this.createBody(nextMono, newX, newY);
-			Matter.Composite.add(this.engine.world, body);
+			this.matter.Composite.add(this.engine.world, body);
 
 			// 連鎖してfusionした場合の分かりやすさのため少し間を置いてからfusion対象になるようにする
 			this.tickCallbackQueue.push({
@@ -254,12 +278,31 @@ export class DropAndFusionGame extends EventEmitter<{
 		const additionalScore = Math.round(currentMono.score * comboBonus);
 		this.score += additionalScore;
 
-		this.emit('fusioned', newX, newY, nextMono, additionalScore);
+		this.emit('fusioned', newX, newY, nextMono, additionalScore, currentMono.isBonus ?? false);
+	}
+
+	private clearBonusContact(bodyA: Matter.Body, bodyB: Matter.Body) {
+		if (!this.engine.world.bodies.includes(bodyA) || !this.engine.world.bodies.includes(bodyB)) return;
+		const a = this.monoDefinitions.find(mono => mono.id === bodyA.label);
+		const b = this.monoDefinitions.find(mono => mono.id === bodyB.label);
+		if (!a || !b || (!a.isBonus && !b.isBonus)) return;
+		const target = a.isBonus ? b : a;
+		const removed = new Set([bodyA.id, bodyB.id]);
+		this.fusionReadyBodyIds = this.fusionReadyBodyIds.filter(id => !removed.has(id));
+		this.gameOverReadyBodyIds = this.gameOverReadyBodyIds.filter(id => !removed.has(id));
+		this.fusionReservedPairs = this.fusionReservedPairs.filter(pair => !removed.has(pair.bodyA.id) && !removed.has(pair.bodyB.id));
+		this.matter.Composite.remove(this.engine.world, [bodyA, bodyB]);
+		this.emit('bonusCleared', (bodyA.position.x + bodyB.position.x) / 2, (bodyA.position.y + bodyB.position.y) / 2, target.isBonus ? 0 : target.level);
 	}
 
 	private onCollision(event: Matter.IEventCollision<Matter.Engine>) {
+		// Consume each elephant only once, before a simultaneous ordinary fusion can replace its target.
+		if (this.GAME_VERSION >= 6) {
+			for (const { bodyA, bodyB } of event.pairs) this.clearBonusContact(bodyA, bodyB);
+		}
 		for (const pairs of event.pairs) {
 			const { bodyA, bodyB } = pairs;
+			if (this.GAME_VERSION >= 6 && (!this.engine.world.bodies.includes(bodyA) || !this.engine.world.bodies.includes(bodyB))) continue;
 
 			const shouldFusion = (bodyA.label === bodyB.label) &&
 				!this.fusionReservedPairs.some(x =>
@@ -299,6 +342,7 @@ export class DropAndFusionGame extends EventEmitter<{
 	private onCollisionActive(event: Matter.IEventCollision<Matter.Engine>) {
 		for (const pairs of event.pairs) {
 			const { bodyA, bodyB } = pairs;
+			if (this.GAME_VERSION >= 6 && (!this.engine.world.bodies.includes(bodyA) || !this.engine.world.bodies.includes(bodyB))) continue;
 
 			// ハコからあふれたかどうかの判定
 			if (bodyA.id === this.overflowCollider.id || bodyB.id === this.overflowCollider.id) {
@@ -329,17 +373,24 @@ export class DropAndFusionGame extends EventEmitter<{
 		for (let i = 0; i < this.STOCK_MAX; i++) {
 			this.stock.push({
 				id: this.rng().toString(),
-				mono: this.monoDefinitions.filter(x => x.dropCandidate)[Math.floor(this.rng() * this.monoDefinitions.filter(x => x.dropCandidate).length)],
+				mono: this.pickDropMono(),
 			});
 		}
 		this.emit('changeStock', this.stock);
 
-		Matter.Events.on(this.engine, 'collisionStart', this.onCollision.bind(this));
-		Matter.Events.on(this.engine, 'collisionActive', this.onCollisionActive.bind(this));
+		this.matter.Events.on(this.engine, 'collisionStart', this.onCollision.bind(this));
+		this.matter.Events.on(this.engine, 'collisionActive', this.onCollisionActive.bind(this));
 	}
 
 	public getLogs() {
 		return this.logs;
+	}
+
+	private pickDropMono() {
+		if (this.bonusChancePercent > 0 && this.rng() < this.bonusChancePercent / 100) return ELEPHANT_MONO;
+		// Rendering a recipe must not be able to change the seeded draw order.
+		const candidates = this.baseMonoDefinitions.filter(x => x.dropCandidate).sort((a, b) => b.level - a.level);
+		return candidates[Math.floor(this.rng() * candidates.length)];
 	}
 
 	public tick() {
@@ -358,7 +409,7 @@ export class DropAndFusionGame extends EventEmitter<{
 			}
 		});
 
-		Matter.Engine.update(this.engine, this.TICK_DELTA);
+		this.matter.Engine.update(this.engine, this.TICK_DELTA);
 
 		const hasNextTick = !this.isGameOver;
 
@@ -380,7 +431,7 @@ export class DropAndFusionGame extends EventEmitter<{
 
 		this.stock.push({
 			id: this.rng().toString(),
-			mono: this.monoDefinitions.filter(x => x.dropCandidate)[Math.floor(this.rng() * this.monoDefinitions.filter(x => x.dropCandidate).length)],
+			mono: this.pickDropMono(),
 		});
 		this.emit('changeStock', this.stock);
 
@@ -395,13 +446,13 @@ export class DropAndFusionGame extends EventEmitter<{
 
 		// add force
 		if (this.gameMode === 'space') {
-			Matter.Body.applyForce(body, body.position, {
+			this.matter.Body.applyForce(body, body.position, {
 				x: 0,
 				y: (Math.PI * head.mono.sizeX * head.mono.sizeY) / 65536,
 			});
 		}
 
-		Matter.Composite.add(this.engine.world, body);
+		this.matter.Composite.add(this.engine.world, body);
 
 		this.fusionReadyBodyIds.push(body.id);
 		this.latestDroppedAt = this.frame;
@@ -431,7 +482,7 @@ export class DropAndFusionGame extends EventEmitter<{
 			this.holding = head;
 			this.stock.push({
 				id: this.rng().toString(),
-				mono: this.monoDefinitions.filter(x => x.dropCandidate)[Math.floor(this.rng() * this.monoDefinitions.filter(x => x.dropCandidate).length)],
+				mono: this.pickDropMono(),
 			});
 			this.emit('changeHolding', this.holding);
 			this.emit('changeStock', this.stock);
@@ -500,6 +551,6 @@ export class DropAndFusionGame extends EventEmitter<{
 
 	public dispose() {
 		Matter.World.clear(this.engine.world, false);
-		Matter.Engine.clear(this.engine);
+		this.matter.Engine.clear(this.engine);
 	}
 }

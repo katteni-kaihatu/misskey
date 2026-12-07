@@ -46,6 +46,7 @@ async function buildSrc() {
 			process.stderr.write(err.stderr);
 			process.exit(1);
 		});
+	await buildDeterministicMatter();
 
 	if (process.env.NODE_ENV === 'production') {
 		console.log(`[${_package.name}] skip building d.ts because NODE_ENV is production.`);
@@ -54,6 +55,23 @@ async function buildSrc() {
 	}
 
 	console.log(`[${_package.name}] finish building.`);
+}
+
+// Keep a separate Matter instance so old replays retain their original arithmetic.
+async function buildDeterministicMatter() {
+	await build({
+		entryPoints: ['./src/deterministic-matter.ts'],
+		outfile: './built/deterministic-matter.js',
+		bundle: true,
+		inject: ['./src/deterministic-math.ts'],
+		// Do not inject Math into its own implementation's dependency graph.
+		external: ['@stdlib/*'],
+		platform: 'browser',
+		target: 'es2022',
+		format: 'esm',
+		minify: process.env.NODE_ENV === 'production',
+		sourcemap: 'linked',
+	});
 }
 
 function buildDts() {
@@ -84,6 +102,7 @@ async function watchSrc() {
 					console.error(`[${_package.name}] watch build failed:`, result);
 					return;
 				}
+				await buildDeterministicMatter();
 				await buildDts();
 			});
 		},

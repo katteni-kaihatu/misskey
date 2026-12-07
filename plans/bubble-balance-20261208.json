@@ -1,0 +1,60 @@
+{
+  "gameVersion": 6,
+  "stake": 100,
+  "maxDrops": 250,
+  "note": "Deterministic automatic play examples, not estimates of human win rates. The 2% random sample used a 500-drop limit; all ended before 250.",
+  "results": [
+    {
+      "chance": 2,
+      "strategy": "random",
+      "samples": 30,
+      "meanDrops": 120.5,
+      "meanBonus": 47.5,
+      "meanClears": 2.2,
+      "meanClearedLevel": 4.318181818181818,
+      "lossRate": 0.8666666666666667,
+      "annihilationRate": 0,
+      "earlyRecoveryRate": 0.13333333333333333,
+      "capped": 0
+    },
+    {
+      "chance": 2,
+      "strategy": "merge",
+      "samples": 12,
+      "meanDrops": 172.33333333333334,
+      "meanBonus": 75.41666666666667,
+      "meanClears": 2.6666666666666665,
+      "meanClearedLevel": 5.65625,
+      "lossRate": 0.8333333333333334,
+      "annihilationRate": 0,
+      "earlyRecoveryRate": 0.16666666666666666,
+      "capped": 0
+    },
+    {
+      "chance": 4,
+      "strategy": "random",
+      "samples": 12,
+      "meanDrops": 131.08333333333334,
+      "meanBonus": 85,
+      "meanClears": 4.333333333333333,
+      "meanClearedLevel": 3.923076923076923,
+      "lossRate": 0.6666666666666666,
+      "annihilationRate": 0,
+      "earlyRecoveryRate": 0.3333333333333333,
+      "capped": 0
+    },
+    {
+      "chance": 4,
+      "strategy": "merge",
+      "samples": 12,
+      "meanDrops": 199.91666666666666,
+      "meanBonus": 190,
+      "meanClears": 6.833333333333333,
+      "meanClearedLevel": 5.560975609756097,
+      "lossRate": 0.16666666666666666,
+      "annihilationRate": 0,
+      "earlyRecoveryRate": 0.8333333333333334,
+      "capped": 0.08333333333333333
+    }
+  ]
+}

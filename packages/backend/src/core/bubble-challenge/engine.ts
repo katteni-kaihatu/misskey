@@ -16,21 +16,31 @@ export class ChallengeEngine {
 	public annihilations = 0;
 	public fragments = 0;
 	public fragmentProgress = 0;
+	public bonusPairs = 0;
+	public bonusClears = 0;
+	public bonusUnits = 0;
 	public ended = false;
 	public next: number[] = [];
 	public hold: number | null = null;
 	public sequence = 0;
 	public readonly inputs: ChallengeInput[] = [];
 
-	constructor(seed: string, public readonly stake: number, public readonly policy: ChallengeSettings, gameMode: ChallengeGameMode = 'normal') {
-		this.game = new DropAndFusionGame({ seed, gameMode, getMonoRenderOptions: () => ({}) });
+	constructor(seed: string, public readonly stake: number, public readonly policy: ChallengeSettings, gameMode: ChallengeGameMode = 'normal', gameVersion = DropAndFusionGame.LATEST_GAME_VERSION) {
+		this.game = new DropAndFusionGame({ seed, gameMode, gameVersion, bonusChancePercent: gameVersion >= 5 ? policy.bonusChancePercent : 0, getMonoRenderOptions: () => ({}) });
 		this.game.on('changeScore', value => { this.score = value; });
 		this.game.on('changeCombo', value => { this.combo = value; this.maxCombo = Math.max(this.maxCombo, value); });
 		this.game.on('changeStock', value => { this.next = value.map(x => x.mono.level); });
 		this.game.on('changeHolding', value => { this.hold = value?.mono.level ?? null; });
 		this.game.on('gameOver', () => { this.ended = true; });
-		this.game.on('fusioned', (_x, _y, next) => {
+		this.game.on('bonusCleared', (_x, _y, level) => {
+			if (level <= 0) return;
+			this.bonusClears++;
+			this.bonusUnits += level;
+		});
+		this.game.on('fusioned', (_x, _y, next, _score, isBonus) => {
+			if (isBonus) { this.bonusPairs++; return; }
 			if (next === null) this.annihilations++;
+			if (gameVersion >= 5) return;
 			// Medium-or-larger merges award a small, deterministic bonus, including before the first annihilation.
 			if (next !== null && next.level < 4) return;
 			this.fragmentProgress++;
@@ -42,8 +52,10 @@ export class ChallengeEngine {
 	}
 
 	public get fragmentCap() { return Math.floor(this.stake * this.policy.fragmentPercent / 100); }
-	public get earned() { return Math.min(this.annihilations, this.policy.rewardMultiplier) * this.stake + this.fragments; }
-	public get rewardLimit() { return this.stake * this.policy.rewardMultiplier + this.fragmentCap; }
+	public get baseEarned() { return Math.min(this.annihilations, this.policy.rewardMultiplier) * this.stake + this.fragments; }
+	public get bonusAmount() { return this.game.GAME_VERSION >= 6 ? this.bonusUnits * Math.floor(this.stake / (this.game.GAME_VERSION >= 7 ? 100 : 20)) : this.bonusPairs * this.stake / 4; }
+	public get earned() { return this.baseEarned + this.bonusAmount; }
+	public get rewardLimit() { return this.stake * this.policy.rewardMultiplier + (this.game.GAME_VERSION < 5 ? this.fragmentCap : 0); }
 	public tick() { if (!this.ended) this.game.tick(); }
 
 	public input(sequence: number, operation: ChallengeInput['operation'], x = 225) {
@@ -96,6 +108,8 @@ export class ChallengeEngine {
 		return {
 			annihilations: this.annihilations, fragments: this.fragments, fragmentCap: this.fragmentCap,
 			fragmentProgress: this.fragmentProgress,
+			bonusPairs: this.bonusPairs, bonusAmount: this.bonusAmount,
+			bonusClears: this.bonusClears, bonusUnits: this.bonusUnits,
 			earned: this.earned, score: this.score, maxCombo: this.maxCombo, frame: this.game.frame,
 			sequence: this.sequence, next: this.next, hold: this.hold,
 			bodies: this.game.engine.world.bodies.flatMap(body => {

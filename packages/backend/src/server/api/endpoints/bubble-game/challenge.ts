@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 import { Inject, Injectable } from '@nestjs/common';
+import { DropAndFusionGame } from 'misskey-bubble-game';
 import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
 import { MetaService } from '@/core/MetaService.js';
@@ -14,6 +15,9 @@ import { challengeGameModes, challengeResponseSchema, defaultChallengeSettings }
 export const meta = {
 	tags: ['games'], requireCredential: true, kind: 'write:account',
 	limit: { duration: 1000, max: 20 },
+	errors: {
+		outdatedClient: { id: 'f40a83b8-fae8-45d5-b0c6-4e477f8939a7', code: 'BUBBLE_CLIENT_OUTDATED', message: '画面を再読み込みしてから参加してください。' },
+	},
 	res: challengeResponseSchema,
 } as const;
 
@@ -23,6 +27,7 @@ export const paramDef = {
 		id: { type: 'string', pattern: '^[0-9a-f-]{36}$' },
 		stake: { type: 'integer', minimum: 1, maximum: 10000 },
 		gameMode: { type: 'string', enum: challengeGameModes, default: 'normal' },
+		gameVersion: { type: 'integer', minimum: 3, maximum: DropAndFusionGame.LATEST_GAME_VERSION },
 		sequence: { type: 'integer', minimum: 1, maximum: 100000 },
 		operation: { type: 'string', enum: ['drop', 'hold'] },
 		x: { type: 'number', minimum: 0, maximum: 450 },
@@ -42,6 +47,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		super(meta, paramDef, async (ps, me) => {
 			let authId: string | undefined;
 			if (ps.action === 'create') {
+				if (ps.gameVersion !== DropAndFusionGame.LATEST_GAME_VERSION) throw new ApiError(meta.errors.outdatedClient);
 				const stored = await metaService.fetch();
 				const settings = { ...defaultChallengeSettings, ...stored.bubbleGameSettings };
 				if (!settings.enabled || !stored.bubbleGameApiKey) throw new ApiError({ id: '0a4e1210-9483-4209-bb6b-588129749c18', code: 'BUBBLE_DISABLED', message: 'チャレンジは現在受け付けていません。' });

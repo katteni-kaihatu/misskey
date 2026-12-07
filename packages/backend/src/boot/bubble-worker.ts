@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import pg from 'pg';
 import { Redis } from 'ioredis';
+import { DropAndFusionGame } from 'misskey-bubble-game';
 import { loadConfig } from '../config.js';
 import { ChallengeEngine } from '../core/bubble-challenge/engine.js';
 import { GlobalEventService } from '../core/GlobalEventService.js';
@@ -25,7 +26,7 @@ type Stored = {
 	clientDriven?: boolean;
 	clockFrame?: number;
 	clockAt?: number;
-	settlement?: { refund: boolean; amount: number };
+	settlement?: { refund: boolean; amount: number; baseAmount?: number; bonusCount?: number };
 	snapshot?: ReturnType<ChallengeEngine['snapshot']>;
 };
 type Row = { id: string; userId: string; data: Stored };
@@ -85,9 +86,14 @@ function serialize(live: Live, includeReplay = false) {
 	const url = new URL('/game-payment', data.policy.bankPageUrl);
 	if (data.paymentId) url.searchParams.set('id', data.paymentId);
 	return {
-		id: live.id, gameMode: data.gameMode ?? 'normal', phase: data.phase, stake: data.stake, rewardMultiplier: data.policy.rewardMultiplier,
+		id: live.id, gameMode: data.gameMode ?? 'normal', gameVersion: data.version, phase: data.phase, stake: data.stake, rewardMultiplier: data.policy.rewardMultiplier,
 		fragmentCap: Math.floor(data.stake * data.policy.fragmentPercent / 100), ...snapshot,
 		fragmentEvery: data.policy.fragmentEvery, fragmentProgress: live.engine?.fragmentProgress ?? data.snapshot?.fragmentProgress ?? 0,
+		bonusChancePercent: data.version >= 5 ? data.policy.bonusChancePercent : 0,
+		bonusPairs: live.engine?.bonusPairs ?? data.snapshot?.bonusPairs ?? 0,
+		bonusClears: live.engine?.bonusClears ?? data.snapshot?.bonusClears ?? 0,
+		bonusUnits: live.engine?.bonusUnits ?? data.snapshot?.bonusUnits ?? 0,
+		bonusAmount: live.engine?.bonusAmount ?? data.snapshot?.bonusAmount ?? 0,
 		...(data.phase === 'refunded' ? { earned: data.stake } : {}),
 		paymentUrl: data.phase === 'pending' && data.paymentId ? url.href : null,
 		lastError: data.lastError,
@@ -110,14 +116,18 @@ function publishState(live: Live) {
 async function finish(live: Live, refund = false) {
 	if (['settled', 'refunded', 'expired'].includes(live.data.phase)) return;
 	// Freeze the payout intent before contacting the bank. A retry can never turn a reward into a refund.
-	if (!live.data.settlement) live.data.settlement = { refund, amount: live.engine?.earned ?? live.data.snapshot?.earned ?? 0 };
+	if (!live.data.settlement) {
+		const amount = live.engine?.earned ?? live.data.snapshot?.earned ?? 0;
+		const bonusCount = live.data.version >= 6 ? live.engine?.bonusUnits ?? live.data.snapshot?.bonusUnits ?? 0 : live.engine?.bonusPairs ?? live.data.snapshot?.bonusPairs ?? 0;
+		live.data.settlement = { refund, amount, ...(live.data.version >= 5 ? { baseAmount: live.engine?.baseEarned ?? amount - (live.data.snapshot?.bonusAmount ?? 0), bonusCount } : {}) };
+	}
 	const intent = live.data.settlement;
 	live.data.phase = intent.refund ? 'refunding' : 'settling';
 	await persist(live);
 	const retainedKey = live.data.apiKey;
 	try {
 		if (!live.data.paymentId) throw new Error('支払いを再確認しています。');
-		await bank(live.data, `/${live.data.paymentId}/${intent.refund ? 'refund' : 'settle'}`, intent.refund ? {} : { amount: intent.amount });
+		await bank(live.data, `/${live.data.paymentId}/${intent.refund ? 'refund' : 'settle'}`, intent.refund ? {} : { amount: intent.baseAmount ?? intent.amount, ...(intent.bonusCount !== undefined ? { bonusCount: intent.bonusCount } : {}) });
 		live.data.phase = intent.refund ? 'refunded' : 'settled';
 		live.data.lastError = null;
 		await persist(live);
@@ -139,7 +149,7 @@ async function finish(live: Live, refund = false) {
 async function restore(row: Row): Promise<Live> {
 	const live: Live = { ...row, engine: null, busy: false, savedAt: Date.now(), retryAt: 0 };
 	if (live.data.phase === 'playing') {
-		const engine = new ChallengeEngine(live.data.seed, live.data.stake, live.data.policy, live.data.gameMode ?? 'normal');
+		const engine = new ChallengeEngine(live.data.seed, live.data.stake, live.data.policy, live.data.gameMode ?? 'normal', live.data.version);
 		if (engine.game.GAME_VERSION !== live.data.version) {
 			engine.dispose();
 			live.data.phase = 'refunding';
@@ -176,7 +186,7 @@ async function create(userId: string, authId: string, stake: number, gameMode: C
 	const id = randomUUID();
 	const data: Stored = {
 		phase: 'pending', stake, gameMode, seed: randomBytes(32).toString('hex'), policy: current.policy, apiKey: current.apiKey,
-		authId, paymentId: null, frame: 0, inputs: [], version: 3, lastSeen: Date.now(), lastError: null, clientDriven: true,
+		authId, paymentId: null, frame: 0, inputs: [], version: DropAndFusionGame.LATEST_GAME_VERSION, lastSeen: Date.now(), lastError: null, clientDriven: true,
 	};
 	await db.query('INSERT INTO bubble_game_session(id,"userId",data) VALUES($1,$2,$3::jsonb)', [id, userId, JSON.stringify(data)]);
 	const live = await restore({ id, userId, data });
@@ -192,7 +202,8 @@ async function ensurePayment(live: Live) {
 	try {
 		payment = await bank(data, '', {
 			reference: live.id, payerAuthId: data.authId, stake: data.stake,
-			rewardLimit: data.stake * data.policy.rewardMultiplier + Math.floor(data.stake * data.policy.fragmentPercent / 100),
+			rewardLimit: data.stake * data.policy.rewardMultiplier + (data.version < 5 ? Math.floor(data.stake * data.policy.fragmentPercent / 100) : 0),
+			...(data.version >= 5 ? { bonusPercent: data.version >= 7 ? 1 : data.version >= 6 ? 5 : 25 } : {}),
 		});
 	} catch (error) {
 		// No payment URL has been published. A definitive creation rejection can release this slot.
@@ -223,7 +234,7 @@ async function poll(live: Live, foreground = true) {
 			if (!live.data.paidSeenAt) { live.data.paidSeenAt = Date.now(); await persist(live); }
 			if (foreground) {
 				await bank(live.data, `/${live.data.paymentId}/start`, {});
-				live.engine = new ChallengeEngine(live.data.seed, live.data.stake, live.data.policy, live.data.gameMode ?? 'normal');
+				live.engine = new ChallengeEngine(live.data.seed, live.data.stake, live.data.policy, live.data.gameMode ?? 'normal', live.data.version);
 				live.data.phase = 'playing';
 				live.data.clockFrame = 0;
 				live.data.clockAt = Date.now();

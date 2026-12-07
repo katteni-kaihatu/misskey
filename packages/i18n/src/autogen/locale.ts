@@ -6886,6 +6886,38 @@ export interface Locale extends ILocale {
          */
         "totalLimit": string;
         /**
+         * 対消滅報酬の上限
+         */
+        "baseLimit": string;
+        /**
+         * 🐘ボーナス
+         */
+        "elephantBonus": string;
+        /**
+         * 🐘の出現率（％）
+         */
+        "elephantChance": string;
+        /**
+         * 特別な🐘を2個くっつけると、参加費の25％を獲得します。回数上限はありません。
+         */
+        "elephantRules": string;
+        /**
+         * {count}回合体 / {amount}🐘
+         */
+        "elephantCount": ParameterizedString<"count" | "amount">;
+        /**
+         * 🐘が最初にぶつかったバブルを消してくれるよ！ 大きいバブルを消すほど、もらえる🐘も増えるよ。壁・床では発動せず、🐘同士では報酬はもらえません。
+         */
+        "elephantClearRules": string;
+        /**
+         * 消したバブル1個につき{min}〜{max}🐘。🐘は使うと消えます。報酬は整数で、回数上限はありません。
+         */
+        "elephantClearReward": ParameterizedString<"min" | "max">;
+        /**
+         * {count}個消去 / {amount}🐘
+         */
+        "elephantClearCount": ParameterizedString<"count" | "amount">;
+        /**
          * 対消滅報酬は上限に達しました。
          */
         "reached": string;

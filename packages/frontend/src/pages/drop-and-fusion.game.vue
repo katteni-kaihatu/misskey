@@ -176,9 +176,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<div class="_woodenFrameInner">
 					<div>FUSION RECIPE</div>
 					<div>
-						<div v-for="(mono, i) in game.monoDefinitions.sort((a, b) => a.level - b.level)" :key="mono.id" style="display: inline-block;">
+						<div v-for="(mono, i) in game.monoDefinitions.filter(x => !x.isBonus).sort((a, b) => a.level - b.level)" :key="mono.id" style="display: inline-block;">
 							<img :src="getTextureImageUrl(mono)" style="width: 32px; vertical-align: bottom;"/>
-							<div v-if="i < game.monoDefinitions.length - 1" style="display: inline-block; margin-left: 4px; vertical-align: bottom;"><i class="ti ti-arrow-big-right"></i></div>
+							<div v-if="i < game.monoDefinitions.filter(x => !x.isBonus).length - 1" style="display: inline-block; margin-left: 4px; vertical-align: bottom;"><i class="ti ti-arrow-big-right"></i></div>
 						</div>
 					</div>
 				</div>
@@ -201,7 +201,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { computed, onDeactivated, onMounted, onUnmounted, ref, shallowRef, watch, useTemplateRef } from 'vue';
 import * as Matter from 'matter-js';
 import * as Misskey from 'misskey-js';
-import { DropAndFusionGame } from 'misskey-bubble-game';
+import { DropAndFusionGame, ELEPHANT_MONO } from 'misskey-bubble-game';
 import { useInterval } from '@@/js/use-interval.js';
 import { apiUrl } from '@@/js/config.js';
 import type { Mono } from 'misskey-bubble-game';
@@ -522,7 +522,7 @@ const props = defineProps<{
 	gameMode: 'normal' | 'square' | 'yen' | 'sweets' | 'space';
 	mute: boolean;
 	title?: string;
-	initialGame?: { seed: string; frame: number; inputs: { frame: number; sequence: number; operation: 'drop' | 'hold' | 'surrender'; x: number }[]; ended: boolean };
+	initialGame?: { seed: string; frame: number; gameVersion?: number; bonusChancePercent?: number; bonusUnit?: number; inputs: { frame: number; sequence: number; operation: 'drop' | 'hold' | 'surrender'; x: number }[]; ended: boolean };
 	stopped?: boolean;
 	paused?: boolean;
 }>();
@@ -530,16 +530,19 @@ const props = defineProps<{
 const emit = defineEmits<{
 	(ev: 'end'): void;
 	(ev: 'gameOver'): void;
-	(ev: 'fusion', level: number | null, combo: number): void;
+	(ev: 'fusion', level: number | null, combo: number, isBonus: boolean): void;
+	(ev: 'bonusClear', level: number): void;
 }>();
 
 const monoDefinitions = computed(() => {
-	return props.gameMode === 'normal' ? NORAML_MONOS :
+	const bonus = props.initialGame?.bonusChancePercent ? [{ id: ELEPHANT_MONO.id, img: '/client-assets/drop-and-fusion/elephant-bonus.png', imgSizeX: 256, imgSizeY: 256, spriteScale: 1, sfxPitch: 1.5 }] : [];
+	const base = props.gameMode === 'normal' ? NORAML_MONOS :
 		props.gameMode === 'square' ? SQUARE_MONOS :
 		props.gameMode === 'yen' ? YEN_MONOS :
 		props.gameMode === 'sweets' ? SWEETS_MONOS :
 		props.gameMode === 'space' ? NORAML_MONOS :
 		[] as never;
+	return [...base, ...bonus];
 });
 
 function getScoreUnit(gameMode: string) {
@@ -565,6 +568,7 @@ function getMonoRenderOptions(mono: Mono) {
 
 let viewScale = 1;
 let seed: string = props.initialGame?.seed ?? Date.now().toString();
+const gameVersion = props.initialGame?.gameVersion ?? DropAndFusionGame.LATEST_GAME_VERSION;
 let restoring = false;
 let disposed = false;
 let restoredLogCount = 0;
@@ -579,6 +583,8 @@ let tickRaf: number | null = null;
 let game = new DropAndFusionGame({
 	seed: seed,
 	gameMode: props.gameMode,
+	gameVersion,
+	bonusChancePercent: props.initialGame?.bonusChancePercent,
 	getMonoRenderOptions,
 });
 attachGameEvents();
@@ -655,7 +661,8 @@ function loadMonoTextures() {
 			monoTextureUrls[mono.img] = src;
 		}
 
-		const image = new Image();
+		// SVGs with only a viewBox otherwise use the browser's default intrinsic size.
+		const image = new Image(mono.imgSizeX, mono.imgSizeY);
 		image.src = src;
 		renderer.textures[mono.img] = image;
 	}
@@ -839,6 +846,7 @@ async function restart() {
 	game = new DropAndFusionGame({
 		seed: seed,
 		gameMode: props.gameMode,
+		gameVersion,
 		getMonoRenderOptions,
 	});
 	attachGameEvents();
@@ -881,17 +889,19 @@ function replay() {
 	game = new DropAndFusionGame({
 		seed: seed,
 		gameMode: props.gameMode,
+		gameVersion,
+		bonusChancePercent: props.initialGame?.bonusChancePercent,
 		getMonoRenderOptions,
 	});
 	attachGameEvents();
+	renderer = createRendererInstance(game);
 	os.promiseDialog(loadMonoTextures(), async () => {
 		if (disposed) return;
-		renderer = createRendererInstance(game);
-		Matter.Render.lookAt(renderer, {
+		Matter.Render.lookAt(renderer!, {
 			min: { x: 0, y: 0 },
 			max: { x: game.GAME_WIDTH, y: game.GAME_HEIGHT },
 		});
-		Matter.Render.run(renderer);
+		Matter.Render.run(renderer!);
 		game.start();
 		window.requestAnimationFrame(tickReplay);
 	});
@@ -906,6 +916,7 @@ function exportLog() {
 	if (!logs) return;
 	const data = JSON.stringify({
 		v: game.GAME_VERSION,
+		bonusChancePercent: props.initialGame?.bonusChancePercent ?? 0,
 		m: props.gameMode,
 		s: seed,
 		d: new Date().toISOString(),
@@ -1064,9 +1075,22 @@ function attachGameEvents() {
 		}, game.frameToMs(game.DROP_COOLTIME));
 	});
 
-	game.addListener('fusioned', (x, y, nextMono, scoreDelta) => {
+	game.addListener('bonusCleared', (x, y, level) => {
 		if (restoring) return;
-		if (!replaying.value) emit('fusion', nextMono?.level ?? null, combo.value);
+		if (!replaying.value) emit('bonusClear', level);
+		if (!canvasEl.value) return;
+		const rect = canvasEl.value.getBoundingClientRect();
+		const position = { x: rect.left + x * viewScale, y: rect.top + y * viewScale };
+		const ripple = os.popup(MkRippleEffect, position, { end: () => ripple.dispose() });
+		if (level > 0) {
+			const reward = os.popup(MkPlusOneEffect, { ...position, value: `${level * (props.initialGame?.bonusUnit ?? 0)}🐘` }, { end: () => reward.dispose() });
+		}
+		if (!props.mute) sound.playUrl('/client-assets/drop-and-fusion/fusion.mp3', { volume: sfxVolume.value, playbackRate: 1.5 * replayPlaybackRate.value });
+	});
+
+	game.addListener('fusioned', (x, y, nextMono, scoreDelta, isBonus = false) => {
+		if (restoring) return;
+		if (!replaying.value) emit('fusion', nextMono?.level ?? null, combo.value, isBonus);
 		if (!canvasEl.value) return;
 
 		const rect = canvasEl.value.getBoundingClientRect();
@@ -1081,13 +1105,14 @@ function attachGameEvents() {
 		}
 
 		{
-			const { dispose } = os.popup(MkPlusOneEffect, { x: domX, y: domY, value: scoreDelta + (scoreUnit === 'pt' ? '' : scoreUnit) }, {
+			const value = isBonus ? `${props.initialGame?.bonusUnit ?? 0}🐘` : scoreDelta + (scoreUnit === 'pt' ? '' : scoreUnit);
+			const { dispose } = os.popup(MkPlusOneEffect, { x: domX, y: domY, value }, {
 				end: () => dispose(),
 			});
 		}
 
-		if (nextMono) {
-			const def = monoDefinitions.value.find(x => x.id === nextMono.id)!;
+		if (nextMono || isBonus) {
+			const def = monoDefinitions.value.find(x => x.id === (isBonus ? ELEPHANT_MONO.id : nextMono!.id))!;
 			if (!props.mute) {
 				const panV = x - game.PLAYAREA_MARGIN;
 				const panW = game.GAME_WIDTH - game.PLAYAREA_MARGIN - game.PLAYAREA_MARGIN;

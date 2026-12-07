@@ -9,7 +9,7 @@ import locales from 'i18n';
 import { updateI18n, i18n } from '@/i18n.js';
 import Page from '@/pages/bubble-challenge.vue';
 
-const mocks = vi.hoisted(() => ({ api: vi.fn(), confirm: vi.fn(), send: vi.fn(), dispose: vi.fn(), share: vi.fn(), channelHandlers: new Map<string, (...args: any[]) => void>(), streamHandlers: new Map<string, () => void>(), checkpoint: { frame: 60, inputs: [{ frame: 30, sequence: 1, operation: 'drop', x: 225 }] } }));
+const mocks = vi.hoisted(() => ({ api: vi.fn(), confirm: vi.fn(), send: vi.fn(), dispose: vi.fn(), share: vi.fn(), channelHandlers: new Map<string, (...args: any[]) => void>(), streamHandlers: new Map<string, () => void>(), clearLevel: 0, checkpoint: { frame: 60, inputs: [{ frame: 30, sequence: 1, operation: 'drop', x: 225 }] } }));
 vi.mock('@/i.js', () => ({ $i: { id: 'testuser' } }));
 vi.mock('@/page.js', () => ({ definePage: vi.fn() }));
 vi.mock('@/utility/misskey-api.js', () => ({ misskeyApi: mocks.api }));
@@ -33,9 +33,9 @@ vi.mock('@/components/MkSelect.vue', async () => {
 });
 vi.mock('@/pages/drop-and-fusion.game.vue', async () => {
 	const { defineComponent, h } = await import('vue');
-	return { default: defineComponent({ props: ['gameMode', 'initialGame', 'paused'], emits: ['gameOver'], setup: (props, { slots, expose, emit }) => {
+	return { default: defineComponent({ props: ['gameMode', 'initialGame', 'paused'], emits: ['gameOver', 'fusion', 'bonusClear'], setup: (props, { slots, expose, emit }) => {
 		expose({ getCheckpoint: () => mocks.checkpoint, stop: () => emit('gameOver'), share: mocks.share });
-		return () => h('section', { 'data-testid': 'original-game', 'data-mode': props.gameMode, 'data-paused': String(props.paused) }, [slots.status?.(), slots.controls?.({ isGameOver: false }), slots.resultActions?.({ replay: vi.fn(), exportLog: vi.fn() })]);
+		return () => h('section', { 'data-testid': 'original-game', 'data-mode': props.gameMode, 'data-paused': String(props.paused), 'data-version': props.initialGame.gameVersion, 'data-chance': props.initialGame.bonusChancePercent, onClick: () => props.initialGame.gameVersion >= 6 ? emit('bonusClear', mocks.clearLevel) : emit('fusion', null, 1, true) }, [slots.status?.(), slots.controls?.({ isGameOver: false }), slots.resultActions?.({ replay: vi.fn(), exportLog: vi.fn() })]);
 	} }) };
 });
 const session = { id: 'b8d98225-42d2-465d-89f0-a58e3c294759', phase: 'playing', stake: 100, rewardMultiplier: 5, fragmentCap: 10, fragmentEvery: 8, fragmentProgress: 0, annihilations: 0, fragments: 0, earned: 0, score: 0, maxCombo: 0, frame: 0, sequence: 0, hold: null, next: [1, 2], bodies: [], paymentUrl: null, lastError: null };
@@ -117,5 +117,41 @@ test('offers all original styles and sends the selected one when creating a paid
 	expect([...select.querySelectorAll('option')].map(option => option.textContent)).toEqual(['NORMAL', 'SQUARE', 'YEN', 'SWEETS']);
 	await fireEvent.update(select, 'yen');
 	await fireEvent.click(page.getByRole('button', { name: i18n.ts._bubbleChallenge.join }));
-	expect(mocks.api).toHaveBeenCalledWith('bubble-game/challenge', { action: 'create', stake: 200, gameMode: 'yen' });
+	expect(mocks.api).toHaveBeenCalledWith('bubble-game/challenge', { action: 'create', stake: 200, gameMode: 'yen', gameVersion: 8 });
+});
+
+
+test('elephant pairs update the local reward immediately without consuming the annihilation cap', async () => {
+	mocks.api.mockResolvedValue({ ...reply, session: { ...reply.session, gameVersion: 5, bonusChancePercent: 4, bonusPairs: 2, bonusAmount: 50, earned: 50 } });
+	page = render(Page); await flush();
+	const game = page.getByTestId('original-game');
+	expect(game.getAttribute('data-version')).toBe('5');
+	expect(game.getAttribute('data-chance')).toBe('4');
+	expect(page.getByText('50🐘')).toBeTruthy();
+	await fireEvent.click(game);
+	expect(page.getByText('75🐘')).toBeTruthy();
+	expect(page.getByText('3回合体 / 75🐘', { exact: false })).toBeTruthy();
+	expect(page.queryByText(i18n.ts._bubbleChallenge.fragments, { exact: false })).toBeNull();
+});
+
+
+test('a cleared bubble pays the selected integer level reward immediately', async () => {
+	mocks.clearLevel = 6;
+	mocks.api.mockResolvedValue({ ...reply, session: { ...reply.session, gameVersion: 6, bonusChancePercent: 4, bonusClears: 2, bonusUnits: 5, bonusAmount: 25, earned: 25 } });
+	page = render(Page); await flush();
+	expect(page.getByText('25🐘')).toBeTruthy();
+	await fireEvent.click(page.getByTestId('original-game'));
+	expect(page.getByText('55🐘')).toBeTruthy();
+	expect(page.getByText('3個消去 / 55🐘', { exact: false })).toBeTruthy();
+});
+
+
+test('new clear rewards are one fifth without changing v6 games', async () => {
+	mocks.clearLevel = 6;
+	mocks.api.mockResolvedValue({ ...reply, session: { ...reply.session, gameVersion: 7, bonusChancePercent: 2, bonusClears: 2, bonusUnits: 5, bonusAmount: 5, earned: 5 } });
+	page = render(Page); await flush();
+	expect(page.getByText('5🐘')).toBeTruthy();
+	await fireEvent.click(page.getByTestId('original-game'));
+	expect(page.getByText('11🐘')).toBeTruthy();
+	expect(page.getByText('3個消去 / 11🐘', { exact: false })).toBeTruthy();
 });

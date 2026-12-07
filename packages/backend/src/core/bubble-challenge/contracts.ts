@@ -15,6 +15,7 @@ export type ChallengeSettings = {
 	rewardMultiplier: number;
 	fragmentPercent: number;
 	fragmentEvery: number;
+	bonusChancePercent: number;
 	idleSeconds: number;
 };
 
@@ -27,6 +28,7 @@ export const defaultChallengeSettings: ChallengeSettings = {
 	rewardMultiplier: 5,
 	fragmentPercent: 10,
 	fragmentEvery: 8,
+	bonusChancePercent: 2,
 	idleSeconds: 120,
 };
 
@@ -41,9 +43,10 @@ export const challengeSettingsParamDef = {
 		rewardMultiplier: { type: 'integer', minimum: 1, maximum: 10 },
 		fragmentPercent: { type: 'integer', minimum: 0, maximum: 100 },
 		fragmentEvery: { type: 'integer', minimum: 1, maximum: 100 },
+		bonusChancePercent: { type: 'integer', minimum: 0, maximum: 100, default: 2 },
 		idleSeconds: { type: 'integer', minimum: 30, maximum: 600 },
 	},
-	required: ['enabled', 'bankApiUrl', 'bankPageUrl', 'authUrl', 'stakes', 'rewardMultiplier', 'fragmentPercent', 'fragmentEvery', 'idleSeconds'],
+	required: ['enabled', 'bankApiUrl', 'bankPageUrl', 'authUrl', 'stakes', 'rewardMultiplier', 'fragmentPercent', 'fragmentEvery', 'bonusChancePercent', 'idleSeconds'],
 } as const;
 
 export const challengeSettingsSchema = { ...challengeSettingsParamDef, optional: false, nullable: false } as const;
@@ -53,6 +56,12 @@ export const challengeSessionSchema = {
 	properties: {
 		id: { type: 'string', optional: false },
 		gameMode: { type: 'string', optional: false, nullable: false, enum: challengeGameModes },
+		gameVersion: { type: 'integer', optional: false, nullable: false },
+		bonusChancePercent: { type: 'integer', optional: false, nullable: false },
+		bonusPairs: { type: 'integer', optional: false, nullable: false },
+		bonusClears: { type: 'integer', optional: false, nullable: false },
+		bonusUnits: { type: 'integer', optional: false, nullable: false },
+		bonusAmount: { type: 'number', optional: false, nullable: false },
 		phase: { type: 'string', optional: false, enum: ['pending', 'playing', 'settling', 'settled', 'refunding', 'refunded', 'expired'] },
 		stake: { type: 'integer', optional: false },
 		rewardMultiplier: { type: 'integer', optional: false },
@@ -61,7 +70,7 @@ export const challengeSessionSchema = {
 		fragmentProgress: { type: 'integer', optional: false },
 		annihilations: { type: 'integer', optional: false },
 		fragments: { type: 'integer', optional: false },
-		earned: { type: 'integer', optional: false },
+		earned: { type: 'number', optional: false },
 		score: { type: 'integer', optional: false },
 		maxCombo: { type: 'integer', optional: false },
 		frame: { type: 'integer', optional: false },

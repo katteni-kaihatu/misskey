@@ -8515,6 +8515,8 @@ export interface operations {
                         rewardMultiplier: number;
                         fragmentPercent: number;
                         fragmentEvery: number;
+                        /** @default 2 */
+                        bonusChancePercent: number;
                         idleSeconds: number;
                     };
                     apiKey?: string;
@@ -8539,6 +8541,8 @@ export interface operations {
                             rewardMultiplier: number;
                             fragmentPercent: number;
                             fragmentEvery: number;
+                            /** @default 2 */
+                            bonusChancePercent: number;
                             idleSeconds: number;
                         };
                         apiKeyConfigured: boolean;
@@ -16797,6 +16801,7 @@ export interface operations {
                      * @enum {string}
                      */
                     gameMode?: 'normal' | 'square' | 'yen' | 'sweets';
+                    gameVersion?: number;
                     sequence?: number;
                     /** @enum {string} */
                     operation?: 'drop' | 'hold';
@@ -16830,12 +16835,20 @@ export interface operations {
                             rewardMultiplier: number;
                             fragmentPercent: number;
                             fragmentEvery: number;
+                            /** @default 2 */
+                            bonusChancePercent: number;
                             idleSeconds: number;
                         };
                         session: {
                             id: string;
                             /** @enum {string} */
                             gameMode: 'normal' | 'square' | 'yen' | 'sweets';
+                            gameVersion: number;
+                            bonusChancePercent: number;
+                            bonusPairs: number;
+                            bonusClears: number;
+                            bonusUnits: number;
+                            bonusAmount: number;
                             /** @enum {string} */
                             phase: 'pending' | 'playing' | 'settling' | 'settled' | 'refunding' | 'refunded' | 'expired';
                             stake: number;

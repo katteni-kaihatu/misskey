@@ -16,11 +16,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<MkSwitch v-if="keyConfigured" v-model="clearKey">{{ i18n.ts._bubbleChallenge.clearKey }}</MkSwitch>
 				<MkInput v-model="stakes"><template #label>{{ i18n.ts._bubbleChallenge.stakes }}</template></MkInput>
 				<MkInput v-model="form.rewardMultiplier" type="number" :min="1" :max="10"><template #label>{{ i18n.ts._bubbleChallenge.multiplier }}</template></MkInput>
-				<MkInput v-model="form.fragmentPercent" type="number" :min="0" :max="100">
-					<template #label>{{ i18n.ts._bubbleChallenge.fragmentPercent }}</template>
-					<template #caption>{{ i18n.ts._bubbleChallenge.fragmentPercentDescription }}</template>
-				</MkInput>
-				<MkInput v-model="form.fragmentEvery" type="number" :min="1" :max="100"><template #label>{{ i18n.ts._bubbleChallenge.fragmentEvery }}</template></MkInput>
+				<MkInput v-model="form.bonusChancePercent" type="number" :min="0" :max="100"><template #label>{{ i18n.ts._bubbleChallenge.elephantChance }}</template></MkInput>
+				<MkInfo>{{ i18n.ts._bubbleChallenge.elephantClearRules }}</MkInfo>
 				<MkInput v-model="form.idleSeconds" type="number" :min="30" :max="600"><template #label>{{ i18n.ts._bubbleChallenge.idleSeconds }}</template></MkInput>
 				<div class="_buttons"><MkButton primary :disabled="busy" @click="save">{{ i18n.ts.save }}</MkButton><MkButton :disabled="busy || !keyConfigured" @click="test">{{ i18n.ts._bubbleChallenge.testConnection }}</MkButton></div>
 				<MkInfo v-if="connection">{{ i18n.ts._bubbleChallenge.connected }}: {{ connection }}</MkInfo>

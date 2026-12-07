@@ -1,0 +1,7 @@
+elephant-bonus.png is a 256 x 256 rasterization of Twemoji 1f418.svg from @misskey-dev/emoji-assets.
+
+Twemoji by Twitter, Inc., Jason Sofonia and Justine De Caires.
+Licensed under Creative Commons Attribution 4.0 International:
+https://creativecommons.org/licenses/by/4.0/
+Source: https://github.com/jdecked/twemoji
+Changes: SVG rasterized to PNG with transparent background.

@@ -50,8 +50,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				if (!stored.bubbleGameApiKey) throw new ApiError({ id: 'c056b57f-1007-4319-910f-41151289790e', code: 'BUBBLE_KEY_REQUIRED', message: 'APIキーを保存してください。' });
 				const response = await fetch(`${settings.bankApiUrl}/game-payments/application`, { headers: { Authorization: `Bearer ${stored.bubbleGameApiKey}` }, signal: AbortSignal.timeout(10000) });
 				if (!response.ok) throw new ApiError({ id: 'fdd23cf1-ffae-4cc4-948f-4b594c86cfab', code: 'BUBBLE_BANK_UNAVAILABLE', message: '銀行の接続先とAPIキーを確認してください。' });
-				const application = await response.json() as { name: string; maxStake: number; maxReward: number };
-				if (settings.stakes.some(stake => stake > application.maxStake || stake * settings.rewardMultiplier + Math.floor(stake * settings.fragmentPercent / 100) > application.maxReward)) throw new ApiError({ id: '7070aec9-0534-4e16-b6b7-29515b412b5d', code: 'BUBBLE_BANK_LIMIT', message: '銀行側の上限を超える参加費または報酬が設定されています。' });
+				const application = await response.json() as { name: string; maxStake: number; maxReward: number; maxBonusPercent?: number };
+				if ((application.maxBonusPercent ?? 0) < 1 || settings.stakes.some(stake => stake > application.maxStake || stake * settings.rewardMultiplier > application.maxReward)) throw new ApiError({ id: '7070aec9-0534-4e16-b6b7-29515b412b5d', code: 'BUBBLE_BANK_LIMIT', message: '銀行側の参加費・報酬・🐘ボーナス設定を確認してください。' });
 				await bubbleWorkerCommand({ action: 'config', userId: me.id });
 				connection = application.name;
 			}

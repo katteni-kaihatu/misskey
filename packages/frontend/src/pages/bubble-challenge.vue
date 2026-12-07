@@ -16,16 +16,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 						<div class="_buttonsCenter"><MkButton v-for="amount in settings.stakes" :key="amount" :primary="stake === amount" rounded @click="stake = amount">{{ amount.toLocaleString() }}🐘</MkButton></div>
 						<MkButton primary rounded :disabled="busy || !enabled" @click="join">{{ i18n.ts._bubbleChallenge.join }}</MkButton>
 						<MkInfo v-if="!enabled">{{ i18n.ts._bubbleChallenge.preparing }}</MkInfo>
-						<div>{{ i18n.ts._bubbleChallenge.totalLimit }}: {{ (stake * settings.rewardMultiplier + Math.floor(stake * settings.fragmentPercent / 100)).toLocaleString() }}🐘</div>
+						<div>{{ i18n.ts._bubbleChallenge.baseLimit }}: {{ (stake * settings.rewardMultiplier).toLocaleString() }}🐘</div>
 					</div>
 				</div>
 			</div>
 			<div class="_woodenFrame">
 				<div class="_woodenFrameInner" :class="$style.content">
-					<p>{{ i18n.ts._bubbleChallenge.rules }}</p>
 					<p>{{ i18n.ts._bubbleChallenge.multiplier }}: {{ settings?.rewardMultiplier }}</p>
-					<p>{{ i18n.ts._bubbleChallenge.fragmentPercent }}: {{ settings?.fragmentPercent }}%</p>
-					<p>{{ i18n.ts._bubbleChallenge.fragmentRule }} ({{ settings?.fragmentEvery }})</p>
+					<p>{{ i18n.ts._bubbleChallenge.elephantClearRules }}</p>
+					<p>{{ i18n.tsx._bubbleChallenge.elephantClearReward({ min: Math.floor(stake / 100), max: Math.floor(stake / 100) * 10 }) }}</p>
+					<p>{{ i18n.ts._bubbleChallenge.elephantChance }}: {{ settings?.bonusChancePercent }}%</p>
 					<p>{{ i18n.ts._bubbleChallenge.payoutHint }}</p><p>{{ i18n.ts._bubbleChallenge.idleHint }}</p>
 					<MkA to="/bubble-game" class="_link">{{ i18n.ts.bubbleGame }}</MkA>
 				</div>
@@ -35,12 +35,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<div class="_woodenFrame"><div class="_woodenFrameInner _gaps_s"><b>{{ session.phase === 'expired' ? i18n.ts._bubbleChallenge.expired : i18n.ts._bubbleChallenge.pending }}</b><div>{{ (session.gameMode ?? 'normal').toUpperCase() }}</div><div>{{ i18n.ts._bubbleChallenge.stake }}: {{ session.stake }}🐘</div><a v-if="session.paymentUrl" :href="session.paymentUrl" class="_button _buttonPrimary" :class="$style.paymentLink">{{ i18n.ts._bubbleChallenge.pay }}</a><MkButton v-if="session.phase === 'expired'" @click="newGame">{{ i18n.ts._bubbleChallenge.newGame }}</MkButton><MkButton v-else :disabled="busy" @click="refresh">{{ i18n.ts.reload }}</MkButton></div></div>
 		</template>
 		<template v-else>
-			<XGame v-if="initialGame" ref="game" :gameMode="session.gameMode ?? 'normal'" :mute="muted" :title="i18n.ts._bubbleChallenge.title" :initialGame="initialGame" :stopped="session.phase !== 'playing'" :paused="networkPaused" @gameOver="settle" @fusion="onFusion" @end="newGame">
+			<XGame v-if="initialGame" ref="game" :gameMode="session.gameMode ?? 'normal'" :mute="muted" :title="i18n.ts._bubbleChallenge.title" :initialGame="initialGame" :stopped="session.phase !== 'playing'" :paused="networkPaused" @gameOver="settle" @fusion="onFusion" @bonusClear="onBonusClear" @end="newGame">
 				<template #status>
 					<div class="_woodenFrame">
 						<div class="_woodenFrameInner">
 							<div :class="$style.earned"><div>{{ i18n.ts._bubbleChallenge.earned }}<strong>{{ earned.toLocaleString() }}🐘</strong></div><div>{{ i18n.ts._bubbleChallenge.net }}<b>{{ net }}</b></div></div>
-							<div :class="$style.breakdown"><span>{{ i18n.ts._bubbleChallenge.annihilations }} {{ annihilations }} / {{ session.rewardMultiplier }}</span><span>{{ i18n.ts._bubbleChallenge.fragments }} {{ fragments }} / {{ session.fragmentCap }}🐘</span></div>
+							<div :class="$style.breakdown"><span>{{ i18n.ts._bubbleChallenge.annihilations }} {{ annihilations }} / {{ session.rewardMultiplier }}</span><span v-if="session.gameVersion >= 6">{{ i18n.ts._bubbleChallenge.elephantBonus }}: {{ i18n.tsx._bubbleChallenge.elephantClearCount({ count: bonusClears, amount: bonusAmount }) }}</span><span v-else-if="session.gameVersion >= 5">{{ i18n.ts._bubbleChallenge.elephantBonus }}: {{ i18n.tsx._bubbleChallenge.elephantCount({ count: bonusPairs, amount: bonusAmount }) }}</span><span v-else>{{ i18n.ts._bubbleChallenge.fragments }} {{ fragments }} / {{ session.fragmentCap }}🐘</span></div>
 							<MkSwitch v-model="muted">{{ i18n.ts.mute }}</MkSwitch>
 						</div>
 					</div>
@@ -64,6 +64,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 <script lang="ts" setup>
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
+import { DropAndFusionGame } from 'misskey-bubble-game';
 import XGame from './drop-and-fusion.game.vue';
 import type { Channels, entities, IChannelConnection } from 'misskey-js';
 import MkButton from '@/components/MkButton.vue';
@@ -80,7 +81,7 @@ import { useStream } from '@/stream.js';
 
 type Reply = entities.BubbleGameChallengeResponse;
 type Session = NonNullable<Reply['session']>;
-type InitialGame = NonNullable<Session['replay']> & { ended: boolean };
+type InitialGame = NonNullable<Session['replay']> & { ended: boolean; gameVersion: number; bonusChancePercent: number; bonusUnit: number };
 const session = shallowRef<Reply['session']>(null);
 const initialGame = shallowRef<InitialGame | null>(null);
 const game = ref<InstanceType<typeof XGame>>();
@@ -102,11 +103,18 @@ const networkPaused = ref(false);
 const muted = ref(false);
 const localAnnihilations = ref(0);
 const localFragments = ref(0);
+const localBonusPairs = ref(0);
+const localBonusClears = ref(0);
+const localBonusUnits = ref(0);
 let fragmentProgress = 0;
 const terminal = computed(() => ['settled', 'refunded', 'expired'].includes(session.value?.phase ?? ''));
 const annihilations = computed(() => session.value?.phase === 'playing' ? localAnnihilations.value : session.value?.annihilations ?? 0);
 const fragments = computed(() => session.value?.phase === 'playing' ? localFragments.value : session.value?.fragments ?? 0);
-const earned = computed(() => session.value?.phase === 'playing' ? Math.min(annihilations.value, session.value.rewardMultiplier) * session.value.stake + fragments.value : session.value?.earned ?? 0);
+const bonusPairs = computed(() => session.value?.phase === 'playing' ? localBonusPairs.value : session.value?.bonusPairs ?? 0);
+const bonusClears = computed(() => session.value?.phase === 'playing' ? localBonusClears.value : session.value?.bonusClears ?? 0);
+const bonusUnits = computed(() => session.value?.phase === 'playing' ? localBonusUnits.value : session.value?.bonusUnits ?? 0);
+const bonusAmount = computed(() => (session.value?.gameVersion ?? 3) >= 6 ? bonusUnits.value * Math.floor((session.value?.stake ?? 0) / (session.value!.gameVersion >= 7 ? 100 : 20)) : bonusPairs.value * (session.value?.stake ?? 0) / 4);
+const earned = computed(() => session.value?.phase === 'playing' ? Math.min(annihilations.value, session.value.rewardMultiplier) * session.value.stake + (session.value.gameVersion >= 5 ? bonusAmount.value : fragments.value) : session.value?.earned ?? 0);
 const net = computed(() => { const amount = earned.value - (session.value?.stake ?? 0); return `${amount > 0 ? '+' : ''}${amount.toLocaleString()}🐘`; });
 const settlementText = computed(() => session.value?.phase === 'refunded' ? i18n.ts._bubbleChallenge.refunded : terminal.value ? i18n.ts._bubbleChallenge.settled : i18n.ts._bubbleChallenge.settling);
 const storageKey = `bubble-challenge:${$i!.id}`;
@@ -136,9 +144,12 @@ function applySession(value: Reply['session']) {
 	lastAcknowledgement = Date.now();
 	localStorage.setItem(storageKey, value.id);
 	if (value.replay && !initialGame.value && value.phase !== 'pending' && value.phase !== 'expired') {
-		initialGame.value = { ...value.replay, ended: value.phase !== 'playing' };
+		initialGame.value = { ...value.replay, gameVersion: value.gameVersion ?? 3, bonusChancePercent: value.bonusChancePercent ?? 0, bonusUnit: value.gameVersion >= 6 ? Math.floor(value.stake / (value.gameVersion >= 7 ? 100 : 20)) : value.stake / 4, ended: value.phase !== 'playing' };
 		localAnnihilations.value = value.annihilations;
 		localFragments.value = value.fragments;
+		localBonusPairs.value = value.bonusPairs ?? 0;
+		localBonusClears.value = value.bonusClears ?? 0;
+		localBonusUnits.value = value.bonusUnits ?? 0;
 		fragmentProgress = value.fragmentProgress;
 	}
 }
@@ -220,14 +231,22 @@ async function join() {
 	busy.value = true;
 	const current = generation;
 	try {
-		const result = await os.apiWithDialog('bubble-game/challenge', { action: 'create', stake: stake.value, gameMode: gameMode.value });
+		const result = await os.apiWithDialog('bubble-game/challenge', { action: 'create', stake: stake.value, gameMode: gameMode.value, gameVersion: DropAndFusionGame.LATEST_GAME_VERSION });
 		if (current === generation && !disposed) { apply(result); await refresh(); }
 	} finally { busy.value = false; }
 }
 
-function onFusion(level: number | null, combo: number) {
+function onBonusClear(level: number) {
+	if (!session.value || session.value.phase !== 'playing' || level <= 0) return;
+	localBonusClears.value++;
+	localBonusUnits.value += level;
+}
+
+function onFusion(level: number | null, combo: number, isBonus: boolean) {
 	if (!session.value || session.value.phase !== 'playing') return;
+	if (isBonus) { localBonusPairs.value++; return; }
 	if (level === null) localAnnihilations.value++;
+	if (session.value.gameVersion >= 5) return;
 	if (level !== null && level < 4) return;
 	fragmentProgress++;
 	if (fragmentProgress % session.value.fragmentEvery === 0) localFragments.value = Math.min(session.value.fragmentCap, localFragments.value + (combo >= 5 ? 2 : 1));
