@@ -36,7 +36,7 @@ export const challengeSettingsParamDef = {
 		authUrl: { type: 'string', maxLength: 512 },
 		stakes: { type: 'array', minItems: 1, maxItems: 8, uniqueItems: true, items: { type: 'integer', minimum: 1, maximum: 10000 } },
 		rewardMultiplier: { type: 'integer', minimum: 1, maximum: 10 },
-		fragmentPercent: { type: 'integer', minimum: 0, maximum: 20 },
+		fragmentPercent: { type: 'integer', minimum: 0, maximum: 100 },
 		fragmentEvery: { type: 'integer', minimum: 1, maximum: 100 },
 		idleSeconds: { type: 'integer', minimum: 30, maximum: 600 },
 	},

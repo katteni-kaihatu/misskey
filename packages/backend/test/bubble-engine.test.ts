@@ -11,8 +11,25 @@ import { challengeSettingsParamDef, defaultChallengeSettings } from '../src/core
 test('control panel settings compile with strict request validation', () => {
 	const validate = new Ajv().compile(challengeSettingsParamDef);
 	assert.equal(validate(defaultChallengeSettings), true);
+	assert.equal(validate({ ...defaultChallengeSettings, fragmentPercent: 40 }), true);
+	assert.equal(validate({ ...defaultChallengeSettings, fragmentPercent: 100 }), true);
+	assert.equal(validate({ ...defaultChallengeSettings, fragmentPercent: 101 }), false);
+	assert.equal(validate({ ...defaultChallengeSettings, fragmentPercent: -1 }), false);
 	assert.equal(validate({ ...defaultChallengeSettings, stakes: [100, 100] }), false);
 	assert.equal(validate({ ...defaultChallengeSettings, rewardMultiplier: 11 }), false);
+});
+
+test('a 40 percent fragment allowance is included in the reward ceiling', () => {
+	const engine = new ChallengeEngine('forty-percent-test', 200, { ...defaultChallengeSettings, fragmentPercent: 40 });
+	try {
+		const medium = engine.game.monoDefinitions.find(x => x.level === 4)!;
+		for (let i = 0; i < 1000; i++) engine.game.emit('fusioned', 0, 0, medium, 8);
+		assert.equal(engine.fragments, 80);
+		assert.equal(engine.earned, 80);
+		for (let i = 0; i < 6; i++) engine.game.emit('fusioned', 0, 0, null, 1024);
+		assert.equal(engine.earned, 1080);
+		assert.equal(engine.rewardLimit, 1080);
+	} finally { engine.dispose(); }
 });
 
 test('fragments unlock before any maximum bubble, and each tier has its own cap', () => {

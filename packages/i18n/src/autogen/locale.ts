@@ -6758,6 +6758,10 @@ export interface Locale extends ILocale {
          */
         "fragmentPercent": string;
         /**
+         * 0〜100％の整数で指定します。
+         */
+        "fragmentPercentDescription": string;
+        /**
          * 欠片をもらう合体回数
          */
         "fragmentEvery": string;

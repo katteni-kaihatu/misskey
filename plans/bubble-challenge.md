@@ -31,4 +31,10 @@ Validated locally: four engine/schema tests; thirteen bank transaction tests; re
 
 Changelog candidate: Add a server-verified Bubble Challenge with Zoubank entry fees, bounded BOT rewards and control-panel settings.
 
+## Fragment allowance correction, 2026-12-08
+
+The owner reported that saving a 40% fragment allowance returned `INVALID_PARAM`. The original request schema and number input both had an unintended 20% maximum. Expand their range to 0–100 integer percent and show the range beside the input. Keep the default at 10%; apply the requested 40% only to the existing instance setting. Existing games retain their captured policy. Regression checks cover 40% and 100% acceptance, invalid boundaries, and a 200-point entry with 80 fragments and a 1080 total reward ceiling.
+
+Changelog candidate: Allow 0–100% fragment allowances in Bubble Challenge settings and show the permitted range.
+
 Before GridSpace deployment, the user requires an AI Nevi announcement through the browser from @kokoa, describing changes, impact and services to restart. Do not post by API.
