@@ -27,6 +27,10 @@ vi.mock('@/components/MkSwitch.vue', async () => {
 	const { defineComponent, h } = await import('vue');
 	return { default: defineComponent({ setup: (_, { slots }) => () => h('label', slots.default?.()) }) };
 });
+vi.mock('@/components/MkSelect.vue', async () => {
+	const { defineComponent, h } = await import('vue');
+	return { default: defineComponent({ props: ['modelValue', 'items'], emits: ['update:modelValue'], setup: (props, { emit }) => () => h('select', { value: props.modelValue, onChange: (event: Event) => emit('update:modelValue', (event.target as HTMLSelectElement).value) }, props.items.map((item: { label: string; value: string }) => h('option', { value: item.value }, item.label))) }) };
+});
 vi.mock('@/pages/drop-and-fusion.game.vue', async () => {
 	const { defineComponent, h } = await import('vue');
 	return { default: defineComponent({ props: ['gameMode', 'initialGame', 'paused'], emits: ['gameOver'], setup: (props, { slots, expose, emit }) => {
@@ -97,4 +101,21 @@ test('shares a settled challenge through the normal game image workflow with its
 	expect(mocks.share).toHaveBeenCalledOnce();
 	expect(mocks.share).toHaveBeenCalledWith(expect.stringContaining('12🐘'));
 	expect(mocks.share.mock.calls[0][0]).toContain('/bubble-challenge');
+});
+
+test.each(['square', 'yen', 'sweets'])('restores the %s game style from the server', async (gameMode) => {
+	mocks.api.mockResolvedValue({ ...reply, session: { ...reply.session, gameMode } });
+	page = render(Page); await flush();
+	expect(page.getByTestId('original-game').getAttribute('data-mode')).toBe(gameMode);
+});
+
+test('offers all original styles and sends the selected one when creating a paid game', async () => {
+	localStorage.clear();
+	mocks.api.mockResolvedValue({ ...reply, session: null });
+	page = render(Page); await flush();
+	const select = page.getByRole('combobox');
+	expect([...select.querySelectorAll('option')].map(option => option.textContent)).toEqual(['NORMAL', 'SQUARE', 'YEN', 'SWEETS']);
+	await fireEvent.update(select, 'yen');
+	await fireEvent.click(page.getByRole('button', { name: i18n.ts._bubbleChallenge.join }));
+	expect(mocks.api).toHaveBeenCalledWith('bubble-game/challenge', { action: 'create', stake: 200, gameMode: 'yen' });
 });

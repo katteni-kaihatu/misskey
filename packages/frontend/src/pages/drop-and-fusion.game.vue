@@ -92,7 +92,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						<img src="/client-assets/drop-and-fusion/gameover.png" style="width: 200px; max-width: 100%; display: block; margin: auto; margin-bottom: -5px;"/>
 						<div>{{ i18n.ts._bubbleGame._score.score }}: <MkNumber :value="score"/>{{ getScoreUnit(gameMode) }}</div>
 						<div>{{ i18n.ts._bubbleGame._score.maxChain }}: <MkNumber :value="maxCombo"/></div>
-						<div v-if="gameMode === 'yen'">
+						<div v-if="gameMode === 'yen' && !initialGame">
 							{{ i18n.ts._bubbleGame._score.scoreYen }}:
 							<I18n :src="i18n.ts._bubbleGame._score.yen" tag="b">
 								<template #yen><MkNumber :value="yenTotal ?? score"/></template>
@@ -144,7 +144,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<div class="_woodenFrameInner">
 						<div>{{ i18n.ts._bubbleGame._score.score }}: <MkNumber :value="score"/>{{ getScoreUnit(gameMode) }}</div>
 						<div v-if="!initialGame">{{ i18n.ts._bubbleGame._score.highScore }}: <b v-if="highScore"><MkNumber :value="highScore"/>{{ getScoreUnit(gameMode) }}</b><b v-else>-</b></div>
-						<div v-if="gameMode === 'yen'">
+						<div v-if="gameMode === 'yen' && !initialGame">
 							{{ i18n.ts._bubbleGame._score.scoreYen }}:
 							<I18n :src="i18n.ts._bubbleGame._score.yen" tag="b">
 								<template #yen><MkNumber :value="yenTotal ?? score"/></template>
@@ -1233,7 +1233,7 @@ onMounted(async () => {
 		highScore.value = null;
 	}
 
-	if (props.gameMode === 'yen') {
+	if (props.gameMode === 'yen' && !props.initialGame) {
 		try {
 			yenTotal.value = await misskeyApi('i/registry/get', {
 				scope: ['dropAndFusionGame'],

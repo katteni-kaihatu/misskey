@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+export const challengeGameModes = ['normal', 'square', 'yen', 'sweets'] as const;
+export type ChallengeGameMode = typeof challengeGameModes[number];
+
 export type ChallengeSettings = {
 	enabled: boolean;
 	bankApiUrl: string;
@@ -49,6 +52,7 @@ export const challengeSessionSchema = {
 	type: 'object', optional: false, nullable: true,
 	properties: {
 		id: { type: 'string', optional: false },
+		gameMode: { type: 'string', optional: false, nullable: false, enum: challengeGameModes },
 		phase: { type: 'string', optional: false, enum: ['pending', 'playing', 'settling', 'settled', 'refunding', 'refunded', 'expired'] },
 		stake: { type: 'integer', optional: false },
 		rewardMultiplier: { type: 'integer', optional: false },

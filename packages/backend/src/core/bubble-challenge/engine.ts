@@ -4,7 +4,7 @@
  */
 
 import { DropAndFusionGame } from 'misskey-bubble-game';
-import type { ChallengeSettings } from './contracts.js';
+import type { ChallengeGameMode, ChallengeSettings } from './contracts.js';
 
 export type ChallengeInput = { frame: number; sequence: number; operation: 'drop' | 'hold' | 'surrender'; x: number };
 
@@ -22,8 +22,8 @@ export class ChallengeEngine {
 	public sequence = 0;
 	public readonly inputs: ChallengeInput[] = [];
 
-	constructor(seed: string, public readonly stake: number, public readonly policy: ChallengeSettings) {
-		this.game = new DropAndFusionGame({ seed, gameMode: 'normal', getMonoRenderOptions: () => ({}) });
+	constructor(seed: string, public readonly stake: number, public readonly policy: ChallengeSettings, gameMode: ChallengeGameMode = 'normal') {
+		this.game = new DropAndFusionGame({ seed, gameMode, getMonoRenderOptions: () => ({}) });
 		this.game.on('changeScore', value => { this.score = value; });
 		this.game.on('changeCombo', value => { this.combo = value; this.maxCombo = Math.max(this.maxCombo, value); });
 		this.game.on('changeStock', value => { this.next = value.map(x => x.mono.level); });

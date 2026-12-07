@@ -16792,6 +16792,11 @@ export interface operations {
                     action: 'config' | 'create' | 'poll' | 'resume' | 'sync' | 'input' | 'finish';
                     id?: string;
                     stake?: number;
+                    /**
+                     * @default normal
+                     * @enum {string}
+                     */
+                    gameMode?: 'normal' | 'square' | 'yen' | 'sweets';
                     sequence?: number;
                     /** @enum {string} */
                     operation?: 'drop' | 'hold';
@@ -16829,6 +16834,8 @@ export interface operations {
                         };
                         session: {
                             id: string;
+                            /** @enum {string} */
+                            gameMode: 'normal' | 'square' | 'yen' | 'sweets';
                             /** @enum {string} */
                             phase: 'pending' | 'playing' | 'settling' | 'settled' | 'refunding' | 'refunded' | 'expired';
                             stake: number;

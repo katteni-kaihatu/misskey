@@ -9,7 +9,7 @@ import { MetaService } from '@/core/MetaService.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
 import { bubbleWorkerCommand } from '@/core/bubble-challenge/proxy.js';
-import { challengeResponseSchema, defaultChallengeSettings } from '@/core/bubble-challenge/contracts.js';
+import { challengeGameModes, challengeResponseSchema, defaultChallengeSettings } from '@/core/bubble-challenge/contracts.js';
 
 export const meta = {
 	tags: ['games'], requireCredential: true, kind: 'write:account',
@@ -22,6 +22,7 @@ export const paramDef = {
 		action: { type: 'string', enum: ['config', 'create', 'poll', 'resume', 'sync', 'input', 'finish'] },
 		id: { type: 'string', pattern: '^[0-9a-f-]{36}$' },
 		stake: { type: 'integer', minimum: 1, maximum: 10000 },
+		gameMode: { type: 'string', enum: challengeGameModes, default: 'normal' },
 		sequence: { type: 'integer', minimum: 1, maximum: 100000 },
 		operation: { type: 'string', enum: ['drop', 'hold'] },
 		x: { type: 'number', minimum: 0, maximum: 450 },

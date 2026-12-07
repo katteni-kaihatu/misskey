@@ -10,13 +10,14 @@ import { Redis } from 'ioredis';
 import { loadConfig } from '../config.js';
 import { ChallengeEngine } from '../core/bubble-challenge/engine.js';
 import { GlobalEventService } from '../core/GlobalEventService.js';
-import { defaultChallengeSettings } from '../core/bubble-challenge/contracts.js';
+import { challengeGameModes, defaultChallengeSettings } from '../core/bubble-challenge/contracts.js';
 import type { ChallengeInput } from '../core/bubble-challenge/engine.js';
-import type { ChallengeSettings } from '../core/bubble-challenge/contracts.js';
+import type { ChallengeGameMode, ChallengeSettings } from '../core/bubble-challenge/contracts.js';
 
 type Phase = 'pending' | 'playing' | 'settling' | 'settled' | 'refunding' | 'refunded' | 'expired';
 type BankPayment = { id: string; status: string; payout: number | null; rewardLimit: number; expiresAt: string };
 type Stored = {
+	gameMode?: ChallengeGameMode;
 	phase: Phase; stake: number; seed: string; policy: ChallengeSettings; apiKey: string;
 	authId: string; paymentId: string | null; frame: number; inputs: ChallengeInput[];
 	version: number; lastSeen: number; lastError: string | null;
@@ -84,7 +85,7 @@ function serialize(live: Live, includeReplay = false) {
 	const url = new URL('/game-payment', data.policy.bankPageUrl);
 	if (data.paymentId) url.searchParams.set('id', data.paymentId);
 	return {
-		id: live.id, phase: data.phase, stake: data.stake, rewardMultiplier: data.policy.rewardMultiplier,
+		id: live.id, gameMode: data.gameMode ?? 'normal', phase: data.phase, stake: data.stake, rewardMultiplier: data.policy.rewardMultiplier,
 		fragmentCap: Math.floor(data.stake * data.policy.fragmentPercent / 100), ...snapshot,
 		fragmentEvery: data.policy.fragmentEvery, fragmentProgress: live.engine?.fragmentProgress ?? data.snapshot?.fragmentProgress ?? 0,
 		...(data.phase === 'refunded' ? { earned: data.stake } : {}),
@@ -138,7 +139,7 @@ async function finish(live: Live, refund = false) {
 async function restore(row: Row): Promise<Live> {
 	const live: Live = { ...row, engine: null, busy: false, savedAt: Date.now(), retryAt: 0 };
 	if (live.data.phase === 'playing') {
-		const engine = new ChallengeEngine(live.data.seed, live.data.stake, live.data.policy);
+		const engine = new ChallengeEngine(live.data.seed, live.data.stake, live.data.policy, live.data.gameMode ?? 'normal');
 		if (engine.game.GAME_VERSION !== live.data.version) {
 			engine.dispose();
 			live.data.phase = 'refunding';
@@ -166,7 +167,7 @@ async function load(id: string, userId: string) {
 	return live;
 }
 
-async function create(userId: string, authId: string, stake: number) {
+async function create(userId: string, authId: string, stake: number, gameMode: ChallengeGameMode) {
 	const active = await db.query<Row>('SELECT id,"userId",data FROM bubble_game_session WHERE "userId"=$1 AND active=true', [userId]);
 	if (active.rows[0]) return load(active.rows[0].id, userId);
 	const current = await settings();
@@ -174,7 +175,7 @@ async function create(userId: string, authId: string, stake: number) {
 	if (!current.policy.stakes.includes(stake)) throw new Error('参加額を選び直してください。');
 	const id = randomUUID();
 	const data: Stored = {
-		phase: 'pending', stake, seed: randomBytes(32).toString('hex'), policy: current.policy, apiKey: current.apiKey,
+		phase: 'pending', stake, gameMode, seed: randomBytes(32).toString('hex'), policy: current.policy, apiKey: current.apiKey,
 		authId, paymentId: null, frame: 0, inputs: [], version: 3, lastSeen: Date.now(), lastError: null, clientDriven: true,
 	};
 	await db.query('INSERT INTO bubble_game_session(id,"userId",data) VALUES($1,$2,$3::jsonb)', [id, userId, JSON.stringify(data)]);
@@ -222,7 +223,7 @@ async function poll(live: Live, foreground = true) {
 			if (!live.data.paidSeenAt) { live.data.paidSeenAt = Date.now(); await persist(live); }
 			if (foreground) {
 				await bank(live.data, `/${live.data.paymentId}/start`, {});
-				live.engine = new ChallengeEngine(live.data.seed, live.data.stake, live.data.policy);
+				live.engine = new ChallengeEngine(live.data.seed, live.data.stake, live.data.policy, live.data.gameMode ?? 'normal');
 				live.data.phase = 'playing';
 				live.data.clockFrame = 0;
 				live.data.clockAt = Date.now();
@@ -250,7 +251,9 @@ async function handle(body: Record<string, unknown>) {
 	let live: Live;
 	if (body.action === 'create') {
 		if (typeof body.authId !== 'string' || !body.authId || body.authId.length > 128 || !Number.isSafeInteger(body.stake)) throw new Error('連携アカウントまたは参加額を確認してください。');
-		live = await create(userId, body.authId, body.stake as number);
+		const gameMode = body.gameMode ?? 'normal';
+		if (!challengeGameModes.includes(gameMode as ChallengeGameMode)) throw new Error('プレイスタイルを選び直してください。');
+		live = await create(userId, body.authId, body.stake as number, gameMode as ChallengeGameMode);
 	} else {
 		if (typeof body.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.id)) throw new Error('試合IDが正しくありません。');
 		live = await load(body.id, userId);

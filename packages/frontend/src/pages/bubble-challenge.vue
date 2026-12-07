@@ -11,6 +11,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<div v-if="settings" class="_woodenFrame">
 				<div class="_woodenFrameInner" :class="$style.content">
 					<div class="_gaps_s">
+						<MkSelect v-model="gameMode" :items="gameModeDef" :disabled="busy"></MkSelect>
 						<div>{{ i18n.ts._bubbleChallenge.stake }}</div>
 						<div class="_buttonsCenter"><MkButton v-for="amount in settings.stakes" :key="amount" :primary="stake === amount" rounded @click="stake = amount">{{ amount.toLocaleString() }}🐘</MkButton></div>
 						<MkButton primary rounded :disabled="busy || !enabled" @click="join">{{ i18n.ts._bubbleChallenge.join }}</MkButton>
@@ -31,10 +32,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 		</template>
 		<template v-else-if="session.phase === 'pending' || session.phase === 'expired'">
-			<div class="_woodenFrame"><div class="_woodenFrameInner _gaps_s"><b>{{ session.phase === 'expired' ? i18n.ts._bubbleChallenge.expired : i18n.ts._bubbleChallenge.pending }}</b><div>{{ i18n.ts._bubbleChallenge.stake }}: {{ session.stake }}🐘</div><a v-if="session.paymentUrl" :href="session.paymentUrl" class="_button _buttonPrimary" :class="$style.paymentLink">{{ i18n.ts._bubbleChallenge.pay }}</a><MkButton v-if="session.phase === 'expired'" @click="newGame">{{ i18n.ts._bubbleChallenge.newGame }}</MkButton><MkButton v-else :disabled="busy" @click="refresh">{{ i18n.ts.reload }}</MkButton></div></div>
+			<div class="_woodenFrame"><div class="_woodenFrameInner _gaps_s"><b>{{ session.phase === 'expired' ? i18n.ts._bubbleChallenge.expired : i18n.ts._bubbleChallenge.pending }}</b><div>{{ (session.gameMode ?? 'normal').toUpperCase() }}</div><div>{{ i18n.ts._bubbleChallenge.stake }}: {{ session.stake }}🐘</div><a v-if="session.paymentUrl" :href="session.paymentUrl" class="_button _buttonPrimary" :class="$style.paymentLink">{{ i18n.ts._bubbleChallenge.pay }}</a><MkButton v-if="session.phase === 'expired'" @click="newGame">{{ i18n.ts._bubbleChallenge.newGame }}</MkButton><MkButton v-else :disabled="busy" @click="refresh">{{ i18n.ts.reload }}</MkButton></div></div>
 		</template>
 		<template v-else>
-			<XGame v-if="initialGame" ref="game" gameMode="normal" :mute="muted" :title="i18n.ts._bubbleChallenge.title" :initialGame="initialGame" :stopped="session.phase !== 'playing'" :paused="networkPaused" @gameOver="settle" @fusion="onFusion" @end="newGame">
+			<XGame v-if="initialGame" ref="game" :gameMode="session.gameMode ?? 'normal'" :mute="muted" :title="i18n.ts._bubbleChallenge.title" :initialGame="initialGame" :stopped="session.phase !== 'playing'" :paused="networkPaused" @gameOver="settle" @fusion="onFusion" @end="newGame">
 				<template #status>
 					<div class="_woodenFrame">
 						<div class="_woodenFrameInner">
@@ -66,6 +67,8 @@ import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import XGame from './drop-and-fusion.game.vue';
 import type { Channels, entities, IChannelConnection } from 'misskey-js';
 import MkButton from '@/components/MkButton.vue';
+import MkSelect from '@/components/MkSelect.vue';
+import { useMkSelect } from '@/composables/use-mkselect.js';
 import MkSwitch from '@/components/MkSwitch.vue';
 import MkInfo from '@/components/MkInfo.vue';
 import { i18n } from '@/i18n.js';
@@ -84,6 +87,15 @@ const game = ref<InstanceType<typeof XGame>>();
 const settings = ref<Reply['settings'] | null>(null);
 const enabled = ref(false);
 const stake = ref(200);
+const { model: gameMode, def: gameModeDef } = useMkSelect({
+	items: [
+		{ label: 'NORMAL', value: 'normal' },
+		{ label: 'SQUARE', value: 'square' },
+		{ label: 'YEN', value: 'yen' },
+		{ label: 'SWEETS', value: 'sweets' },
+	],
+	initialValue: 'normal',
+});
 const busy = ref(false);
 const error = ref('');
 const networkPaused = ref(false);
@@ -208,7 +220,7 @@ async function join() {
 	busy.value = true;
 	const current = generation;
 	try {
-		const result = await os.apiWithDialog('bubble-game/challenge', { action: 'create', stake: stake.value });
+		const result = await os.apiWithDialog('bubble-game/challenge', { action: 'create', stake: stake.value, gameMode: gameMode.value });
 		if (current === generation && !disposed) { apply(result); await refresh(); }
 	} finally { busy.value = false; }
 }
@@ -267,7 +279,7 @@ async function newGame() {
 
 function share() {
 	if (!session.value || !terminal.value) return;
-	void game.value?.share(`${i18n.ts._bubbleChallenge.title}: ${session.value.annihilations}回対消滅 / ${session.value.earned}🐘獲得 (${i18n.ts._bubbleChallenge.net} ${net.value})\n${window.location.origin}/bubble-challenge`);
+	void game.value?.share(`${i18n.ts._bubbleChallenge.title} (${(session.value.gameMode ?? 'normal').toUpperCase()}): ${session.value.annihilations}回対消滅 / ${session.value.earned}🐘獲得 (${i18n.ts._bubbleChallenge.net} ${net.value})\n${window.location.origin}/bubble-challenge`);
 }
 
 onMounted(() => {

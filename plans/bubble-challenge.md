@@ -58,3 +58,11 @@ Deployment initially hit a full disk. Six unused older image versions (20–25) 
 The paid result button had still opened a text-only composer. It now calls the normal game's shared image capture/upload flow and includes the challenge reward text alongside the board image. Focused tests cover the result button routing and real shared-component frame/board/logo capture with an attached Drive file. No backend, database or game worker change is involved.
 
 Changelog candidate: バブルチャレンジの結果共有に、通常版と同じ盤面画像を添付するよう修正。
+
+Image sharing was released as `2026.11.1-grid-space.31` from `c234f03cb3`, following the [Nevi browser notice](https://misskey.grid-space.io/notes/auhb6to4syd90158). Local and production browsers both displayed the board image attached to the composer, with the reward text preserved; test composers were closed without posting. Only web restarted, with the unchanged worker's start time checked before and after. Versions 28/29 were removed from the server image cache to make room; their exact images remain on the development PC, and the current 30/31 images were retained.
+
+## Additional challenge styles (2026-12-08)
+
+Add the original NORMAL/SQUARE/YEN/SWEETS selector to the paid entry page. Capture the selected mode immutably in each session and use it for rendering, replay and server verification; legacy records default to NORMAL. Stakes and reward caps remain the existing shared control-panel settings. Tests cover all four deterministic engines, mode selection/restoration and bank/worker restart recovery. No database migration is needed for the session JSON field.
+
+Changelog candidate: バブルチャレンジでSQUARE・YEN・SWEETSを選択できるよう追加。

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import Ajv from 'ajv';
 import { DropAndFusionGame } from 'misskey-bubble-game';
 import { ChallengeEngine } from '../src/core/bubble-challenge/engine.js';
-import { challengeSettingsParamDef, defaultChallengeSettings } from '../src/core/bubble-challenge/contracts.js';
+import { challengeGameModes, challengeSettingsParamDef, defaultChallengeSettings } from '../src/core/bubble-challenge/contracts.js';
 
 test('control panel settings compile with strict request validation', () => {
 	const validate = new Ajv().compile(challengeSettingsParamDef);
@@ -81,10 +81,10 @@ test('server replay retains ordered hold and drop operations on the same frame',
 	engine.dispose(); replay.dispose();
 });
 
-test('batched client physics matches server replay including same-frame actions and surrender', () => {
+for (const gameMode of challengeGameModes) test(`${gameMode}: batched client physics matches server replay and preserves rewards`, () => {
 	const seed = 'same-client-ux';
-	const client = new DropAndFusionGame({ seed, gameMode: 'normal', getMonoRenderOptions: () => ({}) });
-	const server = new ChallengeEngine(seed, 200, defaultChallengeSettings);
+	const client = new DropAndFusionGame({ seed, gameMode, getMonoRenderOptions: () => ({}) });
+	const server = new ChallengeEngine(seed, 200, defaultChallengeSettings, gameMode);
 	client.start();
 	try {
 		for (let frame = 0; frame < 480; frame++) {
@@ -102,6 +102,10 @@ test('batched client physics matches server replay including same-frame actions 
 		assert.deepEqual(server.game.getLogs(), client.getLogs());
 		const bodies = (game: DropAndFusionGame) => game.engine.world.bodies.map(body => ({ label: body.label, position: body.position, angle: body.angle }));
 		assert.deepEqual(bodies(server.game), bodies(client));
+		const reward = new ChallengeEngine(seed, 200, defaultChallengeSettings, gameMode);
+		for (let i = 0; i < 8; i++) reward.game.emit('fusioned', 0, 0, null, 0);
+		assert.equal(reward.earned, 1001);
+		reward.dispose();
 	} finally { client.dispose(); server.dispose(); }
 });
 
