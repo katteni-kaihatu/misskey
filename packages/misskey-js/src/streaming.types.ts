@@ -28,6 +28,7 @@ import {
 import {
 	ReversiUpdateKey,
 } from './consts.js';
+import type { BubbleGameChallengeResponse } from './autogen/entities.js';
 
 type ReversiUpdateSettings<K extends ReversiUpdateKey> = {
 	key: K;
@@ -291,6 +292,17 @@ export type Channels = {
 			updateSettings: ReversiUpdateSettings<ReversiUpdateKey>;
 			claimTimeIsUp: null | Record<string, never>;
 		}
+	};
+	bubbleChallenge: {
+		params: null;
+		events: {
+			state: (payload: NonNullable<BubbleGameChallengeResponse['session']>) => void;
+			unavailable: () => void;
+		};
+		receives: {
+			heartbeat: { id: string };
+			sync: { id: string; frame: number; inputs: { frame: number; sequence: number; operation: 'drop' | 'hold' | 'surrender'; x: number }[] };
+		};
 	};
 	avatarWalkRoom: {
 		params: {

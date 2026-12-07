@@ -30,6 +30,8 @@ import { Serialized } from '@/types.js';
 import type { AvatarWalkMovement, AvatarWalkPlayer, AvatarWalkSharedAtlas } from '@/core/AvatarWalkService.js';
 import type { SpaceMember, SpaceMessage, SpaceMode } from '@/core/spaces/SpaceService.js';
 import type { MiSpace } from '@/models/Space.js';
+import type { SchemaType } from '@/misc/json-schema.js';
+import type { challengeSessionSchema } from '@/core/bubble-challenge/contracts.js';
 import type { JsonValue } from '@/misc/json-value.js';
 import type Emitter from 'strict-event-emitter-types';
 import type { EventEmitter } from 'events';
@@ -48,6 +50,10 @@ export interface BroadcastTypes {
 	announcementCreated: {
 		announcement: Packed<'Announcement'>;
 	};
+}
+
+export interface BubbleChallengeEventTypes {
+	state: NonNullable<SchemaType<typeof challengeSessionSchema>>;
 }
 
 export interface MainEventTypes {
@@ -381,6 +387,10 @@ export type GlobalEvents = {
 		name: `reversiGameStream:${MiReversiGame['id']}`;
 		payload: EventTypesToEventPayload<ReversiGameEventTypes>;
 	};
+	bubbleChallenge: {
+		name: `bubbleChallengeStream:${MiUser['id']}`;
+		payload: EventTypesToEventPayload<BubbleChallengeEventTypes>;
+	};
 	avatarWalkRoom: {
 		name: `avatarWalkRoomStream:${string}`;
 		payload: EventTypesToEventPayload<AvatarWalkRoomEventTypes>;
@@ -424,6 +434,10 @@ export class GlobalEventService {
 			channel: channel,
 			message: message,
 		}));
+	}
+
+	public publishBubbleChallengeState(userId: MiUser['id'], state: BubbleChallengeEventTypes['state']): Promise<number> {
+		return this.publish(`bubbleChallengeStream:${userId}`, 'state', state);
 	}
 
 	@bindThis

@@ -40,3 +40,11 @@ Released as `2026.11.1-grid-space.29` from `e60e10988d`. Five focused tests, SDK
 Changelog candidate: Allow 0–100% fragment allowances in Bubble Challenge settings and show the permitted range.
 
 Before GridSpace deployment, the user requires an AI Nevi announcement through the browser from @kokoa, describing changes, impact and services to restart. Do not post by API.
+
+## Normal game UX and bounded synchronization (2026-12-08)
+
+The paid page now reuses `drop-and-fusion.game.vue`, including local physics, pointer/touch input, hold/stock animations, READY/GO, sounds, combo effects and replay. The worker validates the seed and frame-stamped input batches rather than streaming a separate slow canvas. Healthy play sends one WebSocket checkpoint per second and does not poll the HTTP endpoint. A lost connection pauses new input and uses a bounded HTTP fallback; immutable payout intent and session replay retain the existing payment guarantees. Legacy sessions retain their original operation sequence, including rejected cooldown drops.
+
+Validation: seven engine/schema tests, five frontend tests (including the real shared component), isolated real-bank/worker restart and duplicate settlement test, SDK generation, backend type check, production Docker build, changed-file lint, SPDX and locale safety pass. The full frontend type check reports existing unrelated errors; neither changed Vue file has a diagnostic. Local browser checks confirmed immediate drops/hold, restoration after reload, cancel/finish, result and replay. A captured healthy interval contained one WebSocket checkpoint per second and zero game HTTP calls. No database migration or bank application deployment is required.
+
+Changelog candidate: バブルチャレンジを通常版と同じ操作・演出に統一し、過剰な通信とボタンの点滅を修正。

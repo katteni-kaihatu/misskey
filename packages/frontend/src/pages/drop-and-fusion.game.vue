@@ -32,7 +32,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<div :class="$style.header">
 				<div class="_woodenFrame" :class="[$style.headerTitle]">
 					<div class="_woodenFrameInner">
-						<b>{{ i18n.ts.bubbleGame }}</b>
+						<b>{{ title ?? i18n.ts.bubbleGame }}</b>
 						<div>- {{ gameMode.toUpperCase() }} -</div>
 					</div>
 				</div>
@@ -54,6 +54,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 					</div>
 				</div>
 			</div>
+
+			<slot name="status"></slot>
 
 			<div ref="containerEl" :class="[$style.gameContainer, { [$style.gameOver]: isGameOver && !replaying }]" @contextmenu.stop.prevent @click.stop.prevent="onClick" @touchmove.stop.prevent="onTouchmove" @touchend="onTouchend" @mousemove="onMousemove">
 				<img v-if="store.s.darkMode" src="/client-assets/drop-and-fusion/frame-dark.svg" :class="$style.mainFrameImg"/>
@@ -125,11 +127,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 			<div v-if="isGameOver" class="_woodenFrame">
 				<div class="_woodenFrameInner">
+					<slot name="result"></slot>
 					<div class="_buttonsCenter">
-						<MkButton primary rounded @click="backToTitle">{{ i18n.ts.backToTitle }}</MkButton>
-						<MkButton primary rounded @click="replay">{{ i18n.ts.showReplay }}</MkButton>
-						<MkButton primary rounded @click="share">{{ i18n.ts.share }}</MkButton>
-						<MkButton rounded @click="exportLog">{{ i18n.ts.copyReplayData }}</MkButton>
+						<slot name="resultActions" :replay="replay" :exportLog="exportLog">
+							<MkButton primary rounded @click="backToTitle">{{ i18n.ts.backToTitle }}</MkButton>
+							<MkButton primary rounded @click="replay">{{ i18n.ts.showReplay }}</MkButton>
+							<MkButton primary rounded @click="share">{{ i18n.ts.share }}</MkButton>
+							<MkButton rounded @click="exportLog">{{ i18n.ts.copyReplayData }}</MkButton>
+						</slot>
 					</div>
 				</div>
 			</div>
@@ -138,7 +143,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<div class="_woodenFrame" style="flex: 1; margin-right: 10px;">
 					<div class="_woodenFrameInner">
 						<div>{{ i18n.ts._bubbleGame._score.score }}: <MkNumber :value="score"/>{{ getScoreUnit(gameMode) }}</div>
-						<div>{{ i18n.ts._bubbleGame._score.highScore }}: <b v-if="highScore"><MkNumber :value="highScore"/>{{ getScoreUnit(gameMode) }}</b><b v-else>-</b></div>
+						<div v-if="!initialGame">{{ i18n.ts._bubbleGame._score.highScore }}: <b v-if="highScore"><MkNumber :value="highScore"/>{{ getScoreUnit(gameMode) }}</b><b v-else>-</b></div>
 						<div v-if="gameMode === 'yen'">
 							{{ i18n.ts._bubbleGame._score.scoreYen }}:
 							<I18n :src="i18n.ts._bubbleGame._score.yen" tag="b">
@@ -181,8 +186,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 			<div class="_woodenFrame">
 				<div class="_woodenFrameInner">
-					<MkButton v-if="!isGameOver && !replaying" full danger @click="surrender">{{ i18n.ts.surrender }}</MkButton>
-					<MkButton v-else full @click="restart">{{ i18n.ts.gameRetry }}</MkButton>
+					<slot name="controls" :isGameOver="isGameOver" :replaying="replaying">
+						<MkButton v-if="!isGameOver && !replaying" full danger @click="surrender">{{ i18n.ts.surrender }}</MkButton>
+						<MkButton v-else full @click="restart">{{ i18n.ts.gameRetry }}</MkButton>
+					</slot>
 				</div>
 			</div>
 		</div>
@@ -514,10 +521,16 @@ const SWEETS_MONOS: FrontendMonoDefinition[] = [{
 const props = defineProps<{
 	gameMode: 'normal' | 'square' | 'yen' | 'sweets' | 'space';
 	mute: boolean;
+	title?: string;
+	initialGame?: { seed: string; frame: number; inputs: { frame: number; sequence: number; operation: 'drop' | 'hold' | 'surrender'; x: number }[]; ended: boolean };
+	stopped?: boolean;
+	paused?: boolean;
 }>();
 
 const emit = defineEmits<{
 	(ev: 'end'): void;
+	(ev: 'gameOver'): void;
+	(ev: 'fusion', level: number | null, combo: number): void;
 }>();
 
 const monoDefinitions = computed(() => {
@@ -551,7 +564,10 @@ function getMonoRenderOptions(mono: Mono) {
 }
 
 let viewScale = 1;
-let seed: string = Date.now().toString();
+let seed: string = props.initialGame?.seed ?? Date.now().toString();
+let restoring = false;
+let disposed = false;
+let restoredLogCount = 0;
 let containerElRect: DOMRect | null = null;
 let logs: ReturnType<DropAndFusionGame['getLogs']> | null = null;
 let endedAtFrame = 0;
@@ -594,7 +610,7 @@ watch(replayPlaybackRate, (newValue) => {
 	game.replayPlaybackRate = newValue;
 });
 
-watch(bgmVolume, (newValue) => {
+watch([bgmVolume, () => props.mute], ([newValue]) => {
 	if (bgmNodes) {
 		bgmNodes.gainNode.gain.value = props.mute ? 0 : newValue;
 	}
@@ -665,6 +681,7 @@ function getTextureImageUrl(mono: Mono) {
 }
 
 function tick() {
+	if (props.paused) { tickRaf = window.requestAnimationFrame(tick); return; }
 	const hasNextTick = game.tick();
 	if (hasNextTick) {
 		tickRaf = window.requestAnimationFrame(tick);
@@ -676,8 +693,8 @@ function tick() {
 function tickReplay() {
 	let hasNextTick;
 	for (let i = 0; i < replayPlaybackRate.value; i++) {
-		const log = logs!.find(x => x.frame === game.frame);
-		if (log) {
+		const frameLogs = logs!.filter(x => x.frame === game.frame);
+		for (const log of frameLogs) {
 			switch (log.operation) {
 				case 'drop': {
 					game.drop(log.x);
@@ -711,19 +728,41 @@ function tickReplay() {
 async function start() {
 	renderer = createRendererInstance(game);
 	await loadMonoTextures();
+	if (disposed) return;
 	Matter.Render.lookAt(renderer, {
 		min: { x: 0, y: 0 },
 		max: { x: game.GAME_WIDTH, y: game.GAME_HEIGHT },
 	});
 	Matter.Render.run(renderer);
 	game.start();
-	window.requestAnimationFrame(tick);
+	if (props.initialGame) {
+		restoring = true;
+		let index = 0;
+		while (game.frame <= props.initialGame.frame) {
+			while (props.initialGame.inputs[index]?.frame === game.frame) {
+				const input = props.initialGame.inputs[index++];
+				if (input.operation === 'drop') game.drop(input.x);
+				else if (input.operation === 'hold') game.hold();
+				else game.surrender();
+			}
+			if (game.frame === props.initialGame.frame || isGameOver.value) break;
+			game.tick();
+		}
+		restoredLogCount = game.getLogs().length;
+		if ((props.initialGame.ended || props.stopped) && !isGameOver.value) game.surrender();
+		restoring = false;
+		if (isGameOver.value) { logs = game.getLogs(); endedAtFrame = game.frame; }
+	}
+	if (!isGameOver.value) tickRaf = window.requestAnimationFrame(tick);
 
 	gameLoaded.value = true;
+	if (props.initialGame && props.initialGame.frame > 0) { readyGo.value = null; return; }
 
 	window.setTimeout(() => {
+		if (disposed) return;
 		readyGo.value = 'go';
 		window.setTimeout(() => {
+			if (disposed) return;
 			readyGo.value = null;
 		}, 1000);
 	}, 1500);
@@ -731,14 +770,14 @@ async function start() {
 
 function onClick(ev: PointerEvent) {
 	if (!containerElRect) return;
-	if (replaying.value) return;
+	if (replaying.value || props.stopped || props.paused) return;
 	const x = (ev.clientX - containerElRect.left) / viewScale;
 	game.drop(x);
 }
 
 function onTouchend(ev: TouchEvent) {
 	if (!containerElRect) return;
-	if (replaying.value) return;
+	if (replaying.value || props.stopped || props.paused) return;
 	const x = (ev.changedTouches[0].clientX - containerElRect.left) / viewScale;
 	game.drop(x);
 }
@@ -760,8 +799,30 @@ function moveDropper(rect: DOMRect, x: number) {
 }
 
 function hold() {
+	if (replaying.value || props.stopped || props.paused) return;
 	game.hold();
 }
+
+function getCheckpoint() {
+	const entries = isGameOver.value && logs ? logs : game.getLogs();
+	// Legacy workers recorded unsuccessful drops too. Keep their original sequence numbers.
+	const restoredInputs = props.initialGame?.inputs ?? [];
+	return { frame: isGameOver.value ? endedAtFrame : game.frame, inputs: [...restoredInputs, ...entries.slice(restoredLogCount).map((entry, index) => ({ ...entry, sequence: restoredInputs.length + index + 1, x: entry.operation === 'drop' ? entry.x : 225 }))] };
+}
+
+function stop() {
+	if (!isGameOver.value && !replaying.value) game.surrender();
+}
+
+defineExpose({ getCheckpoint, stop });
+
+watch(() => props.stopped, value => {
+	if (value && gameLoaded.value && !isGameOver.value) {
+		restoring = true;
+		stop();
+		restoring = false;
+	}
+});
 
 async function surrender() {
 	const { canceled } = await os.confirm({
@@ -773,6 +834,7 @@ async function surrender() {
 }
 
 async function restart() {
+	if (props.initialGame) { emit('end'); return; }
 	reset();
 	game = new DropAndFusionGame({
 		seed: seed,
@@ -823,6 +885,7 @@ function replay() {
 	});
 	attachGameEvents();
 	os.promiseDialog(loadMonoTextures(), async () => {
+		if (disposed) return;
 		renderer = createRendererInstance(game);
 		Matter.Render.lookAt(renderer, {
 			min: { x: 0, y: 0 },
@@ -963,7 +1026,7 @@ function attachGameEvents() {
 	game.addListener('changeHolding', value => {
 		holdingStock.value = value;
 
-		if (!props.mute) {
+		if (!props.mute && !restoring) {
 			sound.playUrl('/client-assets/drop-and-fusion/hold.mp3', {
 				volume: 0.5 * sfxVolume.value,
 				playbackRate: replayPlaybackRate.value,
@@ -972,7 +1035,7 @@ function attachGameEvents() {
 	});
 
 	game.addListener('dropped', (x) => {
-		if (!props.mute) {
+		if (!props.mute && !restoring) {
 			const panV = x - game.PLAYAREA_MARGIN;
 			const panW = game.GAME_WIDTH - game.PLAYAREA_MARGIN - game.PLAYAREA_MARGIN;
 			const pan = ((panV / panW) - 0.5) * 2;
@@ -991,7 +1054,7 @@ function attachGameEvents() {
 			}
 		}
 
-		if (replaying.value) return;
+		if (replaying.value || restoring) return;
 
 		dropReady.value = false;
 		window.setTimeout(() => {
@@ -1002,6 +1065,8 @@ function attachGameEvents() {
 	});
 
 	game.addListener('fusioned', (x, y, nextMono, scoreDelta) => {
+		if (restoring) return;
+		if (!replaying.value) emit('fusion', nextMono?.level ?? null, combo.value);
 		if (!canvasEl.value) return;
 
 		const rect = canvasEl.value.getBoundingClientRect();
@@ -1055,7 +1120,7 @@ function attachGameEvents() {
 	const soundPitchMin = 0.5;
 
 	game.addListener('collision', (energy, bodyA, bodyB) => {
-		if (!props.mute && (energy > minCollisionEnergyForSound)) {
+		if (!props.mute && !restoring && (energy > minCollisionEnergyForSound)) {
 			const volume = (Math.min(maxCollisionEnergyForSound, energy - minCollisionEnergyForSound) / maxCollisionEnergyForSound) / 4;
 			const panV =
 				bodyA.label === '_wall_' ? bodyB.position.x - game.PLAYAREA_MARGIN :
@@ -1082,7 +1147,7 @@ function attachGameEvents() {
 	});
 
 	game.addListener('monoAdded', (mono) => {
-		if (replaying.value) return;
+		if (replaying.value || restoring || props.initialGame) return;
 
 		// 実績関連
 		if (mono.level === 10) {
@@ -1096,7 +1161,7 @@ function attachGameEvents() {
 	});
 
 	game.addListener('gameOver', () => {
-		if (!props.mute) {
+		if (!props.mute && !restoring) {
 			if (props.gameMode === 'yen') {
 				sound.playUrl('/client-assets/drop-and-fusion/gameover_yen.mp3', {
 					volume: 0.5 * sfxVolume.value,
@@ -1118,6 +1183,8 @@ function attachGameEvents() {
 		currentPick.value = null;
 		dropReady.value = false;
 		isGameOver.value = true;
+		if (restoring) return;
+		if (props.initialGame) { emit('gameOver'); return; }
 
 		misskeyApi('bubble-game/register', {
 			seed,
@@ -1158,7 +1225,7 @@ useInterval(() => {
 
 onMounted(async () => {
 	try {
-		highScore.value = await misskeyApi('i/registry/get', {
+		highScore.value = props.initialGame ? null : await misskeyApi('i/registry/get', {
 			scope: ['dropAndFusionGame'],
 			key: 'highScore:' + props.gameMode,
 		});
@@ -1207,9 +1274,10 @@ onMounted(async () => {
 	*/
 
 	await start();
+	if (disposed) return;
 
 	const bgmBuffer = await sound.loadAudio('/client-assets/drop-and-fusion/bgm_1.mp3');
-	if (!bgmBuffer) return;
+	if (disposed || !bgmBuffer) return;
 	bgmNodes = sound.createSourceNode(bgmBuffer, {
 		volume: props.mute ? 0 : bgmVolume.value,
 	});
@@ -1219,11 +1287,13 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+	disposed = true;
 	dispose();
 	bgmNodes?.soundSource.stop();
 });
 
 onDeactivated(() => {
+	disposed = true;
 	dispose();
 	bgmNodes?.soundSource.stop();
 });

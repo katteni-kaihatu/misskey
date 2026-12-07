@@ -16789,13 +16789,21 @@ export interface operations {
             content: {
                 'application/json': {
                     /** @enum {string} */
-                    action: 'config' | 'create' | 'poll' | 'input' | 'finish';
+                    action: 'config' | 'create' | 'poll' | 'resume' | 'sync' | 'input' | 'finish';
                     id?: string;
                     stake?: number;
                     sequence?: number;
                     /** @enum {string} */
                     operation?: 'drop' | 'hold';
                     x?: number;
+                    frame?: number;
+                    inputs?: {
+                        frame: number;
+                        sequence: number;
+                        /** @enum {string} */
+                        operation: 'drop' | 'hold' | 'surrender';
+                        x: number;
+                    }[];
                 };
             };
         };
@@ -16826,6 +16834,8 @@ export interface operations {
                             stake: number;
                             rewardMultiplier: number;
                             fragmentCap: number;
+                            fragmentEvery: number;
+                            fragmentProgress: number;
                             annihilations: number;
                             fragments: number;
                             earned: number;
@@ -16833,6 +16843,17 @@ export interface operations {
                             maxCombo: number;
                             frame: number;
                             sequence: number;
+                            replay?: {
+                                seed: string;
+                                frame: number;
+                                inputs: {
+                                    frame: number;
+                                    sequence: number;
+                                    /** @enum {string} */
+                                    operation: 'drop' | 'hold' | 'surrender';
+                                    x: number;
+                                }[];
+                            };
                             paymentUrl: string | null;
                             lastError: string | null;
                             hold: number | null;

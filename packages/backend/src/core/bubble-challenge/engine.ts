@@ -6,7 +6,7 @@
 import { DropAndFusionGame } from 'misskey-bubble-game';
 import type { ChallengeSettings } from './contracts.js';
 
-export type ChallengeInput = { frame: number; sequence: number; operation: 'drop' | 'hold'; x: number };
+export type ChallengeInput = { frame: number; sequence: number; operation: 'drop' | 'hold' | 'surrender'; x: number };
 
 export class ChallengeEngine {
 	public readonly game: DropAndFusionGame;
@@ -46,14 +46,39 @@ export class ChallengeEngine {
 	public get rewardLimit() { return this.stake * this.policy.rewardMultiplier + this.fragmentCap; }
 	public tick() { if (!this.ended) this.game.tick(); }
 
-	public input(sequence: number, operation: 'drop' | 'hold', x = 225) {
+	public input(sequence: number, operation: ChallengeInput['operation'], x = 225) {
 		if (sequence <= this.sequence) return;
 		if (sequence !== this.sequence + 1) throw new Error('操作を同期しています。再接続してください。');
 		if (this.ended) return;
 		this.inputs.push({ frame: this.game.frame, sequence, operation, x });
 		this.sequence = sequence;
 		if (operation === 'drop') this.game.drop(x);
-		else this.game.hold();
+		else if (operation === 'hold') this.game.hold();
+		else this.game.surrender();
+	}
+
+	/** Replay client actions at their original frames; never accept a client score or reward. */
+	public advance(inputs: ChallengeInput[], frame: number) {
+		if (!Number.isSafeInteger(frame) || frame < 0 || frame > this.game.frame + 2400 || inputs.length > 256) throw new Error('操作記録の範囲が正しくありません。');
+		let sequence = this.sequence;
+		let previousFrame = this.game.frame;
+		for (const input of inputs) {
+			if (!Number.isSafeInteger(input.sequence) || !Number.isSafeInteger(input.frame) || input.frame < 0 || input.frame > frame || !['drop', 'hold', 'surrender'].includes(input.operation) || !Number.isFinite(input.x) || input.x < -1000 || input.x > 1450) throw new Error('操作記録が正しくありません。');
+			if (input.sequence <= this.sequence) {
+				const saved = this.inputs[input.sequence - 1];
+				if (!saved || saved.frame !== input.frame || saved.operation !== input.operation || saved.x !== input.x) throw new Error('別の画面で操作されています。再接続してください。');
+				continue;
+			}
+			if (input.sequence !== ++sequence || input.frame < previousFrame) throw new Error('操作記録が連続していません。');
+			previousFrame = input.frame;
+		}
+		for (const input of inputs) {
+			if (input.sequence <= this.sequence) continue;
+			while (this.game.frame < input.frame && !this.ended) this.tick();
+			if (this.ended) throw new Error('終了後の操作は受け付けられません。');
+			this.input(input.sequence, input.operation, input.x);
+		}
+		while (this.game.frame < frame && !this.ended) this.tick();
 	}
 
 	public restore(inputs: ChallengeInput[], frame: number) {
@@ -70,6 +95,7 @@ export class ChallengeEngine {
 	public snapshot() {
 		return {
 			annihilations: this.annihilations, fragments: this.fragments, fragmentCap: this.fragmentCap,
+			fragmentProgress: this.fragmentProgress,
 			earned: this.earned, score: this.score, maxCombo: this.maxCombo, frame: this.game.frame,
 			sequence: this.sequence, next: this.next, hold: this.hold,
 			bodies: this.game.engine.world.bodies.flatMap(body => {

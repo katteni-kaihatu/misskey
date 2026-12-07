@@ -6,8 +6,10 @@
 import { createServer } from 'node:http';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import pg from 'pg';
+import { Redis } from 'ioredis';
 import { loadConfig } from '../config.js';
 import { ChallengeEngine } from '../core/bubble-challenge/engine.js';
+import { GlobalEventService } from '../core/GlobalEventService.js';
 import { defaultChallengeSettings } from '../core/bubble-challenge/contracts.js';
 import type { ChallengeInput } from '../core/bubble-challenge/engine.js';
 import type { ChallengeSettings } from '../core/bubble-challenge/contracts.js';
@@ -19,16 +21,22 @@ type Stored = {
 	authId: string; paymentId: string | null; frame: number; inputs: ChallengeInput[];
 	version: number; lastSeen: number; lastError: string | null;
 	paidSeenAt?: number;
+	clientDriven?: boolean;
+	clockFrame?: number;
+	clockAt?: number;
 	settlement?: { refund: boolean; amount: number };
 	snapshot?: ReturnType<ChallengeEngine['snapshot']>;
 };
 type Row = { id: string; userId: string; data: Stored };
-type Live = Row & { engine: ChallengeEngine | null; busy: boolean; savedAt: number; retryAt: number; persistenceFailed?: boolean };
+type Live = Row & { engine: ChallengeEngine | null; busy: boolean; savedAt: number; retryAt: number; persistenceFailed?: boolean; publishing?: boolean; publishedState?: string; publishedAt?: number };
 
 const config = loadConfig();
 const secret = process.env.BUBBLE_WORKER_SECRET ?? '';
 if (secret.length < 32) throw new Error('BUBBLE_WORKER_SECRET must contain at least 32 characters');
 const db = new pg.Pool({ host: config.db.host, port: config.db.port, database: config.db.db, user: config.db.user, password: config.db.pass, max: 6 });
+const redis = new Redis({ ...config.redisForPubsub, enableOfflineQueue: false, maxRetriesPerRequest: 1 });
+redis.on('error', () => {});
+const events = new GlobalEventService(config, redis);
 // Exactly one physics owner may run against this database, independently of web workers.
 const leader = await db.connect();
 const lease = await leader.query<{ ok: boolean }>('SELECT pg_try_advisory_lock(59678642) AS ok');
@@ -36,6 +44,8 @@ if (!lease.rows[0].ok) throw new Error('A bubble worker already owns this databa
 leader.on('error', () => process.exit(1));
 const sessions = new Map<string, Live>();
 const userLocks = new Map<string, Promise<unknown>>();
+const queuedCommands = new Map<string, number>();
+const lastSync = new Map<string, number>();
 
 class BankError extends Error {
 	constructor(public readonly status: number) { super('銀行との通信を再試行しています。'); }
@@ -68,7 +78,7 @@ async function persist(live: Live) {
 	live.savedAt = Date.now();
 }
 
-function serialize(live: Live) {
+function serialize(live: Live, includeReplay = false) {
 	const data = live.data;
 	const snapshot = live.engine?.snapshot() ?? data.snapshot ?? { annihilations: 0, fragments: 0, earned: 0, score: 0, maxCombo: 0, frame: 0, sequence: 0, next: [], hold: null, bodies: [] };
 	const url = new URL('/game-payment', data.policy.bankPageUrl);
@@ -76,10 +86,24 @@ function serialize(live: Live) {
 	return {
 		id: live.id, phase: data.phase, stake: data.stake, rewardMultiplier: data.policy.rewardMultiplier,
 		fragmentCap: Math.floor(data.stake * data.policy.fragmentPercent / 100), ...snapshot,
+		fragmentEvery: data.policy.fragmentEvery, fragmentProgress: live.engine?.fragmentProgress ?? data.snapshot?.fragmentProgress ?? 0,
 		...(data.phase === 'refunded' ? { earned: data.stake } : {}),
 		paymentUrl: data.phase === 'pending' && data.paymentId ? url.href : null,
 		lastError: data.lastError,
+		...(includeReplay && data.phase !== 'pending' && data.phase !== 'expired' ? { replay: { seed: data.seed, frame: snapshot.frame, inputs: live.engine?.inputs ?? data.inputs } } : {}),
 	};
+}
+
+function publishState(live: Live) {
+	if (live.publishing || Date.now() - (live.publishedAt ?? 0) < 100) return;
+	const state = serialize(live);
+	const json = JSON.stringify(state);
+	if (json === live.publishedState) return;
+	live.publishing = true;
+	live.publishedAt = Date.now();
+	void events.publishBubbleChallengeState(live.userId, state).then(() => { live.publishedState = json; })
+		.catch(() => { live.publishedAt = Date.now() + 900; })
+		.finally(() => { live.publishing = false; });
 }
 
 async function finish(live: Live, refund = false) {
@@ -151,7 +175,7 @@ async function create(userId: string, authId: string, stake: number) {
 	const id = randomUUID();
 	const data: Stored = {
 		phase: 'pending', stake, seed: randomBytes(32).toString('hex'), policy: current.policy, apiKey: current.apiKey,
-		authId, paymentId: null, frame: 0, inputs: [], version: 3, lastSeen: Date.now(), lastError: null,
+		authId, paymentId: null, frame: 0, inputs: [], version: 3, lastSeen: Date.now(), lastError: null, clientDriven: true,
 	};
 	await db.query('INSERT INTO bubble_game_session(id,"userId",data) VALUES($1,$2,$3::jsonb)', [id, userId, JSON.stringify(data)]);
 	const live = await restore({ id, userId, data });
@@ -200,6 +224,8 @@ async function poll(live: Live, foreground = true) {
 				await bank(live.data, `/${live.data.paymentId}/start`, {});
 				live.engine = new ChallengeEngine(live.data.seed, live.data.stake, live.data.policy);
 				live.data.phase = 'playing';
+				live.data.clockFrame = 0;
+				live.data.clockAt = Date.now();
 				await persist(live);
 			} else if (Date.now() - live.data.paidSeenAt > 5 * 60 * 1000) {
 				// A paid player who never returned to start receives their fee back.
@@ -215,6 +241,10 @@ async function poll(live: Live, foreground = true) {
 async function handle(body: Record<string, unknown>) {
 	const userId = String(body.userId ?? '');
 	if (!/^[a-zA-Z0-9]{1,32}$/.test(userId)) throw new Error('認証情報が正しくありません。');
+	if (body.action === 'sync') {
+		if (Date.now() - (lastSync.get(userId) ?? 0) < 250) throw new Error('操作記録を同期しています。');
+		lastSync.set(userId, Date.now());
+	}
 	const current = await settings();
 	if (body.action === 'config') return { enabled: current.policy.enabled && !!current.apiKey, settings: current.policy, session: null };
 	let live: Live;
@@ -225,14 +255,35 @@ async function handle(body: Record<string, unknown>) {
 		if (typeof body.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.id)) throw new Error('試合IDが正しくありません。');
 		live = await load(body.id, userId);
 	}
+	if (body.action === 'heartbeat') live.data.lastSeen = Date.now();
 	if (live.busy) {
-		if (body.action === 'poll' || body.action === 'create') return { enabled: current.policy.enabled && !!current.apiKey, settings: current.policy, session: serialize(live) };
+		if (body.action === 'poll' || body.action === 'create' || body.action === 'heartbeat') return { enabled: current.policy.enabled && !!current.apiKey, settings: current.policy, session: serialize(live) };
 		throw new Error('試合情報を同期しています。');
 	}
 	live.busy = true;
 	try {
-		if (body.action === 'poll' || body.action === 'create') await poll(live);
+		if (body.action === 'poll' || body.action === 'resume' || body.action === 'create' || body.action === 'heartbeat') await poll(live);
+		if (body.action === 'resume' && live.data.phase === 'playing') {
+			// Existing paid games switch at their last verified frame, without charging again.
+			if (!live.data.clientDriven || live.data.clockAt === undefined) {
+				live.data.clockFrame = live.engine!.game.frame;
+				live.data.clockAt = Date.now();
+			}
+			live.data.clientDriven = true;
+			await persist(live);
+		}
+		if (body.action === 'sync' || (body.action === 'finish' && live.data.clientDriven && live.data.phase === 'playing')) {
+			if (live.data.phase !== 'playing') return { enabled: current.policy.enabled && !!current.apiKey, settings: current.policy, session: serialize(live) };
+			if (!live.data.clientDriven || !live.engine) throw new Error('試合を再接続してください。');
+			const maxFrame = (live.data.clockFrame ?? 0) + Math.floor((Date.now() - (live.data.clockAt ?? Date.now())) * 240 / 1000) + 240;
+			if (!Number.isSafeInteger(body.frame) || (body.frame as number) > maxFrame || !Array.isArray(body.inputs)) throw new Error('操作記録の時刻が正しくありません。');
+			live.engine.advance(body.inputs as ChallengeInput[], body.frame as number);
+			live.data.lastSeen = Date.now();
+			await persist(live);
+			if (live.engine.ended) await finish(live);
+		}
 		if (body.action === 'input') {
+			if (live.data.clientDriven) throw new Error('ゲーム画面を再読み込みしてください。');
 			if (live.persistenceFailed) throw new Error('試合記録の保存を再試行しています。');
 			if (live.data.phase !== 'playing' || !live.engine) throw new Error('この試合は操作できません。');
 			if (!Number.isSafeInteger(body.sequence) || !['drop', 'hold'].includes(String(body.operation)) || typeof body.x !== 'number' || !Number.isFinite(body.x) || body.x < 0 || body.x > 450) throw new Error('操作が正しくありません。');
@@ -243,7 +294,7 @@ async function handle(body: Record<string, unknown>) {
 		if (body.action === 'finish') {
 			if (live.data.phase === 'playing' || live.data.phase === 'settling') await finish(live);
 		}
-		return { enabled: current.policy.enabled && !!current.apiKey, settings: current.policy, session: serialize(live) };
+		return { enabled: current.policy.enabled && !!current.apiKey, settings: current.policy, session: serialize(live, body.action === 'resume') };
 	} finally { live.busy = false; }
 }
 
@@ -254,7 +305,7 @@ const timer = setInterval(() => {
 	for (const live of sessions.values()) {
 		if (live.busy) continue;
 		if (live.data.phase === 'playing' && live.engine) {
-			if (!live.persistenceFailed) live.engine.tick();
+			if (!live.persistenceFailed && !live.data.clientDriven) live.engine.tick();
 			const done = live.engine.ended || Date.now() - live.data.lastSeen > live.data.policy.idleSeconds * 1000;
 			if (done || Date.now() - live.savedAt > 1000) {
 				live.busy = true;
@@ -269,6 +320,7 @@ const timer = setInterval(() => {
 		} else if (['settled', 'refunded', 'expired'].includes(live.data.phase) && Date.now() - live.data.lastSeen > 60000) {
 			sessions.delete(live.id);
 		}
+		publishState(live);
 	}
 }, 1000 / 60);
 
@@ -282,13 +334,19 @@ const server = createServer(async (req, res) => {
 	if (req.method !== 'POST' || req.url !== '/command') { res.writeHead(404).end('{}'); return; }
 	try {
 		let raw = '';
-		for await (const chunk of req) { raw += chunk; if (Buffer.byteLength(raw) > 16384) throw new Error('Request too large'); }
+		for await (const chunk of req) { raw += chunk; if (Buffer.byteLength(raw) > 32768) throw new Error('Request too large'); }
 		const body = JSON.parse(raw) as Record<string, unknown>;
 		const user = String(body.userId);
+		if ((queuedCommands.get(user) ?? 0) >= 4) throw new Error('試合情報を同期しています。');
+		queuedCommands.set(user, (queuedCommands.get(user) ?? 0) + 1);
 		const previous = userLocks.get(user) ?? Promise.resolve();
 		const next = previous.catch(() => {}).then(() => handle(body));
 		userLocks.set(user, next);
-		try { res.end(JSON.stringify(await next)); } finally { if (userLocks.get(user) === next) userLocks.delete(user); }
+		try { res.end(JSON.stringify(await next)); } finally {
+			const remaining = (queuedCommands.get(user) ?? 1) - 1;
+			if (remaining) queuedCommands.set(user, remaining); else queuedCommands.delete(user);
+			if (userLocks.get(user) === next) userLocks.delete(user);
+		}
 	} catch (error) {
 		res.writeHead(400).end(JSON.stringify({ error: error instanceof Error && !/sql|password|token|postgres/i.test(error.message) ? error.message : '試合情報を確認できませんでした。' }));
 	}
@@ -303,6 +361,7 @@ async function shutdown() {
 	for (const live of sessions.values()) if (!live.busy && live.data.phase === 'playing') await persist(live);
 	await leader.release();
 	await db.end();
+	redis.disconnect();
 	process.exit(0);
 }
 

@@ -19,12 +19,19 @@ export const meta = {
 
 export const paramDef = {
 	type: 'object', properties: {
-		action: { type: 'string', enum: ['config', 'create', 'poll', 'input', 'finish'] },
+		action: { type: 'string', enum: ['config', 'create', 'poll', 'resume', 'sync', 'input', 'finish'] },
 		id: { type: 'string', pattern: '^[0-9a-f-]{36}$' },
 		stake: { type: 'integer', minimum: 1, maximum: 10000 },
 		sequence: { type: 'integer', minimum: 1, maximum: 100000 },
 		operation: { type: 'string', enum: ['drop', 'hold'] },
 		x: { type: 'number', minimum: 0, maximum: 450 },
+		frame: { type: 'integer', minimum: 0, maximum: 100000000 },
+		inputs: { type: 'array', maxItems: 256, items: { type: 'object', properties: {
+			frame: { type: 'integer', minimum: 0, maximum: 100000000 },
+			sequence: { type: 'integer', minimum: 1, maximum: 1000000 },
+			operation: { type: 'string', enum: ['drop', 'hold', 'surrender'] },
+			x: { type: 'number', minimum: -1000, maximum: 1450 },
+		}, required: ['frame', 'sequence', 'operation', 'x'] } },
 	}, required: ['action'],
 } as const;
 

@@ -53,6 +53,8 @@ export const challengeSessionSchema = {
 		stake: { type: 'integer', optional: false },
 		rewardMultiplier: { type: 'integer', optional: false },
 		fragmentCap: { type: 'integer', optional: false },
+		fragmentEvery: { type: 'integer', optional: false },
+		fragmentProgress: { type: 'integer', optional: false },
 		annihilations: { type: 'integer', optional: false },
 		fragments: { type: 'integer', optional: false },
 		earned: { type: 'integer', optional: false },
@@ -60,6 +62,14 @@ export const challengeSessionSchema = {
 		maxCombo: { type: 'integer', optional: false },
 		frame: { type: 'integer', optional: false },
 		sequence: { type: 'integer', optional: false },
+		replay: { type: 'object', optional: true, properties: {
+			seed: { type: 'string', optional: false },
+			frame: { type: 'integer', optional: false },
+			inputs: { type: 'array', optional: false, items: { type: 'object', properties: {
+				frame: { type: 'integer', optional: false }, sequence: { type: 'integer', optional: false },
+				operation: { type: 'string', optional: false, enum: ['drop', 'hold', 'surrender'] }, x: { type: 'number', optional: false },
+			} } },
+		} },
 		paymentUrl: { type: 'string', optional: false, nullable: true },
 		lastError: { type: 'string', optional: false, nullable: true },
 		hold: { type: 'integer', optional: false, nullable: true },

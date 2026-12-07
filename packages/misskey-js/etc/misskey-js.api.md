@@ -1051,6 +1051,28 @@ export type Channels = {
             claimTimeIsUp: null | Record<string, never>;
         };
     };
+    bubbleChallenge: {
+        params: null;
+        events: {
+            state: (payload: NonNullable<BubbleGameChallengeResponse['session']>) => void;
+            unavailable: () => void;
+        };
+        receives: {
+            heartbeat: {
+                id: string;
+            };
+            sync: {
+                id: string;
+                frame: number;
+                inputs: {
+                    frame: number;
+                    sequence: number;
+                    operation: 'drop' | 'hold' | 'surrender';
+                    x: number;
+                }[];
+            };
+        };
+    };
     avatarWalkRoom: {
         params: {
             roomId: 'main';
@@ -4684,8 +4706,8 @@ export type XriftPreview = {
 // Warnings were encountered during analysis:
 //
 // src/streaming.ts:57:3 - (ae-forgotten-export) The symbol "ReconnectingWebSocket" needs to be exported by the entry point index.d.ts
-// src/streaming.types.ts:276:4 - (ae-forgotten-export) The symbol "ReversiUpdateKey" needs to be exported by the entry point index.d.ts
-// src/streaming.types.ts:291:4 - (ae-forgotten-export) The symbol "ReversiUpdateSettings" needs to be exported by the entry point index.d.ts
+// src/streaming.types.ts:277:4 - (ae-forgotten-export) The symbol "ReversiUpdateKey" needs to be exported by the entry point index.d.ts
+// src/streaming.types.ts:292:4 - (ae-forgotten-export) The symbol "ReversiUpdateSettings" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import Ajv from 'ajv';
+import { DropAndFusionGame } from 'misskey-bubble-game';
 import { ChallengeEngine } from '../src/core/bubble-challenge/engine.js';
 import { challengeSettingsParamDef, defaultChallengeSettings } from '../src/core/bubble-challenge/contracts.js';
 
@@ -78,4 +79,46 @@ test('server replay retains ordered hold and drop operations on the same frame',
 	assert.equal(engine.inputs.length, before);
 	assert.throws(() => engine.input(engine.sequence + 2, 'drop', 50));
 	engine.dispose(); replay.dispose();
+});
+
+test('batched client physics matches server replay including same-frame actions and surrender', () => {
+	const seed = 'same-client-ux';
+	const client = new DropAndFusionGame({ seed, gameMode: 'normal', getMonoRenderOptions: () => ({}) });
+	const server = new ChallengeEngine(seed, 200, defaultChallengeSettings);
+	client.start();
+	try {
+		for (let frame = 0; frame < 480; frame++) {
+			if (frame % 60 === 30) { client.hold(); client.drop(70 + frame % 300); }
+			client.tick();
+			if (frame % 100 === 99) {
+				const inputs = client.getLogs().map((log, index) => ({ ...log, sequence: index + 1, x: log.operation === 'drop' ? log.x : 225 }));
+				server.advance(inputs, client.frame);
+				server.advance(inputs, client.frame); // A lost acknowledgement may repeat the whole batch.
+			}
+		}
+		client.surrender();
+		server.advance(client.getLogs().map((log, index) => ({ ...log, sequence: index + 1, x: log.operation === 'drop' ? log.x : 225 })), client.frame);
+		assert.equal(server.ended, true);
+		assert.deepEqual(server.game.getLogs(), client.getLogs());
+		const bodies = (game: DropAndFusionGame) => game.engine.world.bodies.map(body => ({ label: body.label, position: body.position, angle: body.angle }));
+		assert.deepEqual(bodies(server.game), bodies(client));
+	} finally { client.dispose(); server.dispose(); }
+});
+
+test('conflicting, missing, retroactive and oversized client operations fail before replay', () => {
+	const server = new ChallengeEngine('invalid-records', 100, defaultChallengeSettings);
+	try {
+		const first = { frame: 30, sequence: 1, operation: 'drop' as const, x: 225 };
+		server.advance([first], 60);
+		for (const [inputs, frame] of [
+			[[{ ...first, x: 10 }], 60],
+			[[{ ...first, sequence: 3, frame: 70 }], 100],
+			[[{ ...first, sequence: 2, frame: 10 }], 100],
+			[[], 10000],
+		] as const) {
+			assert.throws(() => server.advance([...inputs], frame));
+			assert.equal(server.game.frame, 60);
+			assert.equal(server.sequence, 1);
+		}
+	} finally { server.dispose(); }
 });

@@ -54,6 +54,7 @@ import { ChatUserChannel } from './api/stream/channels/chat-user.js';
 import { ChatRoomChannel } from './api/stream/channels/chat-room.js';
 import { ReversiChannel } from './api/stream/channels/reversi.js';
 import { ReversiGameChannel } from './api/stream/channels/reversi-game.js';
+import { BubbleChallengeChannel } from './api/stream/channels/bubble-challenge.js';
 import { AvatarWalkRoomChannel } from './api/stream/channels/avatar-walk-room.js';
 import { SpaceChannel } from './api/stream/channels/space.js';
 import { NoteStreamingHidingService } from './api/stream/NoteStreamingHidingService.js';
@@ -104,6 +105,7 @@ import { SigninWithPasskeyApiService } from './api/SigninWithPasskeyApiService.j
 		ChatRoomChannel,
 		ReversiChannel,
 		ReversiGameChannel,
+		BubbleChallengeChannel,
 		AvatarWalkRoomChannel,
 		SpaceChannel,
 		HomeTimelineChannel,
