@@ -107,6 +107,11 @@ const menuDef = computed<SuperMenuDef[]>(() => [{
 		text: i18n.ts._gridspaceAdmin.title,
 		to: '/admin/gridspace',
 		active: currentPage.value?.route.name === 'gridspace',
+	}, {
+		icon: 'ti ti-device-gamepad',
+		text: i18n.ts._bubbleChallenge.adminTitle,
+		to: '/admin/bubble-game',
+		active: currentPage.value?.route.name === 'bubble-game',
 	}] : []), {
 		icon: 'ti ti-dashboard',
 		text: i18n.ts.dashboard,

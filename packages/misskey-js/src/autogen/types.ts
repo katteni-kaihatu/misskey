@@ -223,6 +223,15 @@ export type paths = {
          */
         post: operations['admin___avatar-decorations___update'];
     };
+    '/admin/bubble-game': {
+        /**
+         * admin/bubble-game
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:admin:meta*
+         */
+        post: operations['admin___bubble-game'];
+    };
     '/admin/captcha/current': {
         /**
          * admin/captcha/current
@@ -1227,6 +1236,15 @@ export type paths = {
          *     **Credential required**: *Yes* / **Permission**: *read:blocks*
          */
         post: operations['blocking___list'];
+    };
+    '/bubble-game/challenge': {
+        /**
+         * bubble-game/challenge
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:account*
+         */
+        post: operations['bubble-game___challenge'];
     };
     '/bubble-game/ranking': {
         /**
@@ -8433,6 +8451,99 @@ export interface operations {
             204: {
                 headers: {
                     [name: string]: unknown;
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'admin___bubble-game': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** @enum {string} */
+                    action: 'get' | 'save' | 'test';
+                    settings?: {
+                        enabled: boolean;
+                        bankApiUrl: string;
+                        bankPageUrl: string;
+                        authUrl: string;
+                        stakes: number[];
+                        rewardMultiplier: number;
+                        fragmentPercent: number;
+                        fragmentEvery: number;
+                        idleSeconds: number;
+                    };
+                    apiKey?: string;
+                    clearApiKey?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        settings: {
+                            enabled: boolean;
+                            bankApiUrl: string;
+                            bankPageUrl: string;
+                            authUrl: string;
+                            stakes: number[];
+                            rewardMultiplier: number;
+                            fragmentPercent: number;
+                            fragmentEvery: number;
+                            idleSeconds: number;
+                        };
+                        apiKeyConfigured: boolean;
+                        connection: string | null;
+                    };
                 };
             };
             /** @description Client error */
@@ -16655,6 +16766,126 @@ export interface operations {
             };
             /** @description I'm Ai */
             418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'bubble-game___challenge': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** @enum {string} */
+                    action: 'config' | 'create' | 'poll' | 'input' | 'finish';
+                    id?: string;
+                    stake?: number;
+                    sequence?: number;
+                    /** @enum {string} */
+                    operation?: 'drop' | 'hold';
+                    x?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        enabled: boolean;
+                        settings: {
+                            enabled: boolean;
+                            bankApiUrl: string;
+                            bankPageUrl: string;
+                            authUrl: string;
+                            stakes: number[];
+                            rewardMultiplier: number;
+                            fragmentPercent: number;
+                            fragmentEvery: number;
+                            idleSeconds: number;
+                        };
+                        session: {
+                            id: string;
+                            /** @enum {string} */
+                            phase: 'pending' | 'playing' | 'settling' | 'settled' | 'refunding' | 'refunded' | 'expired';
+                            stake: number;
+                            rewardMultiplier: number;
+                            fragmentCap: number;
+                            annihilations: number;
+                            fragments: number;
+                            earned: number;
+                            score: number;
+                            maxCombo: number;
+                            frame: number;
+                            sequence: number;
+                            paymentUrl: string | null;
+                            lastError: string | null;
+                            hold: number | null;
+                            next: number[];
+                            bodies: {
+                                id: number;
+                                level: number;
+                                x: number;
+                                y: number;
+                                angle: number;
+                            }[];
+                        } | null;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

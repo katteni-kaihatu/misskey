@@ -134,6 +134,8 @@ export * as 'blocking/delete' from './endpoints/blocking/delete.js';
 export * as 'blocking/list' from './endpoints/blocking/list.js';
 export * as 'bubble-game/ranking' from './endpoints/bubble-game/ranking.js';
 export * as 'bubble-game/register' from './endpoints/bubble-game/register.js';
+export * as 'bubble-game/challenge' from './endpoints/bubble-game/challenge.js';
+export * as 'admin/bubble-game' from './endpoints/admin/bubble-game.js';
 export * as 'channels/create' from './endpoints/channels/create.js';
 export * as 'channels/favorite' from './endpoints/channels/favorite.js';
 export * as 'channels/featured' from './endpoints/channels/featured.js';

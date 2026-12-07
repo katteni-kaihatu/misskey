@@ -1,0 +1,79 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+export type ChallengeSettings = {
+	enabled: boolean;
+	bankApiUrl: string;
+	bankPageUrl: string;
+	authUrl: string;
+	stakes: number[];
+	rewardMultiplier: number;
+	fragmentPercent: number;
+	fragmentEvery: number;
+	idleSeconds: number;
+};
+
+export const defaultChallengeSettings: ChallengeSettings = {
+	enabled: false,
+	bankApiUrl: 'https://zoubank.resonite.love/api',
+	bankPageUrl: 'https://zoubank.resonite.love',
+	authUrl: 'https://auth.resonite.love',
+	stakes: [100, 200, 500],
+	rewardMultiplier: 5,
+	fragmentPercent: 10,
+	fragmentEvery: 8,
+	idleSeconds: 120,
+};
+
+export const challengeSettingsSchema = {
+	type: 'object', optional: false, nullable: false,
+	properties: {
+		enabled: { type: 'boolean' },
+		bankApiUrl: { type: 'string', maxLength: 512 },
+		bankPageUrl: { type: 'string', maxLength: 512 },
+		authUrl: { type: 'string', maxLength: 512 },
+		stakes: { type: 'array', minItems: 1, maxItems: 8, uniqueItems: true, items: { type: 'integer', minimum: 1, maximum: 10000 } },
+		rewardMultiplier: { type: 'integer', minimum: 1, maximum: 10 },
+		fragmentPercent: { type: 'integer', minimum: 0, maximum: 20 },
+		fragmentEvery: { type: 'integer', minimum: 1, maximum: 100 },
+		idleSeconds: { type: 'integer', minimum: 30, maximum: 600 },
+	},
+	required: ['enabled', 'bankApiUrl', 'bankPageUrl', 'authUrl', 'stakes', 'rewardMultiplier', 'fragmentPercent', 'fragmentEvery', 'idleSeconds'],
+} as const;
+
+export const challengeSessionSchema = {
+	type: 'object', optional: false, nullable: true,
+	properties: {
+		id: { type: 'string', optional: false },
+		phase: { type: 'string', optional: false, enum: ['pending', 'playing', 'settling', 'settled', 'refunding', 'refunded', 'expired'] },
+		stake: { type: 'integer', optional: false },
+		rewardMultiplier: { type: 'integer', optional: false },
+		fragmentCap: { type: 'integer', optional: false },
+		annihilations: { type: 'integer', optional: false },
+		fragments: { type: 'integer', optional: false },
+		earned: { type: 'integer', optional: false },
+		score: { type: 'integer', optional: false },
+		maxCombo: { type: 'integer', optional: false },
+		frame: { type: 'integer', optional: false },
+		sequence: { type: 'integer', optional: false },
+		paymentUrl: { type: 'string', optional: false, nullable: true },
+		lastError: { type: 'string', optional: false, nullable: true },
+		hold: { type: 'integer', optional: false, nullable: true },
+		next: { type: 'array', optional: false, items: { type: 'integer' } },
+		bodies: { type: 'array', optional: false, items: { type: 'object', properties: {
+			id: { type: 'integer', optional: false }, level: { type: 'integer', optional: false },
+			x: { type: 'number', optional: false }, y: { type: 'number', optional: false }, angle: { type: 'number', optional: false },
+		} } },
+	},
+} as const;
+
+export const challengeResponseSchema = {
+	type: 'object', optional: false, nullable: false,
+	properties: {
+		enabled: { type: 'boolean', optional: false },
+		settings: challengeSettingsSchema,
+		session: challengeSessionSchema,
+	},
+} as const;

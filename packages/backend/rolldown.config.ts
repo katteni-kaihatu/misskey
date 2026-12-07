@@ -75,6 +75,7 @@ export default defineConfig((args) => {
 		return {
 			input: [
 				'./src/boot/entry.ts',
+				'./src/boot/bubble-worker.ts',
 				'./src/boot/cli.ts',
 				'./src/config.ts',
 				'./src/postgres.ts',

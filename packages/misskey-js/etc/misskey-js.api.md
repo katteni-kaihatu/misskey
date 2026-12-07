@@ -155,6 +155,12 @@ type AdminAvatarDecorationsListResponse = operations['admin___avatar-decorations
 type AdminAvatarDecorationsUpdateRequest = operations['admin___avatar-decorations___update']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
+type AdminBubbleGameRequest = operations['admin___bubble-game']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type AdminBubbleGameResponse = operations['admin___bubble-game']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
 type AdminCaptchaCurrentResponse = operations['admin___captcha___current']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
@@ -720,6 +726,12 @@ type BlockingListRequest = operations['blocking___list']['requestBody']['content
 
 // @public (undocumented)
 type BlockingListResponse = operations['blocking___list']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type BubbleGameChallengeRequest = operations['bubble-game___challenge']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type BubbleGameChallengeResponse = operations['bubble-game___challenge']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type BubbleGameRankingRequest = operations['bubble-game___ranking']['requestBody']['content']['application/json'];
@@ -1826,6 +1838,8 @@ declare namespace entities {
         AdminAvatarDecorationsListRequest,
         AdminAvatarDecorationsListResponse,
         AdminAvatarDecorationsUpdateRequest,
+        AdminBubbleGameRequest,
+        AdminBubbleGameResponse,
         AdminCaptchaCurrentResponse,
         AdminCaptchaSaveRequest,
         AdminDeleteAccountRequest,
@@ -1983,6 +1997,8 @@ declare namespace entities {
         BlockingDeleteResponse,
         BlockingListRequest,
         BlockingListResponse,
+        BubbleGameChallengeRequest,
+        BubbleGameChallengeResponse,
         BubbleGameRankingRequest,
         BubbleGameRankingResponse,
         BubbleGameRegisterRequest,

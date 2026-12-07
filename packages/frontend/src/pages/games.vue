@@ -18,6 +18,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</MkA>
 			</div>
 			<div class="_panel" :class="$style.link">
+				<MkA to="/bubble-challenge" :class="$style.challenge">
+					<img src="/client-assets/drop-and-fusion/logo.png" alt="Bubble Game"/>
+					<strong>🐘 {{ i18n.ts._bubbleChallenge.title }}</strong>
+				</MkA>
+			</div>
+			<div class="_panel" :class="$style.link">
 				<MkA to="/play/doom" :class="$style.doom">
 					<span :class="$style.doomTitle"><i class="ti ti-device-gamepad" aria-hidden="true"></i> {{ i18n.ts._doom.title }}</span>
 					<span>{{ i18n.ts._doom.description }}</span>
@@ -42,6 +48,15 @@ definePage(() => ({
 .link:focus-within {
 	outline: 2px solid var(--MI_THEME-focus);
 	outline-offset: -2px;
+}
+
+.challenge {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 12px;
+	padding: 20px;
+	img { max-width: 100%; max-height: 150px; }
 }
 
 .doom {

@@ -1,0 +1,56 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { ChallengeEngine } from '../src/core/bubble-challenge/engine.js';
+import { defaultChallengeSettings } from '../src/core/bubble-challenge/contracts.js';
+
+test('fragments unlock before any maximum bubble, and each tier has its own cap', () => {
+	for (const stake of [100, 200, 500]) {
+		const engine = new ChallengeEngine('fragment-test', stake, { ...defaultChallengeSettings });
+		const medium = engine.game.monoDefinitions.find(x => x.level === 4)!;
+		for (let i = 0; i < 8; i++) engine.game.emit('fusioned', 0, 0, medium, 8);
+		assert.equal(engine.annihilations, 0);
+		assert.equal(engine.fragments, 1);
+		engine.game.emit('changeCombo', 5);
+		for (let i = 0; i < 8; i++) engine.game.emit('fusioned', 0, 0, medium, 8);
+		assert.equal(engine.fragments, 3);
+		for (let i = 0; i < 1000; i++) engine.game.emit('fusioned', 0, 0, medium, 8);
+		assert.equal(engine.fragments, stake / 10);
+		assert.equal(engine.earned, stake / 10);
+		engine.dispose();
+	}
+});
+
+test('annihilation payout stops at five stakes without dropping earned fragments', () => {
+	const engine = new ChallengeEngine('cap-test', 200, { ...defaultChallengeSettings });
+	for (let i = 0; i < 20; i++) engine.game.emit('fusioned', 0, 0, null, 1024);
+	assert.equal(engine.annihilations, 20);
+	assert.equal(engine.earned, 1002);
+	assert.equal(engine.rewardLimit, 1020);
+	engine.dispose();
+});
+
+test('server replay retains ordered hold and drop operations on the same frame', () => {
+	const engine = new ChallengeEngine('server-replay-test', 100, { ...defaultChallengeSettings });
+	for (let i = 0; i < 8; i++) {
+		for (let frame = 0; frame < 60; frame++) engine.tick();
+		engine.input(engine.sequence + 1, 'hold');
+		engine.input(engine.sequence + 1, 'drop', 50 + i * 45);
+	}
+	for (let frame = 0; frame < 120; frame++) engine.tick();
+	const replay = new ChallengeEngine('server-replay-test', 100, { ...defaultChallengeSettings });
+	replay.restore(engine.inputs, engine.game.frame);
+	const snapshot = (value: ChallengeEngine) => {
+		const state = value.snapshot();
+		return { ...state, bodies: state.bodies.map(({ id: _id, ...body }) => body) };
+	};
+	assert.deepEqual(snapshot(replay), snapshot(engine));
+	const before = engine.inputs.length;
+	engine.input(engine.sequence, 'drop', 50);
+	assert.equal(engine.inputs.length, before);
+	assert.throws(() => engine.input(engine.sequence + 2, 'drop', 50));
+	engine.dispose(); replay.dispose();
+});

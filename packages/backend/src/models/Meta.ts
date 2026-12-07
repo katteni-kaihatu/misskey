@@ -6,9 +6,16 @@
 import { Entity, Column, PrimaryColumn, ManyToOne } from 'typeorm';
 import { id } from './util/id.js';
 import { MiUser } from './User.js';
+import type { ChallengeSettings } from '@/core/bubble-challenge/contracts.js';
 
 @Entity('meta')
 export class MiMeta {
+	@Column('jsonb', { default: {} })
+	public bubbleGameSettings: Partial<ChallengeSettings>;
+
+	@Column('text', { nullable: true })
+	public bubbleGameApiKey: string | null;
+
 	@PrimaryColumn({
 		type: 'varchar',
 		length: 32,

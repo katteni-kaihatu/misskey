@@ -1,0 +1,49 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+import { Inject, Injectable } from '@nestjs/common';
+import { DI } from '@/di-symbols.js';
+import type { Config } from '@/config.js';
+import { MetaService } from '@/core/MetaService.js';
+import { Endpoint } from '@/server/api/endpoint-base.js';
+import { ApiError } from '@/server/api/error.js';
+import { bubbleWorkerCommand } from '@/core/bubble-challenge/proxy.js';
+import { challengeResponseSchema, defaultChallengeSettings } from '@/core/bubble-challenge/contracts.js';
+
+export const meta = {
+	tags: ['games'], requireCredential: true, kind: 'write:account',
+	limit: { duration: 1000, max: 20 },
+	res: challengeResponseSchema,
+} as const;
+
+export const paramDef = {
+	type: 'object', properties: {
+		action: { type: 'string', enum: ['config', 'create', 'poll', 'input', 'finish'] },
+		id: { type: 'string', pattern: '^[0-9a-f-]{36}$' },
+		stake: { type: 'integer', minimum: 1, maximum: 10000 },
+		sequence: { type: 'integer', minimum: 1, maximum: 100000 },
+		operation: { type: 'string', enum: ['drop', 'hold'] },
+		x: { type: 'number', minimum: 0, maximum: 450 },
+	}, required: ['action'],
+} as const;
+
+@Injectable()
+export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
+	constructor(@Inject(DI.config) config: Config, metaService: MetaService) {
+		super(meta, paramDef, async (ps, me) => {
+			let authId: string | undefined;
+			if (ps.action === 'create') {
+				const stored = await metaService.fetch();
+				const settings = { ...defaultChallengeSettings, ...stored.bubbleGameSettings };
+				if (!settings.enabled || !stored.bubbleGameApiKey) throw new ApiError({ id: '0a4e1210-9483-4209-bb6b-588129749c18', code: 'BUBBLE_DISABLED', message: 'チャレンジは現在受け付けていません。' });
+				const query = new URLSearchParams({ misskeyId: me.id, misskeyHost: config.url });
+				const response = await fetch(`${settings.authUrl}/api/user/search?${query}`, { signal: AbortSignal.timeout(10000) });
+				const identity = await response.json() as { success: boolean; data?: { id?: string } };
+				if (!response.ok || !identity.success || !identity.data?.id) throw new ApiError({ id: '732417fe-76ef-4a4a-88d9-57564a611091', code: 'BUBBLE_LINK_REQUIRED', message: 'KokoAuthでぐりすぺのアカウントを連携してください。' });
+				authId = identity.data.id;
+			}
+			return await bubbleWorkerCommand({ ...ps, userId: me.id, authId });
+		});
+	}
+}

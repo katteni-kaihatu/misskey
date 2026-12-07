@@ -25,6 +25,7 @@
 		"eslint": "eslint --quiet \"{src,test-federation}/**/*.ts\"",
 		"lint": "pnpm typecheck && pnpm eslint",
 		"test": "pnpm build:unit && vitest --config vitest.config.unit.ts",
+		"test:bubble": "tsx --test test/bubble-engine.test.ts",
 		"test:e2e": "pnpm build:e2e && vitest --config vitest.config.e2e.ts",
 		"test:fed": "vitest --config vitest.config.fed.ts",
 		"test-and-coverage": "pnpm build:unit && vitest --coverage --config vitest.config.unit.ts",
@@ -106,6 +107,7 @@
 		"meilisearch": "0.63.0",
 		"mfm-js": "0.28.0",
 		"mime-types": "3.0.2",
+		"misskey-bubble-game": "workspace:*",
 		"misskey-js": "workspace:*",
 		"misskey-reversi": "workspace:*",
 		"ms": "3.0.0-canary.202508261828",
@@ -181,6 +183,7 @@
 		"rolldown": "1.3.2",
 		"simple-oauth2": "5.1.0",
 		"tsc-alias": "1.9.10",
+		"tsx": "4.23.15",
 		"vite": "8.3.8",
 		"vitest": "5.1.0",
 		"vitest-mock-extended": "6.0.1"

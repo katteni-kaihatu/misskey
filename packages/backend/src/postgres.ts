@@ -95,6 +95,7 @@ import { MiSpaceTileDef } from '@/models/SpaceTileDef.js';
 import { MiChatRoomMembership } from '@/models/ChatRoomMembership.js';
 import { MiChatRoomInvitation } from '@/models/ChatRoomInvitation.js';
 import { MiBubbleGameRecord } from '@/models/BubbleGameRecord.js';
+import { MiBubbleGameSession } from '@/models/BubbleGameSession.js';
 import { MiReversiGame } from '@/models/ReversiGame.js';
 import { MiChatApproval } from '@/models/ChatApproval.js';
 import { MiSystemAccount } from '@/models/SystemAccount.js';
@@ -284,6 +285,7 @@ export const entities = [
 	MiChatRoomInvitation,
 	MiChatApproval,
 	MiBubbleGameRecord,
+	MiBubbleGameSession,
 	MiReversiGame,
 	...charts,
 ];

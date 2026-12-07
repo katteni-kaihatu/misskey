@@ -6708,6 +6708,184 @@ export interface Locale extends ILocale {
             "softwareSuspended": string;
         };
     };
+    "_bubbleChallenge": {
+        /**
+         * バブルチャレンジ
+         */
+        "title": string;
+        /**
+         * バブルチャレンジ・銀行連携
+         */
+        "adminTitle": string;
+        /**
+         * 参加受付を有効にする
+         */
+        "enabled": string;
+        /**
+         * 銀行APIのURL
+         */
+        "bankApiUrl": string;
+        /**
+         * 銀行のURL
+         */
+        "bankPageUrl": string;
+        /**
+         * KokoAuthのURL
+         */
+        "authUrl": string;
+        /**
+         * 銀行APIキー
+         */
+        "apiKey": string;
+        /**
+         * 保存済みのキーを変更しない
+         */
+        "keepKey": string;
+        /**
+         * 保存済みのキーを削除する
+         */
+        "clearKey": string;
+        /**
+         * 参加額（カンマ区切り）
+         */
+        "stakes": string;
+        /**
+         * 対消滅報酬の上限（参加額の倍数）
+         */
+        "multiplier": string;
+        /**
+         * 欠片の上限（参加額に対する％）
+         */
+        "fragmentPercent": string;
+        /**
+         * 欠片をもらう合体回数
+         */
+        "fragmentEvery": string;
+        /**
+         * 通信が途切れたときに精算するまでの秒数
+         */
+        "idleSeconds": string;
+        /**
+         * 保存済みの設定で接続テスト
+         */
+        "testConnection": string;
+        /**
+         * 接続先
+         */
+        "connected": string;
+        /**
+         * 設定の変更は次の試合から適用されます。進行中の試合は開始時の設定を使います。
+         */
+        "settingsHint": string;
+        /**
+         * 参加費の支払い待ち
+         */
+        "pending": string;
+        /**
+         * 参加確認の有効期限が切れました。参加費は引き落とされていません。
+         */
+        "expired": string;
+        /**
+         * 銀行で参加費を支払う
+         */
+        "pay": string;
+        /**
+         * 参加する
+         */
+        "join": string;
+        /**
+         * チャレンジは現在準備中です。
+         */
+        "preparing": string;
+        /**
+         * 最大バブルの対消滅ごとに参加額ぶんを獲得します。欠片は対消滅前から獲得できます。
+         */
+        "rules": string;
+        /**
+         * 中サイズ以上への合体を一定回数達成すると1🐘、5連鎖以上なら2🐘を獲得します。
+         */
+        "fragmentRule": string;
+        /**
+         * 今回の獲得
+         */
+        "earned": string;
+        /**
+         * 参加費を引いた収支
+         */
+        "net": string;
+        /**
+         * 対消滅
+         */
+        "annihilations": string;
+        /**
+         * 欠片
+         */
+        "fragments": string;
+        /**
+         * 報酬上限
+         */
+        "rewardLimit": string;
+        /**
+         * 参加費
+         */
+        "stake": string;
+        /**
+         * やめて精算する
+         */
+        "finish": string;
+        /**
+         * この試合を終了して精算します。終了後は続きから再開できません。
+         */
+        "finishConfirm": string;
+        /**
+         * 報酬を確定しました。銀行へ入金しています。
+         */
+        "settling": string;
+        /**
+         * 報酬を入金しました。
+         */
+        "settled": string;
+        /**
+         * ゲームを継続できなかったため、参加費を返金しました。
+         */
+        "refunded": string;
+        /**
+         * ゲームサーバーと同期しています。
+         */
+        "synchronizing": string;
+        /**
+         * 通信が戻ると自動で再接続します。
+         */
+        "reconnectHint": string;
+        /**
+         * 報酬は終了後に、この試合の参加費を支払った口座へまとめて入金します。
+         */
+        "payoutHint": string;
+        /**
+         * 通信が途切れたまま設定時間を過ぎると、その時点の報酬で精算します。
+         */
+        "idleHint": string;
+        /**
+         * リプレイを見る
+         */
+        "replay": string;
+        /**
+         * 結果をシェア
+         */
+        "share": string;
+        /**
+         * 参加画面へ
+         */
+        "newGame": string;
+        /**
+         * 最大受取額
+         */
+        "totalLimit": string;
+        /**
+         * 対消滅報酬は上限に達しました。
+         */
+        "reached": string;
+    };
     "_bubbleGame": {
         /**
          * 遊び方

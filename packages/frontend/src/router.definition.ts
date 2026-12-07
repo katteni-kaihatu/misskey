@@ -439,6 +439,10 @@ export const ROUTE_DEF = [{
 		name: 'gridspace',
 		component: $i?.isAdmin ? page(() => import('@/pages/admin/gridspace.vue')) : page(() => import('@/pages/not-found.vue')),
 	}, {
+		path: '/bubble-game',
+		name: 'bubble-game',
+		component: $i?.isAdmin ? page(() => import('@/pages/admin/bubble-game.vue')) : page(() => import('@/pages/not-found.vue')),
+	}, {
 		path: '/federation-job-queue',
 		name: 'federationJobQueue',
 		component: page(() => import('@/pages/admin/federation-job-queue.vue')),
@@ -645,6 +649,10 @@ export const ROUTE_DEF = [{
 }, {
 	path: '/bubble-game',
 	component: page(() => import('@/pages/drop-and-fusion.vue')),
+	loginRequired: true,
+}, {
+	path: '/bubble-challenge',
+	component: page(() => import('@/pages/bubble-challenge.vue')),
 	loginRequired: true,
 }, {
 	path: '/reversi',
