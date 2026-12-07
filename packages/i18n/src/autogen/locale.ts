@@ -7,6 +7,24 @@ export interface Locale extends ILocale {
      * 日本語
      */
     "_lang_": string;
+    "_zouBank": {
+        /**
+         * AuthでこのMisskeyアカウントを連携し、銀行で口座を開いてください。Resoniteアカウントは不要です。
+         */
+        "setupHint": string;
+        /**
+         * 銀行を開く
+         */
+        "openBank": string;
+        /**
+         * アカウントを連携
+         */
+        "linkAccount": string;
+        /**
+         * 銀行情報を取得できませんでした。
+         */
+        "loadFailed": string;
+    };
     "_nowPlaying": {
         /**
          * 「{title}」をノートで共有

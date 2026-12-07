@@ -1,5 +1,11 @@
 _lang_: "日本語"
 
+_zouBank:
+  setupHint: "AuthでこのMisskeyアカウントを連携し、銀行で口座を開いてください。Resoniteアカウントは不要です。"
+  openBank: "銀行を開く"
+  linkAccount: "アカウントを連携"
+  loadFailed: "銀行情報を取得できませんでした。"
+
 _nowPlaying:
   shareTrack: "「{title}」をノートで共有"
   lastFm: "Last.fm"
