@@ -132,7 +132,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						<slot name="resultActions" :replay="replay" :exportLog="exportLog">
 							<MkButton primary rounded @click="backToTitle">{{ i18n.ts.backToTitle }}</MkButton>
 							<MkButton primary rounded @click="replay">{{ i18n.ts.showReplay }}</MkButton>
-							<MkButton primary rounded @click="share">{{ i18n.ts.share }}</MkButton>
+							<MkButton primary rounded @click="share()">{{ i18n.ts.share }}</MkButton>
 							<MkButton rounded @click="exportLog">{{ i18n.ts.copyReplayData }}</MkButton>
 						</slot>
 					</div>
@@ -814,7 +814,7 @@ function stop() {
 	if (!isGameOver.value && !replaying.value) game.surrender();
 }
 
-defineExpose({ getCheckpoint, stop });
+defineExpose({ getCheckpoint, stop, share });
 
 watch(() => props.stopped, value => {
 	if (value && gameLoaded.value && !isGameOver.value) {
@@ -990,13 +990,13 @@ function getGameImageDriveFile() {
 	});
 }
 
-async function share() {
+async function share(text?: string) {
 	const uploading = getGameImageDriveFile();
 	os.promiseDialog(uploading);
 	const file = await uploading;
 	if (!file) return;
 	os.post({
-		initialText: `#BubbleGame (${props.gameMode})
+		initialText: text ?? `#BubbleGame (${props.gameMode})
 SCORE: ${score.value.toLocaleString()}${getScoreUnit(props.gameMode)}`,
 		initialFiles: [file],
 		instant: true,

@@ -9,8 +9,8 @@ import locales from 'i18n';
 import { updateI18n } from '@/i18n.js';
 import Game from '@/pages/drop-and-fusion.game.vue';
 
-const mocks = vi.hoisted(() => ({ api: vi.fn(), loadAudio: vi.fn().mockResolvedValue(null) }));
-vi.mock('@/os.js', () => ({ popup: vi.fn(() => ({ dispose: vi.fn() })), confirm: vi.fn(), promiseDialog: vi.fn() }));
+const mocks = vi.hoisted(() => ({ api: vi.fn(), post: vi.fn(), loadAudio: vi.fn().mockResolvedValue(null) }));
+vi.mock('@/os.js', () => ({ popup: vi.fn(() => ({ dispose: vi.fn() })), confirm: vi.fn(), promiseDialog: vi.fn(), post: mocks.post }));
 vi.mock('@/page.js', () => ({ definePage: vi.fn() }));
 vi.mock('@/i.js', () => ({ $i: { id: 'testuser' } }));
 vi.mock('@/store.js', () => ({ store: { s: { darkMode: false } } }));
@@ -58,4 +58,19 @@ test('the shared game applies input locally and preserves legacy rejected-drop s
 	instance.stop();
 	expect(instance.getCheckpoint().inputs.at(-1)).toMatchObject({ sequence: 4, operation: 'surrender' });
 	expect(gameOver).toHaveBeenCalledTimes(1);
+
+	const file = { id: 'result-image', type: 'image/png' };
+	const drawImage = vi.fn();
+	vi.stubGlobal('Image', class {
+		src = '';
+		width = 100;
+		height = 100;
+		addEventListener(_type: string, callback: () => void) { queueMicrotask(callback); }
+	});
+	vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage, fillRect: vi.fn(), fillText: vi.fn() } as unknown as CanvasRenderingContext2D);
+	vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(callback => callback(new Blob(['png'], { type: 'image/png' })));
+	vi.mocked(window.fetch).mockResolvedValue({ json: async () => file } as Response);
+	await instance.share('バブルチャレンジ: 12🐘獲得');
+	expect(drawImage).toHaveBeenCalledTimes(3); // frame, played board, logo
+	expect(mocks.post).toHaveBeenCalledWith({ initialText: 'バブルチャレンジ: 12🐘獲得', initialFiles: [file], instant: true });
 });

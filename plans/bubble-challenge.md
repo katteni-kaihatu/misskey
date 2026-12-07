@@ -52,3 +52,9 @@ Changelog candidate: バブルチャレンジを通常版と同じ操作・演�
 Released to production as `2026.11.1-grid-space.30` from `faa11d9209`, after the [browser-posted Nevi notice](https://misskey.grid-space.io/notes/auhaspkjkk1t01ey). Both web and game worker are healthy; DB, bank and KokoAuth were not restarted. Production restored an existing settled game (including its score and reward) and played its replay. The fresh pre-rollout database backup passed `pg_restore --list` and is retained under `backups/20261208-bubble-ux`.
 
 Deployment initially hit a full disk. Six unused older image versions (20–25) were removed from the production cache after verifying that their matching images remain on the development PC. Current versions 28/29 and all database backups were retained. The uploaded image archive was removed after loading; free space was 2.3 GB at verification.
+
+## Result image sharing (2026-12-08)
+
+The paid result button had still opened a text-only composer. It now calls the normal game's shared image capture/upload flow and includes the challenge reward text alongside the board image. Focused tests cover the result button routing and real shared-component frame/board/logo capture with an attached Drive file. No backend, database or game worker change is involved.
+
+Changelog candidate: バブルチャレンジの結果共有に、通常版と同じ盤面画像を添付するよう修正。

@@ -9,7 +9,7 @@ import locales from 'i18n';
 import { updateI18n, i18n } from '@/i18n.js';
 import Page from '@/pages/bubble-challenge.vue';
 
-const mocks = vi.hoisted(() => ({ api: vi.fn(), confirm: vi.fn(), send: vi.fn(), dispose: vi.fn(), channelHandlers: new Map<string, (...args: any[]) => void>(), streamHandlers: new Map<string, () => void>(), checkpoint: { frame: 60, inputs: [{ frame: 30, sequence: 1, operation: 'drop', x: 225 }] } }));
+const mocks = vi.hoisted(() => ({ api: vi.fn(), confirm: vi.fn(), send: vi.fn(), dispose: vi.fn(), share: vi.fn(), channelHandlers: new Map<string, (...args: any[]) => void>(), streamHandlers: new Map<string, () => void>(), checkpoint: { frame: 60, inputs: [{ frame: 30, sequence: 1, operation: 'drop', x: 225 }] } }));
 vi.mock('@/i.js', () => ({ $i: { id: 'testuser' } }));
 vi.mock('@/page.js', () => ({ definePage: vi.fn() }));
 vi.mock('@/utility/misskey-api.js', () => ({ misskeyApi: mocks.api }));
@@ -30,8 +30,8 @@ vi.mock('@/components/MkSwitch.vue', async () => {
 vi.mock('@/pages/drop-and-fusion.game.vue', async () => {
 	const { defineComponent, h } = await import('vue');
 	return { default: defineComponent({ props: ['gameMode', 'initialGame', 'paused'], emits: ['gameOver'], setup: (props, { slots, expose, emit }) => {
-		expose({ getCheckpoint: () => mocks.checkpoint, stop: () => emit('gameOver') });
-		return () => h('section', { 'data-testid': 'original-game', 'data-mode': props.gameMode, 'data-paused': String(props.paused) }, [slots.status?.(), slots.controls?.({ isGameOver: false })]);
+		expose({ getCheckpoint: () => mocks.checkpoint, stop: () => emit('gameOver'), share: mocks.share });
+		return () => h('section', { 'data-testid': 'original-game', 'data-mode': props.gameMode, 'data-paused': String(props.paused) }, [slots.status?.(), slots.controls?.({ isGameOver: false }), slots.resultActions?.({ replay: vi.fn(), exportLog: vi.fn() })]);
 	} }) };
 });
 const session = { id: 'b8d98225-42d2-465d-89f0-a58e3c294759', phase: 'playing', stake: 100, rewardMultiplier: 5, fragmentCap: 10, fragmentEvery: 8, fragmentProgress: 0, annihilations: 0, fragments: 0, earned: 0, score: 0, maxCombo: 0, frame: 0, sequence: 0, hold: null, next: [1, 2], bodies: [], paymentUrl: null, lastError: null };
@@ -88,4 +88,13 @@ test('payment completing without a socket resumes the original game instead of s
 	await vi.advanceTimersByTimeAsync(1000); await flush();
 	expect(mocks.api.mock.calls[1][1].action).toBe('resume');
 	expect(page.getByTestId('original-game')).toBeTruthy();
+});
+
+test('shares a settled challenge through the normal game image workflow with its reward text', async () => {
+	mocks.api.mockResolvedValue({ ...reply, session: { ...reply.session, phase: 'settled', earned: 12, fragments: 12, annihilations: 0 } });
+	page = render(Page); await flush();
+	await fireEvent.click(page.getByRole('button', { name: i18n.ts._bubbleChallenge.share }));
+	expect(mocks.share).toHaveBeenCalledOnce();
+	expect(mocks.share).toHaveBeenCalledWith(expect.stringContaining('12🐘'));
+	expect(mocks.share.mock.calls[0][0]).toContain('/bubble-challenge');
 });

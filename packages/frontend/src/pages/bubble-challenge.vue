@@ -267,7 +267,7 @@ async function newGame() {
 
 function share() {
 	if (!session.value || !terminal.value) return;
-	void os.post({ initialText: `${i18n.ts._bubbleChallenge.title}: ${session.value.annihilations}回対消滅 / ${session.value.earned}🐘獲得 (${i18n.ts._bubbleChallenge.net} ${net.value})\n${window.location.origin}/bubble-challenge` });
+	void game.value?.share(`${i18n.ts._bubbleChallenge.title}: ${session.value.annihilations}回対消滅 / ${session.value.earned}🐘獲得 (${i18n.ts._bubbleChallenge.net} ${net.value})\n${window.location.origin}/bubble-challenge`);
 }
 
 onMounted(() => {
