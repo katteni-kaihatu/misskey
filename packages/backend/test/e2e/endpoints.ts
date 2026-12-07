@@ -30,6 +30,20 @@ describe('Endpoints', () => {
 		await api('admin/update-meta', { federation: 'all' }, alice as misskey.entities.SignupResponse);
 	}, 1000 * 60 * 2);
 
+	describe('gridspace/identity', () => {
+		test('returns no linked identity for an unsupported origin', async () => {
+			const res = await api('gridspace/identity', { origin: 'https://unrelated.example', userId: alice.id });
+			expect(res.status).toBe(200);
+			expect(res.body).toEqual({ linked: false, available: true, identities: [] });
+		});
+		test('validates the required native user ID before resolution', async () => {
+			const res = await relativeFetch('api/gridspace/identity', {
+				method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ origin: 'https://unrelated.example' }),
+			});
+			expect(res.status).toBe(400);
+		});
+	});
+
 	describe('signup', () => {
 		test('不正なユーザー名でアカウントが作成できない', async () => {
 			const res = await api('signup', {

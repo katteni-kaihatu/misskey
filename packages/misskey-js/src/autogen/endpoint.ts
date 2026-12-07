@@ -440,6 +440,8 @@ import type {
 	GridspaceEmojiAliasesResponse,
 	GridspaceHistoryRequest,
 	GridspaceHistoryResponse,
+	GridspaceIdentityRequest,
+	GridspaceIdentityResponse,
 	GridspaceLayoutReferenceRequest,
 	GridspaceLayoutReferenceResponse,
 	GridspaceLinkRequest,
@@ -1103,6 +1105,7 @@ export type Endpoints = {
 	'gridspace/drive-import': { req: GridspaceDriveImportRequest; res: GridspaceDriveImportResponse };
 	'gridspace/emoji-aliases': { req: EmptyRequest; res: GridspaceEmojiAliasesResponse };
 	'gridspace/history': { req: GridspaceHistoryRequest; res: GridspaceHistoryResponse };
+	'gridspace/identity': { req: GridspaceIdentityRequest; res: GridspaceIdentityResponse };
 	'gridspace/layout-reference': { req: GridspaceLayoutReferenceRequest; res: GridspaceLayoutReferenceResponse };
 	'gridspace/link': { req: GridspaceLinkRequest; res: GridspaceLinkResponse };
 	'gridspace/list-import': { req: GridspaceListImportRequest; res: GridspaceListImportResponse };

@@ -2566,6 +2566,15 @@ export type paths = {
          */
         post: operations['gridspace___history'];
     };
+    '/gridspace/identity': {
+        /**
+         * gridspace/identity
+         * @description Resolve native account IDs for an active, mutually verified GridSpace link.
+         *
+         *     **Credential required**: *No*
+         */
+        post: operations['gridspace___identity'];
+    };
     '/gridspace/layout-reference': {
         /**
          * gridspace/layout-reference
@@ -27522,6 +27531,90 @@ export interface operations {
                     'application/json': {
                         notes: components['schemas']['Note'][];
                         cursor: string | null;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    gridspace___identity: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    origin: string;
+                    /** Format: misskey:id */
+                    userId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        linked: boolean;
+                        available: boolean;
+                        identities: {
+                            origin: string;
+                            userId: string;
+                            username: string;
+                        }[];
                     };
                 };
             };

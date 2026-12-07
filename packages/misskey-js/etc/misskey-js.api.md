@@ -2228,6 +2228,8 @@ declare namespace entities {
         GridspaceEmojiAliasesResponse,
         GridspaceHistoryRequest,
         GridspaceHistoryResponse,
+        GridspaceIdentityRequest,
+        GridspaceIdentityResponse,
         GridspaceLayoutReferenceRequest,
         GridspaceLayoutReferenceResponse,
         GridspaceLinkRequest,
@@ -2997,6 +2999,12 @@ type GridspaceHistoryRequest = operations['gridspace___history']['requestBody'][
 
 // @public (undocumented)
 type GridspaceHistoryResponse = operations['gridspace___history']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type GridspaceIdentityRequest = operations['gridspace___identity']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type GridspaceIdentityResponse = operations['gridspace___identity']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type GridspaceLayoutReferenceRequest = operations['gridspace___layout-reference']['requestBody']['content']['application/json'];

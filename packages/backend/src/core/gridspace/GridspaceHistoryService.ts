@@ -5,7 +5,7 @@
 
 import { defaultNoteCondition, noteListingCondition } from '@/misc/note-distribution.js';
 import { Inject, Injectable } from '@nestjs/common';
-import { Brackets, DataSource, type SelectQueryBuilder } from 'typeorm';
+import { Brackets, DataSource, IsNull, type SelectQueryBuilder } from 'typeorm';
 import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
 import type { MiLocalUser } from '@/models/User.js';
@@ -87,6 +87,28 @@ export class GridspaceHistoryService {
 			if (error instanceof GridspaceHistoryError) return { ...empty, linked: true, available: false };
 			throw error;
 		}
+	}
+
+	/** Stable native IDs for the account pair already authorized on both servers. */
+	public async identity(origin: string, userId: string) {
+		const empty = { linked: false, available: true, identities: [] as { origin: string; userId: string; username: string }[] };
+		if (!this.peer || (origin !== this.peer.origin && origin !== this.peer.peerOrigin)) return empty;
+		const link = await this.db.getRepository(MiGridspaceLink).findOneBy({
+			...(origin === this.peer.origin ? { localUserId: userId } : { peerUserId: userId }),
+			peerOrigin: this.peer.peerOrigin, state: 'active',
+		});
+		if (!link) return empty;
+		const local = await this.db.getRepository(MiUser).findOneBy({ id: link.localUserId, host: IsNull(), isDeleted: false, isSuspended: false });
+		if (!local) return empty;
+		try {
+			if (!await this.verifyLink(link)) return empty;
+		} catch {
+			return { ...empty, linked: true, available: false };
+		}
+		return { linked: true, available: true, identities: [
+			{ origin: this.peer.origin, userId: local.id, username: local.username },
+			{ origin: this.peer.peerOrigin, userId: link.peerUserId, username: link.peerUsername },
+		] };
 	}
 
 	/** Confirm the public account pair without retrieving posts or delegated credentials. */
