@@ -19,6 +19,8 @@ type Phase = 'pending' | 'playing' | 'settling' | 'settled' | 'refunding' | 'ref
 type BankPayment = { id: string; status: string; payout: number | null; rewardLimit: number; expiresAt: string };
 type Stored = {
 	gameMode?: ChallengeGameMode;
+	paymentTitle?: string;
+	paymentDescription?: string;
 	phase: Phase; stake: number; seed: string; policy: ChallengeSettings; apiKey: string;
 	authId: string; paymentId: string | null; frame: number; inputs: ChallengeInput[];
 	version: number; lastSeen: number; lastError: string | null;
@@ -60,7 +62,8 @@ async function settings() {
 }
 
 async function bank(data: Stored, path: string, body?: unknown): Promise<BankPayment> {
-	const response = await fetch(`${data.policy.bankApiUrl.replace(/\/$/, '')}/game-payments${path}`, {
+	const resource = data.paymentTitle ? 'payments' : 'game-payments';
+	const response = await fetch(`${data.policy.bankApiUrl.replace(/\/$/, '')}/${resource}${path}`, {
 		method: body === undefined ? 'GET' : 'POST',
 		headers: { Authorization: `Bearer ${data.apiKey}`, 'Content-Type': 'application/json' },
 		...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(10000),
@@ -83,7 +86,7 @@ async function persist(live: Live) {
 function serialize(live: Live, includeReplay = false) {
 	const data = live.data;
 	const snapshot = live.engine?.snapshot() ?? data.snapshot ?? { annihilations: 0, fragments: 0, earned: 0, score: 0, maxCombo: 0, frame: 0, sequence: 0, next: [], hold: null, bodies: [] };
-	const url = new URL('/game-payment', data.policy.bankPageUrl);
+	const url = new URL(data.paymentTitle ? '/payment' : '/game-payment', data.policy.bankPageUrl);
 	if (data.paymentId) url.searchParams.set('id', data.paymentId);
 	return {
 		id: live.id, gameMode: data.gameMode ?? 'normal', gameVersion: data.version, phase: data.phase, stake: data.stake, rewardMultiplier: data.policy.rewardMultiplier,
@@ -186,6 +189,8 @@ async function create(userId: string, authId: string, stake: number, gameMode: C
 	const id = randomUUID();
 	const data: Stored = {
 		phase: 'pending', stake, gameMode, seed: randomBytes(32).toString('hex'), policy: current.policy, apiKey: current.apiKey,
+		paymentTitle: `バブルチャレンジ (${gameMode.toUpperCase()})`,
+		paymentDescription: `最大バブルの対消滅ごとに${stake}🐘（最大${current.policy.rewardMultiplier}回）。🐘の出現率は${current.policy.bonusChancePercent}％で、最初に触れたバブルを消します。消した大きさに応じて${Math.floor(stake / 100)}〜${Math.floor(stake / 100) * 10}🐘を獲得します。報酬は終了後にまとめて入金します。`,
 		authId, paymentId: null, frame: 0, inputs: [], version: DropAndFusionGame.LATEST_GAME_VERSION, lastSeen: Date.now(), lastError: null, clientDriven: true,
 	};
 	await db.query('INSERT INTO bubble_game_session(id,"userId",data) VALUES($1,$2,$3::jsonb)', [id, userId, JSON.stringify(data)]);
@@ -202,6 +207,7 @@ async function ensurePayment(live: Live) {
 	try {
 		payment = await bank(data, '', {
 			reference: live.id, payerAuthId: data.authId, stake: data.stake,
+			...(data.paymentTitle ? { title: data.paymentTitle, description: data.paymentDescription } : {}),
 			rewardLimit: data.stake * data.policy.rewardMultiplier + (data.version < 5 ? Math.floor(data.stake * data.policy.fragmentPercent / 100) : 0),
 			...(data.version >= 5 ? { bonusPercent: data.version >= 7 ? 1 : data.version >= 6 ? 5 : 25 } : {}),
 		});
