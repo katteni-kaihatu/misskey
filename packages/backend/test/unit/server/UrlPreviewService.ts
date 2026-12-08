@@ -23,12 +23,19 @@ afterEach(() => {
 
 function setup(apiKey: string | null = 'xrift_sk_test') {
 	vi.stubGlobal('_SUMMALY_VERSION_', 'test');
-	const meta = { xriftApiKey: apiKey, urlPreviewEnabled: true, urlPreviewSummaryProxyUrl: 'https://summary.example', urlPreviewSensitiveList: [] };
+	const meta = {
+		xriftApiKey: apiKey,
+		urlPreviewEnabled: true,
+		urlPreviewSummaryProxyUrl: 'https://summary.example',
+		urlPreviewSensitiveList: [],
+		urlPreviewTimeout: 10000,
+		urlPreviewMaximumContentLength: 10 * 1024 * 1024,
+	};
 	const getJson = vi.fn(async (url: string) => url.startsWith('https://api.xrift.net/') ? {
 		data: { id: worldUrl.split('/').at(-1), name: 'School', isPublic: true, thumbnailUrl: 'https://assets.xrift.net/world.jpg' },
 	} : { ...summary, player: { url: null } });
 	const logger = { info: vi.fn(), succ: vi.fn(), warn: vi.fn() };
-	const send = vi.fn(async (url: string, _options?: unknown) => ({ ok: true, status: 200, headers: new Headers(), text: async () => '', json: async () => getJson(url) }));
+	const send = vi.fn(async (url: string, _options?: unknown) => ({ ok: true, status: 200, headers: new Headers(), text: async () => '', json: async (): Promise<unknown> => getJson(url) }));
 	const service = new UrlPreviewService({ url: 'https://grid.example', mediaProxy: 'https://media.example' } as never, meta as never,
 		{ getJson, send } as never, { isKeyWordIncluded: vi.fn(() => false) } as never, { getLogger: () => logger } as never);
 	services.push(service);
@@ -96,6 +103,70 @@ describe('XRift preview handling', () => {
 		const result = await service.handle({ query: { url: worldUrl.replace('/world/', '/user/') } } as never, reply as never);
 		expect(result).toMatchObject({ xrift: { state: 'error' } });
 		expect(send).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('ぽりとーふ preview handling', () => {
+	const item = 'https://polytofu.com/items/item123';
+	const user = 'https://polytofu.com/users/example_user';
+	const image = 'https://img.polytofu.com/items/item123/w320.webp';
+	const avatar = 'https://img.polytofu.com/users/example_user/w256.webp';
+
+	test('uses item JSON for a standard card and shares the cache with its JSON URL', async () => {
+		const { service, getJson, send, reply } = setup();
+		const json = vi.fn(async () => ({
+			$schema: 'https://polytofu.com/schemas/v1/item.json',
+			schemaVersion: 1,
+			name: 'Desktop tool',
+			description: '# Desktop tool\n\nA chat tool',
+			images: [{ resized: image }],
+		}));
+		send.mockResolvedValueOnce({ ok: true, status: 200, headers: new Headers(), text: async () => '', json });
+
+		const preview = await service.handle({ query: { url: `${item}/?share=1#example` } } as never, reply as never);
+		expect(preview).toMatchObject({
+			url: item, title: 'Desktop tool', description: 'A chat tool', sitename: 'ぽりとーふ', player: { url: null },
+		});
+		expect(new URL((preview as { thumbnail: string }).thumbnail).searchParams.get('url')).toBe(image);
+		expect(await service.handle({ query: { url: `${item}.json` } } as never, reply as never)).toEqual(preview);
+		expect(send).toHaveBeenCalledExactlyOnceWith(`${item}.json`, expect.objectContaining({ redirect: 'error' }));
+		expect(getJson).not.toHaveBeenCalled();
+	});
+
+	test('uses profile JSON and falls back to the avatar when there is no supported header image', async () => {
+		const { service, send, reply } = setup();
+		const json = vi.fn(async () => ({
+			$schema: 'https://polytofu.com/schemas/v1/user.json',
+			schemaVersion: 1,
+			username: 'example_user',
+			name: 'Example',
+			bio: 'Profile bio',
+			headerImageUrl: null,
+			avatarUrl: avatar,
+		}));
+		send.mockResolvedValueOnce({ ok: true, status: 200, headers: new Headers(), text: async () => '', json });
+
+		const preview = await service.handle({ query: { url: `${user}.json?page=2` } } as never, reply as never);
+		expect(preview).toMatchObject({ url: user, title: 'Example', description: 'Profile bio', player: { url: null } });
+		expect(new URL((preview as { thumbnail: string }).thumbnail).searchParams.get('url')).toBe(avatar);
+		expect(send).toHaveBeenCalledExactlyOnceWith(`${user}.json`, expect.any(Object));
+	});
+
+	test('falls back to the normal page preview if JSON is unavailable', async () => {
+		const { service, getJson, send, reply } = setup();
+		send.mockRejectedValueOnce(new Error('unavailable'));
+		getJson.mockResolvedValueOnce({ ...summary, url: item, title: 'Generic item' });
+		expect(await service.handle({ query: { url: `${item}.json` } } as never, reply as never)).toMatchObject({ title: 'Generic item' });
+		expect(new URL(getJson.mock.calls[0][0]).searchParams.get('url')).toBe(item);
+	});
+
+	test('leaves other domains and ぽりとーふ routes to the normal preview', async () => {
+		const { service, getJson, send, reply } = setup();
+		for (const url of ['https://example.com/items/item123', 'https://polytofu.com/items?category=tool']) {
+			await service.handle({ query: { url } } as never, reply as never);
+		}
+		expect(send).not.toHaveBeenCalled();
+		expect(getJson).toHaveBeenCalledTimes(2);
 	});
 });
 

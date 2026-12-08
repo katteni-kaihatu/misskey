@@ -24,6 +24,7 @@ import { fetchXriftSummary, getXriftResource, xriftImageUrl } from './xrift.js';
 import type { XriftSummary } from './xrift.js';
 import { fetchResoniteSummary, getResoniteResource } from './resonite.js';
 import type { ResoniteSummary } from './resonite.js';
+import { getPolytofuResource, parsePolytofuSummary } from './polytofu.js';
 
 @Injectable()
 export class UrlPreviewService implements OnApplicationShutdown {
@@ -145,11 +146,13 @@ export class UrlPreviewService implements OnApplicationShutdown {
 					this.logger.warn('Failed to get XRift preview');
 				}
 			}
+			const polytofu = getPolytofuResource(url);
+			const summaryUrl = polytofu?.url ?? url;
 			const fetcher = async () => {
-				const result = await (
+				const result = (polytofu && await this.fetchPolytofuSummary(polytofu)) ?? await (
 					this.meta.urlPreviewSummaryProxyUrl
-					? this.fetchSummaryFromProxy(url, lang)
-					: this.fetchSummary(url, lang)
+						? this.fetchSummaryFromProxy(summaryUrl, lang)
+						: this.fetchSummary(summaryUrl, lang)
 				);
 
 				if (!result.url.startsWith('http://') && !result.url.startsWith('https://')) {
@@ -163,7 +166,7 @@ export class UrlPreviewService implements OnApplicationShutdown {
 				return result;
 			};
 
-			const summary = deepClone(resonite ?? xrift ?? await this.summaryCache.fetchMaybe(`${url}@${lang ?? '_DEFAULT_'}`, fetcher));
+			const summary = deepClone(resonite ?? xrift ?? await this.summaryCache.fetchMaybe(`${summaryUrl}@${lang ?? '_DEFAULT_'}`, fetcher));
 
 			if (summary == null) {
 				throw new Error('Invalid summary');
@@ -198,6 +201,28 @@ export class UrlPreviewService implements OnApplicationShutdown {
 					id: '09d01cb5-53b9-4856-82e5-38a50c290a3b',
 				}),
 			};
+		}
+	}
+
+	private async fetchPolytofuSummary(resource: NonNullable<ReturnType<typeof getPolytofuResource>>): Promise<SummalyResult | null> {
+		try {
+			const size = Math.min(this.meta.urlPreviewMaximumContentLength, 256 * 1024);
+			if (size <= 0) return null;
+
+			const response = await this.httpRequestService.send(`${resource.url}.json`, {
+				headers: {
+					Accept: 'application/json',
+					'User-Agent': this.meta.urlPreviewUserAgent ?? this.summalyDefaultUserAgent,
+				},
+				timeout: this.meta.urlPreviewTimeout,
+				size,
+				redirect: 'error',
+			});
+			if (this.meta.urlPreviewRequireContentLength && !response.headers.has('content-length')) return null;
+
+			return parsePolytofuSummary(resource, await response.json());
+		} catch {
+			return null;
 		}
 	}
 
