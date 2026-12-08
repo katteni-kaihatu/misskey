@@ -8,6 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <MkGridspaceNoteLinkPreview v-else-if="linkedNote" :url="url"/>
 <MkXriftPreview v-else-if="xriftType && (fetching || unknownUrl || summalyResult?.xrift)" :url="url" :type="xriftType" :summary="summalyResult" :loading="fetching" :failed="unknownUrl"/>
 <MkResonitePreview v-else-if="resoniteLink && (fetching || unknownUrl || summalyResult?.resonite)" :url="url" :type="resoniteLink.type" :summary="summalyResult" :loading="fetching" :failed="unknownUrl"/>
+<MkPolytofuPreview v-else-if="polytofuPreview" :summary="polytofuPreview" :profile="polytofuPreview.polytofuUser" :item="polytofuPreview.polytofuItem"/>
 <template v-else-if="player.url && playerEnabled">
 	<div
 		:class="$style.player"
@@ -191,8 +192,9 @@ import { store } from '@/store.js';
 import { prefer } from '@/preferences.js';
 import MkXriftPreview from '@/components/MkXriftPreview.vue';
 import MkResonitePreview from '@/components/MkResonitePreview.vue';
+import MkPolytofuPreview from '@/components/MkPolytofuPreview.vue';
 import { getResoniteLink } from '@/utility/resonite-link.js';
-import type { XriftPreview, ResonitePreview } from 'misskey-js';
+import type { XriftPreview, ResonitePreview, PolytofuItemPreview, PolytofuUserPreview } from 'misskey-js';
 import MkLastFmTrackCard from '@/components/MkLastFmTrackCard.vue';
 import { parseLastFmTrackUrl } from '@/utility/lastfm-track.js';
 
@@ -216,7 +218,7 @@ const self = maybeRelativeUrl !== props.url;
 const attr = self ? 'to' : 'href';
 const target = self ? null : '_blank';
 const fetching = ref(true);
-type PreviewSummary = SummalyResult & { xrift?: XriftPreview; resonite?: ResonitePreview };
+type PreviewSummary = SummalyResult & { xrift?: XriftPreview; resonite?: ResonitePreview; polytofuItem?: PolytofuItemPreview; polytofuUser?: PolytofuUserPreview };
 const summalyResult = ref<PreviewSummary | null>(null);
 const resoniteLink = computed(() => getResoniteLink(props.url));
 const xriftType = computed(() => {
@@ -230,6 +232,10 @@ const thumbnail = computed(() => summalyResult.value?.thumbnail ?? null);
 const icon = computed(() => summalyResult.value?.icon ?? null);
 const sitename = computed(() => summalyResult.value?.sitename ?? null);
 const sensitive = computed(() => summalyResult.value?.sensitive ?? false);
+const polytofuPreview = computed(() => {
+	const summary = summalyResult.value;
+	return requestUrl.origin === 'https://polytofu.com' && (summary?.polytofuUser || summary?.polytofuItem) ? summary : null;
+});
 const player = computed(() => summalyResult.value?.player ?? { url: null, width: null, height: null });
 const playerEnabled = ref(false); // 初期値はsummaly取り終わったあとに設定
 const tweetId = ref<string | null>(null);

@@ -5885,6 +5885,22 @@ export interface Locale extends ILocale {
      */
     "urlPreviewSensitiveListDescription": string;
     /**
+     * 公開中のアイテム
+     */
+    "polytofuPublicItems": string;
+    /**
+     * ポリとーふ
+     */
+    "polytofuSiteName": string;
+    /**
+     * 公開中の作品はまだありません
+     */
+    "polytofuNoPublicItems": string;
+    /**
+     * すべての作品を見る
+     */
+    "polytofuViewAllItems": string;
+    /**
      * ピクセルアート拡大モード
      */
     "pixelatedZoom": string;

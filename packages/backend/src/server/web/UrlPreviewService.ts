@@ -25,16 +25,18 @@ import type { XriftSummary } from './xrift.js';
 import { fetchResoniteSummary, getResoniteResource } from './resonite.js';
 import type { ResoniteSummary } from './resonite.js';
 import { getPolytofuResource, parsePolytofuSummary } from './polytofu.js';
+import type { PolytofuSummary } from './polytofu.js';
 
 @Injectable()
 export class UrlPreviewService implements OnApplicationShutdown {
 	private logger: Logger;
-	private summaryCache: MemoryKVCache<SummalyResult>;
+	private summaryCache: MemoryKVCache<PolytofuSummary>;
 	private xriftSummaryCache = new MemoryKVCache<XriftSummary | null>(1000 * 60 * 5, 100);
 	private xriftInFlight = new Map<string, Promise<XriftSummary | null>>();
 	private xriftRateLimit: { keyVersion: string; until: number } | null = null;
 	private resoniteSummaryCache = new MemoryKVCache<ResoniteSummary | null>(60_000, 100);
 	private resoniteInFlight = new Map<string, Promise<ResoniteSummary | null>>();
+	private polytofuUserSummaryCache = new MemoryKVCache<PolytofuSummary>(5 * 60_000, 100);
 	private readonly summalyDefaultUserAgent: string;
 
 	constructor(
@@ -49,7 +51,7 @@ export class UrlPreviewService implements OnApplicationShutdown {
 		private loggerService: LoggerService,
 	) {
 		this.logger = this.loggerService.getLogger('url-preview');
-		this.summaryCache = new MemoryKVCache<SummalyResult>(1000 * 60 * 60, 100); // 1h, 100件
+		this.summaryCache = new MemoryKVCache<PolytofuSummary>(1000 * 60 * 60, 100); // 1h, 100件
 		this.summalyDefaultUserAgent = `SummalyBot/${_SUMMALY_VERSION_} (${this.config.url}; +https://github.com/misskey-dev/summaly/blob/master/README.md)`;
 	}
 
@@ -147,13 +149,17 @@ export class UrlPreviewService implements OnApplicationShutdown {
 				}
 			}
 			const polytofu = getPolytofuResource(url);
+			const isPolytofuUser = polytofu?.kind === 'user';
 			const summaryUrl = polytofu?.url ?? url;
 			const fetcher = async () => {
-				const result = (polytofu && await this.fetchPolytofuSummary(polytofu)) ?? await (
-					this.meta.urlPreviewSummaryProxyUrl
+				let result = polytofu && await this.fetchPolytofuSummary(polytofu);
+				if (!result) {
+					result = await (this.meta.urlPreviewSummaryProxyUrl
 						? this.fetchSummaryFromProxy(summaryUrl, lang)
-						: this.fetchSummary(summaryUrl, lang)
-				);
+						: this.fetchSummary(summaryUrl, lang));
+					delete result.polytofuItem;
+					delete result.polytofuUser;
+				}
 
 				if (!result.url.startsWith('http://') && !result.url.startsWith('https://')) {
 					return undefined;
@@ -166,7 +172,8 @@ export class UrlPreviewService implements OnApplicationShutdown {
 				return result;
 			};
 
-			const summary = deepClone(resonite ?? xrift ?? await this.summaryCache.fetchMaybe(`${summaryUrl}@${lang ?? '_DEFAULT_'}`, fetcher));
+			const cache = isPolytofuUser ? this.polytofuUserSummaryCache : this.summaryCache;
+			const summary = deepClone(resonite ?? xrift ?? await cache.fetchMaybe(`${summaryUrl}@${lang ?? '_DEFAULT_'}`, fetcher));
 
 			if (summary == null) {
 				throw new Error('Invalid summary');
@@ -176,6 +183,17 @@ export class UrlPreviewService implements OnApplicationShutdown {
 
 			summary.icon = this.wrap(summary.icon);
 			summary.thumbnail = this.wrap(summary.thumbnail, !resonite);
+			if (isPolytofuUser && 'polytofuUser' in summary && summary.polytofuUser) {
+				const profile = summary.polytofuUser;
+				profile.avatar = this.wrap(profile.avatar);
+				for (const item of profile.items) {
+					item.thumbnail = this.utilityService.isKeyWordIncluded(item.url, this.meta.urlPreviewSensitiveList) ? null : this.wrap(item.thumbnail);
+				}
+			}
+			if (polytofu?.kind === 'item' && 'polytofuItem' in summary && summary.polytofuItem?.author) {
+				const author = summary.polytofuItem.author;
+				author.avatar = this.utilityService.isKeyWordIncluded(author.url, this.meta.urlPreviewSensitiveList) ? null : this.wrap(author.avatar);
+			}
 			if (xrift && 'xrift' in summary) {
 				for (const world of (summary as XriftSummary).xrift.worlds ?? []) world.thumbnail = this.wrap(world.thumbnail);
 				const preview = (summary as XriftSummary).xrift;
@@ -186,7 +204,7 @@ export class UrlPreviewService implements OnApplicationShutdown {
 				summary.sensitive = this.utilityService.isKeyWordIncluded(summary.url, this.meta.urlPreviewSensitiveList);
 			}
 
-			reply.header('Cache-Control', resoniteResource ? 'max-age=60' : resource ? 'max-age=300' : 'max-age=86400, immutable');
+			reply.header('Cache-Control', resoniteResource ? 'max-age=60' : resource || isPolytofuUser ? 'max-age=300' : 'max-age=86400, immutable');
 
 			return summary;
 		} catch (err) {
@@ -204,7 +222,7 @@ export class UrlPreviewService implements OnApplicationShutdown {
 		}
 	}
 
-	private async fetchPolytofuSummary(resource: NonNullable<ReturnType<typeof getPolytofuResource>>): Promise<SummalyResult | null> {
+	private async fetchPolytofuSummary(resource: NonNullable<ReturnType<typeof getPolytofuResource>>): Promise<PolytofuSummary | null> {
 		try {
 			const size = Math.min(this.meta.urlPreviewMaximumContentLength, 256 * 1024);
 			if (size <= 0) return null;
@@ -295,6 +313,7 @@ export class UrlPreviewService implements OnApplicationShutdown {
 		this.summaryCache.dispose();
 		this.xriftSummaryCache.dispose();
 		this.resoniteSummaryCache.dispose();
+		this.polytofuUserSummaryCache.dispose();
 	}
 
 	@bindThis

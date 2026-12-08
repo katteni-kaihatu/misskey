@@ -6,13 +6,14 @@
 import { describe, test, assert, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, fireEvent, type RenderResult } from '@testing-library/vue';
 import { defineComponent, KeepAlive, nextTick, ref } from 'vue';
-import type { XriftPreview, ResonitePreview } from 'misskey-js';
+import type { XriftPreview, ResonitePreview, PolytofuItemPreview, PolytofuUserPreview } from 'misskey-js';
 import type { SummalyResult } from '@misskey-dev/summaly';
 import { preferState } from '../setup.unit.js';
 import { components } from '@/components/index.js';
 import { directives } from '@/directives/index.js';
 import MkUrlPreview from '@/components/MkUrlPreview.vue';
 import { openImageLightbox } from '@/components/MkImageLightboxController';
+import { i18n } from '@/i18n.js';
 
 vi.mock('@/components/MkImageLightboxController', () => ({
 	openImageLightbox: vi.fn(),
@@ -24,7 +25,7 @@ describe('MkUrlPreview', () => {
 		preferState.expandUrlPreviewAutomatically = false;
 	});
 
-	const renderPreviewBy = async (summary: Partial<SummalyResult> & { xrift?: XriftPreview; resonite?: ResonitePreview }): Promise<RenderResult> => {
+	const renderPreviewBy = async (summary: Partial<SummalyResult> & { xrift?: XriftPreview; resonite?: ResonitePreview; polytofuItem?: PolytofuItemPreview; polytofuUser?: PolytofuUserPreview }, url = summary.url!): Promise<RenderResult> => {
 		if (!summary.player) {
 			summary.player = {
 				url: null,
@@ -45,7 +46,7 @@ describe('MkUrlPreview', () => {
 		});
 
 		const result = render(MkUrlPreview, {
-			props: { url: summary.url! },
+			props: { url },
 			global: { directives, components },
 		});
 
@@ -78,6 +79,69 @@ describe('MkUrlPreview', () => {
 	});
 
 	const catalystImageBase = 'https://citlali.natsuneko.com/r2/57dd6525-2f7d-4179-b01e-5265ec608e88/8f2c300f-cdf0-4ed8-9e67-bc54aa775007';
+
+	test('shows a Polytofu user handle, avatar, and independently clickable public items', async () => {
+		const url = 'https://polytofu.com/users/example';
+		const avatar = 'https://media.example/avatar.webp';
+		const header = 'https://media.example/header.webp';
+		const item = { title: 'Example tool', url: 'https://polytofu.com/items/example', thumbnail: 'https://media.example/item.webp' };
+		const result = await renderPreviewBy({
+			url,
+			title: 'Example',
+			thumbnail: header,
+			polytofuUser: { username: 'example', avatar, items: [item], totalItems: 2, hasMoreItems: true },
+		}, `${url}.json`);
+
+		assert.isOk(result.getByText('@example'));
+		assert.lengthOf(result.container.querySelectorAll(`img[src="${avatar}"]`), 1);
+		assert.isNull(result.container.querySelector(`[src="${header}"], [style*="${header}"]`));
+		assert.match(result.getByRole('img', { name: i18n.ts.polytofuSiteName }).getAttribute('src') ?? '', /\/polytofu\/logo\.webp$/);
+		assert.equal(result.getByRole('heading', { name: 'Example' }).closest('a')?.href, url);
+		const itemLink = result.getByRole('link', { name: item.title });
+		assert.equal(itemLink.getAttribute('href'), item.url);
+		assert.isNull(itemLink.parentElement?.closest('a'));
+		assert.equal(result.getByRole('link', { name: i18n.ts.polytofuViewAllItems }).getAttribute('href'), url);
+	});
+
+	test('shows the handle on a Polytofu profile with no avatar or public items', async () => {
+		const result = await renderPreviewBy({
+			url: 'https://polytofu.com/users/example',
+			title: 'Example',
+			polytofuUser: { username: 'example', avatar: null, items: [], totalItems: 0, hasMoreItems: false },
+		});
+		assert.isOk(result.getByText('@example'));
+		assert.isNull(result.queryByRole('list'));
+		assert.isOk(result.getByText(i18n.ts.polytofuNoPublicItems));
+	});
+
+	test('offers the full list without claiming that public works are absent when a Polytofu profile has more works', async () => {
+		const url = 'https://polytofu.com/users/example';
+		const result = await renderPreviewBy({
+			url,
+			title: 'Example',
+			polytofuUser: { username: 'example', avatar: null, items: [], totalItems: 3, hasMoreItems: true },
+		});
+
+		assert.isNull(result.queryByText(i18n.ts.polytofuNoPublicItems));
+		assert.equal(result.getByRole('link', { name: i18n.ts.polytofuViewAllItems }).getAttribute('href'), url);
+	});
+
+	test('shows a Polytofu item and a separate author link', async () => {
+		const url = 'https://polytofu.com/items/example';
+		const author = { name: 'Example', username: 'example', url: 'https://polytofu.com/users/example', avatar: null };
+		const result = await renderPreviewBy({
+			url,
+			title: 'Example tool',
+			description: 'Tool description',
+			polytofuItem: { category: 'Tool', license: 'MIT License', author },
+		}, `${url}.json`);
+
+		assert.equal(result.getByRole('heading', { name: 'Example tool' }).closest('a')?.href, url);
+		const authorLink = result.getByRole('link', { name: /Example @example/ });
+		assert.equal(authorLink.getAttribute('href'), author.url);
+		assert.isNull(authorLink.parentElement?.closest('a'));
+		assert.isOk(result.getByText('MIT License'));
+	});
 
 	test('renders a Resonite session card from the server preview', async () => {
 		const result = await renderPreviewBy({

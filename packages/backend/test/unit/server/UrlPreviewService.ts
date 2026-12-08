@@ -112,7 +112,7 @@ describe('ぽりとーふ preview handling', () => {
 	const image = 'https://img.polytofu.com/items/item123/w320.webp';
 	const avatar = 'https://img.polytofu.com/users/example_user/w256.webp';
 
-	test('uses item JSON for a standard card and shares the cache with its JSON URL', async () => {
+	test('returns item metadata, proxies the author avatar, and shares the cache with the JSON URL', async () => {
 		const { service, getJson, send, reply } = setup();
 		const json = vi.fn(async () => ({
 			$schema: 'https://polytofu.com/schemas/v1/item.json',
@@ -120,21 +120,31 @@ describe('ぽりとーふ preview handling', () => {
 			name: 'Desktop tool',
 			description: '# Desktop tool\n\nA chat tool',
 			images: [{ resized: image }],
+			category: { name: 'Tool' },
+			license: { name: 'MIT License' },
+			author: { name: 'Example', username: 'example_user', url: `${user}.json`, avatarUrl: avatar },
 		}));
 		send.mockResolvedValueOnce({ ok: true, status: 200, headers: new Headers(), text: async () => '', json });
 
 		const preview = await service.handle({ query: { url: `${item}/?share=1#example` } } as never, reply as never);
 		expect(preview).toMatchObject({
-			url: item, title: 'Desktop tool', description: 'A chat tool', sitename: 'ぽりとーふ', player: { url: null },
+			url: item, title: 'Desktop tool', description: 'A chat tool', sitename: 'ポリとーふ', player: { url: null },
+			polytofuItem: {
+				category: 'Tool',
+				license: 'MIT License',
+				author: { url: user, name: 'Example', username: 'example_user' },
+			},
 		});
 		expect(new URL((preview as { thumbnail: string }).thumbnail).searchParams.get('url')).toBe(image);
+		expect(new URL((preview as { polytofuItem: { author: { avatar: string } } }).polytofuItem.author.avatar).searchParams.get('url')).toBe(avatar);
 		expect(await service.handle({ query: { url: `${item}.json` } } as never, reply as never)).toEqual(preview);
 		expect(send).toHaveBeenCalledExactlyOnceWith(`${item}.json`, expect.objectContaining({ redirect: 'error' }));
 		expect(getJson).not.toHaveBeenCalled();
 	});
 
-	test('uses profile JSON and falls back to the avatar when there is no supported header image', async () => {
+	test('returns the handle, proxied avatar, and up to five public items from the profile JSON', async () => {
 		const { service, send, reply } = setup();
+		const publicItems = Array.from({ length: 6 }, (_, i) => ({ name: `Tool ${i}`, url: `${item}${i}`, image: { resized: image } }));
 		const json = vi.fn(async () => ({
 			$schema: 'https://polytofu.com/schemas/v1/user.json',
 			schemaVersion: 1,
@@ -143,12 +153,20 @@ describe('ぽりとーふ preview handling', () => {
 			bio: 'Profile bio',
 			headerImageUrl: null,
 			avatarUrl: avatar,
+			itemsCount: publicItems.length,
+			items: [{ name: 'Invalid link', url: 'https://example.com/items/wrong' }, publicItems[0], ...publicItems],
 		}));
 		send.mockResolvedValueOnce({ ok: true, status: 200, headers: new Headers(), text: async () => '', json });
 
 		const preview = await service.handle({ query: { url: `${user}.json?page=2` } } as never, reply as never);
 		expect(preview).toMatchObject({ url: user, title: 'Example', description: 'Profile bio', player: { url: null } });
 		expect(new URL((preview as { thumbnail: string }).thumbnail).searchParams.get('url')).toBe(avatar);
+		const profile = (preview as { polytofuUser: { username: string; avatar: string; hasMoreItems: boolean; items: { title: string; url: string; thumbnail: string }[] } }).polytofuUser;
+		expect(profile).toMatchObject({ username: 'example_user', totalItems: 6, hasMoreItems: true });
+		expect(new URL(profile.avatar).searchParams.get('url')).toBe(avatar);
+		expect(profile.items.map(({ title, url }) => ({ title, url }))).toEqual(publicItems.slice(0, 5).map(({ name, url }) => ({ title: name, url })));
+		expect(new URL(profile.items[0].thumbnail).searchParams.get('url')).toBe(image);
+		expect(reply.header).toHaveBeenCalledWith('Cache-Control', 'max-age=300');
 		expect(send).toHaveBeenCalledExactlyOnceWith(`${user}.json`, expect.any(Object));
 	});
 
@@ -158,6 +176,16 @@ describe('ぽりとーふ preview handling', () => {
 		getJson.mockResolvedValueOnce({ ...summary, url: item, title: 'Generic item' });
 		expect(await service.handle({ query: { url: `${item}.json` } } as never, reply as never)).toMatchObject({ title: 'Generic item' });
 		expect(new URL(getJson.mock.calls[0][0]).searchParams.get('url')).toBe(item);
+	});
+
+	test('does not render structured profile fields from the generic preview fallback', async () => {
+		const { service, getJson, send, reply } = setup();
+		send.mockRejectedValueOnce(new Error('unavailable'));
+		const fallback = { ...summary, url: user, title: 'Generic profile', polytofuUser: { items: [] } };
+		getJson.mockResolvedValueOnce(fallback);
+		const preview = await service.handle({ query: { url: user } } as never, reply as never);
+		expect(preview).toMatchObject({ url: user, title: 'Generic profile' });
+		expect(preview).not.toHaveProperty('polytofuUser');
 	});
 
 	test('leaves other domains and ぽりとーふ routes to the normal preview', async () => {
