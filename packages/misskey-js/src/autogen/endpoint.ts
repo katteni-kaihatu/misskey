@@ -199,6 +199,8 @@ import type {
 	BlockingListResponse,
 	BubbleGameChallengeRequest,
 	BubbleGameChallengeResponse,
+	BubbleGameChallengeHistoryRequest,
+	BubbleGameChallengeHistoryResponse,
 	BubbleGameRankingRequest,
 	BubbleGameRankingResponse,
 	BubbleGameRegisterRequest,
@@ -963,6 +965,7 @@ export type Endpoints = {
 	'blocking/delete': { req: BlockingDeleteRequest; res: BlockingDeleteResponse };
 	'blocking/list': { req: BlockingListRequest; res: BlockingListResponse };
 	'bubble-game/challenge': { req: BubbleGameChallengeRequest; res: BubbleGameChallengeResponse };
+	'bubble-game/challenge-history': { req: BubbleGameChallengeHistoryRequest; res: BubbleGameChallengeHistoryResponse };
 	'bubble-game/ranking': { req: BubbleGameRankingRequest; res: BubbleGameRankingResponse };
 	'bubble-game/register': { req: BubbleGameRegisterRequest; res: EmptyResponse };
 	'channels/create': { req: ChannelsCreateRequest; res: ChannelsCreateResponse };

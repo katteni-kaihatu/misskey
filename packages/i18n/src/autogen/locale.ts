@@ -6714,6 +6714,22 @@ export interface Locale extends ILocale {
          */
         "title": string;
         /**
+         * 最近の結果
+         */
+        "recentResults": string;
+        /**
+         * まだ結果はありません。
+         */
+        "noRecentResults": string;
+        /**
+         * 最近の結果を取得できませんでした。
+         */
+        "recentResultsUnavailable": string;
+        /**
+         * 参加費 {stake}🐘、獲得 {earned}🐘、収支 {net}🐘
+         */
+        "recentResultAmounts": ParameterizedString<"stake" | "earned" | "net">;
+        /**
          * バブルチャレンジ・銀行連携
          */
         "adminTitle": string;

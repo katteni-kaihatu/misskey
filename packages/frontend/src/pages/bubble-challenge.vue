@@ -20,6 +20,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					</div>
 				</div>
 			</div>
+			<XRecent :gameMode="gameMode"/>
 			<div class="_woodenFrame">
 				<div class="_woodenFrameInner" :class="$style.content">
 					<p>{{ i18n.ts._bubbleChallenge.multiplier }}: {{ settings?.rewardMultiplier }}</p>
@@ -66,6 +67,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import { DropAndFusionGame } from 'misskey-bubble-game';
 import XGame from './drop-and-fusion.game.vue';
+import XRecent from './bubble-challenge.recent.vue';
 import type { Channels, entities, IChannelConnection } from 'misskey-js';
 import MkButton from '@/components/MkButton.vue';
 import MkSelect from '@/components/MkSelect.vue';

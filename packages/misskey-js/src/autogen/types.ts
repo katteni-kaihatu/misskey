@@ -1246,6 +1246,15 @@ export type paths = {
          */
         post: operations['bubble-game___challenge'];
     };
+    '/bubble-game/challenge-history': {
+        /**
+         * bubble-game/challenge-history
+         * @description No description provided.
+         *
+         *     **Credential required**: *No*
+         */
+        post: operations['bubble-game___challenge-history'];
+    };
     '/bubble-game/ranking': {
         /**
          * bubble-game/ranking
@@ -16927,6 +16936,79 @@ export interface operations {
             };
             /** @description Too many requests */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'bubble-game___challenge-history': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** @enum {string} */
+                    gameMode: 'normal' | 'square' | 'yen' | 'sweets';
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        /** Format: uuid */
+                        id: string;
+                        user: components['schemas']['UserLite'];
+                        stake: number;
+                        earned: number;
+                        net: number;
+                    }[];
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -728,6 +728,12 @@ type BlockingListRequest = operations['blocking___list']['requestBody']['content
 type BlockingListResponse = operations['blocking___list']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
+type BubbleGameChallengeHistoryRequest = operations['bubble-game___challenge-history']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type BubbleGameChallengeHistoryResponse = operations['bubble-game___challenge-history']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
 type BubbleGameChallengeRequest = operations['bubble-game___challenge']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
@@ -2021,6 +2027,8 @@ declare namespace entities {
         BlockingListResponse,
         BubbleGameChallengeRequest,
         BubbleGameChallengeResponse,
+        BubbleGameChallengeHistoryRequest,
+        BubbleGameChallengeHistoryResponse,
         BubbleGameRankingRequest,
         BubbleGameRankingResponse,
         BubbleGameRegisterRequest,

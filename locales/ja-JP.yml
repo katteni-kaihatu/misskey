@@ -1702,6 +1702,10 @@ _delivery:
 
 _bubbleChallenge:
   title: "バブルチャレンジ"
+  recentResults: "最近の結果"
+  noRecentResults: "まだ結果はありません。"
+  recentResultsUnavailable: "最近の結果を取得できませんでした。"
+  recentResultAmounts: "参加費 {stake}🐘、獲得 {earned}🐘、収支 {net}🐘"
   adminTitle: "バブルチャレンジ・銀行連携"
   enabled: "参加受付を有効にする"
   bankApiUrl: "銀行APIのURL"
