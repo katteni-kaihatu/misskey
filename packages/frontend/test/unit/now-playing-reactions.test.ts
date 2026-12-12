@@ -22,7 +22,7 @@ vi.mock('@/utility/share-now-playing.js', () => ({ shareNowPlaying: vi.fn() }));
 vi.mock('@/widgets/widget.js', () => ({ useWidgetPropsManager: () => ({ widgetProps: { showHeader: true }, configure: vi.fn() }) }));
 vi.mock('@@/js/use-interval.js', () => ({ useInterval: (callback: () => void) => callback() }));
 const row = (id = 'ac43b8ce-560a-4599-9411-22c64801a4cd'): UsersListeningResponse[number] => ({
-	user: { id: 'author', username: 'author', host: null, avatarUrl: '/avatar.png', avatarBlurhash: null, avatarDecorations: [], emojis: {}, onlineStatus: 'unknown' },
+	user: { id: 'author', name: null, username: 'author', host: null, avatarUrl: '/avatar.png', avatarBlurhash: null, avatarDecorations: [], emojis: {}, onlineStatus: 'unknown' },
 	track: { title: 'Song', artist: 'Artist', url: 'https://www.last.fm/music/Artist', imageUrl: null, album: null },
 	listeningId: id, reactions: { '🎵': 1 }, myReaction: null,
 });
@@ -75,7 +75,7 @@ test.each(['before', 'during'])('a poll started %s a mutation cannot undo it or 
 		if (polls === 2) return new Promise(resolve => { finishOldPoll = resolve; });
 		return new Promise(resolve => { finishFreshPoll = resolve; });
 	});
-	const view = render(Widget, { props: { widget: { id: 'widget', name: 'nowPlaying', data: {} } }, global: { stubs: {
+	const view = render(Widget, { props: { widget: { id: 'widget', data: { showHeader: true } } }, global: { stubs: {
 		MkContainer: { template: '<div><slot name="func" buttonStyleClass="control"/><slot/></div>' }, MkAvatar: true, MkLoading: true,
 	} } });
 	await view.findByRole('button', { name: '🎵 1件' });
