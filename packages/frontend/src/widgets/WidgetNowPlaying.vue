@@ -25,6 +25,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						<div :class="$style.song"><a :href="item.track.url" :title="item.track.title" target="_blank" rel="noopener noreferrer">{{ item.track.title }}</a><span :title="item.track.artist">{{ item.track.artist }}</span></div>
 					</div>
 					<div :class="$style.actions">
+						<MkNowPlayingReactions v-if="item.listeningId" :key="item.listeningId" :item="item" @changed="refreshAfterReaction" @mutating="invalidatePoll" @mutated="refreshAfterReaction"/>
 						<button class="_button" :class="$style.share" :aria-label="i18n.tsx._nowPlaying.shareTrack({ title: item.track.title })" :title="i18n.ts.share" :disabled="sharingUserId !== null" @click="share(item.user.id, item.track)">
 							<i :class="sharingUserId === item.user.id ? 'ti ti-loader' : 'ti ti-share'" aria-hidden="true"></i>
 						</button>
@@ -45,6 +46,7 @@ import type { WidgetComponentEmits, WidgetComponentExpose, WidgetComponentProps 
 import type { FormWithDefault, GetFormResultType } from '@/utility/form.js';
 import MkContainer from '@/components/MkContainer.vue';
 import MkNowPlayingCover from '@/components/MkNowPlayingCover.vue';
+import MkNowPlayingReactions from '@/components/MkNowPlayingReactions.vue';
 import { i18n } from '@/i18n.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { shareNowPlaying } from '@/utility/share-now-playing.js';
@@ -65,7 +67,17 @@ const loaded = ref(false);
 const failed = ref(false);
 const sharingUserId = ref<string | null>(null);
 let disposed = false;
+let pollGeneration = 0;
+let refreshQueued = false;
 onScopeDispose(() => { disposed = true; });
+
+function invalidatePoll(): void { pollGeneration++; }
+
+function refreshAfterReaction(): void {
+	pollGeneration++;
+	if (fetching.value) refreshQueued = true;
+	else void refresh();
+}
 
 async function share(userId: string, track: NowPlayingTrack): Promise<void> {
 	if (sharingUserId.value !== null) return;
@@ -80,17 +92,20 @@ async function share(userId: string, track: NowPlayingTrack): Promise<void> {
 async function refresh(): Promise<void> {
 	if (fetching.value) return;
 	fetching.value = true;
+	const generation = pollGeneration;
 	try {
 		const result = await misskeyApi('users/listening', { limit: 10 }, undefined, AbortSignal.timeout(8000));
-		if (disposed) return;
+		if (disposed || generation !== pollGeneration) return;
 		items.value = result;
 		failed.value = false;
 	} catch {
+		if (disposed || generation !== pollGeneration) return;
 		items.value = [];
 		failed.value = true;
 	} finally {
 		loaded.value = true;
 		fetching.value = false;
+		if (!disposed && refreshQueued) { refreshQueued = false; void refresh(); }
 	}
 }
 
@@ -136,7 +151,7 @@ defineExpose<WidgetComponentExpose>({ name, configure, id: props.widget?.id ?? n
 	> a { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-weight: bold; line-height: 1.4; }
 	> span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8em; opacity: 0.7; }
 }
-.actions { display: flex; margin-top: 2px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
 .share {
 	flex-shrink: 0;
 	padding: 4px 8px;

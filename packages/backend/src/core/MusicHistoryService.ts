@@ -140,7 +140,7 @@ export class MusicHistoryService {
 		})));
 	}
 
-	private async normalizeReaction(value: string, userId: string): Promise<string> {
+	public async normalizeReaction(value: string, userId: string): Promise<string> {
 		const name = /^:([a-zA-Z0-9_+-]+)(?:@\.)?:$/.exec(value)?.[1];
 		if (name) {
 			const emoji = (await this.emojis.localEmojisCache.fetch()).get(name);

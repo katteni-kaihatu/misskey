@@ -437,6 +437,7 @@ export * as 'users/show' from './endpoints/users/show.js';
 export * as 'users/now-playing' from './endpoints/users/now-playing.js';
 export * as 'lastfm/track' from './endpoints/lastfm/track.js';
 export * as 'users/listening' from './endpoints/users/listening.js';
+export * as 'users/listening/react' from './endpoints/users/listening/react.js';
 export * as 'users/update-memo' from './endpoints/users/update-memo.js';
 export * as 'verify-email' from './endpoints/verify-email.js';
 export * as 'chat/messages/create-to-user' from './endpoints/chat/messages/create-to-user.js';

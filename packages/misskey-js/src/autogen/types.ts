@@ -4706,6 +4706,15 @@ export type paths = {
          */
         post: operations['users___listening'];
     };
+    '/users/listening/react': {
+        /**
+         * users/listening/react
+         * @description React to a currently shared local playback without recording listening history.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:reactions*
+         */
+        post: operations['users___listening___react'];
+    };
     '/users/lists/create': {
         /**
          * users/lists/create
@@ -47876,7 +47885,94 @@ export interface operations {
                             /** Format: url */
                             imageUrl?: string | null;
                         };
+                        listeningId: string | null;
+                        reactions: {
+                            [key: string]: number;
+                        };
+                        myReaction: string | null;
                     }[];
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    users___listening___react: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** Format: misskey:id */
+                    userId: string;
+                    listeningId: string;
+                    reaction: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        reactions: {
+                            [key: string]: number;
+                        };
+                        myReaction: string | null;
+                    };
                 };
             };
             /** @description Client error */

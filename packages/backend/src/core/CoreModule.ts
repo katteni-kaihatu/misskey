@@ -45,6 +45,7 @@ import { GridspaceChannelService } from './gridspace/GridspaceChannelService.js'
 import { GridspaceFollowGuardService } from './gridspace/GridspaceFollowGuardService.js';
 import { NowPlayingService } from '@/core/NowPlayingService.js';
 import { MusicHistoryService } from '@/core/MusicHistoryService.js';
+import { NowPlayingReactionService } from '@/core/NowPlayingReactionService.js';
 import { FanoutTimelineEndpointService } from '@/core/FanoutTimelineEndpointService.js';
 import { AbuseReportService } from '@/core/AbuseReportService.js';
 import { SystemWebhookEntityService } from '@/core/entities/SystemWebhookEntityService.js';
@@ -419,6 +420,7 @@ const $ApQuestionService: Provider = { provide: 'ApQuestionService', useExisting
 		GridspaceFollowGuardService,
 		NowPlayingService,
 		MusicHistoryService,
+		NowPlayingReactionService,
 		VmimiRelayTimelineService,
 		LoggerService,
 		RequestPerformanceService,
@@ -746,6 +748,7 @@ const $ApQuestionService: Provider = { provide: 'ApQuestionService', useExisting
 	],
 	exports: [
 		MusicHistoryService,
+		NowPlayingReactionService,
 		RequestPerformanceService,
 		TimelineReferenceService,
 		TimelineChangeBroker,

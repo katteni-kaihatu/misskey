@@ -26,6 +26,16 @@ Each viewer can attach one reaction to an entry, replace it, or remove it. Local
 
 ## API
 
+### Live playback reactions
+
+The now-playing widget also offers reactions beside its share button for local users. This is separate from listening-history consent: reacting never creates a history entry. Each observed artist/title transition gets a new opaque playback ID. A stale picker cannot react to a different song. Reactions can be replaced or removed; notifications use the existing app category and a once receipt, including retries after temporary delivery failure. Self-reactions do not notify.
+
+Live targets are held in Redis for 90 seconds after their last observation and reaction hashes expire after five minutes without reads. They are not a permanent log. The current-publication, sign-in, block and mute checks are shared with now-playing status. Paired-server playback remains visible and shareable, but is not reactable through this local endpoint.
+
+`users/listening` adds `listeningId` (null for peer users), `reactions` and viewer-specific `myReaction`. `users/listening/react` accepts `userId`, `listeningId` and a reaction string (or null to remove), requires `write:reactions`, and returns updated counts and the viewer's selection. No database migration is required.
+
+### Listening history
+
 All endpoints require a user credential. Responses are included in the generated `misskey-js` types.
 
 | Endpoint | Parameters | Permission |

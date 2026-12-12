@@ -6,6 +6,8 @@
 import { Injectable } from '@nestjs/common';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { GridspaceNowPlayingService } from '@/core/gridspace/GridspaceNowPlayingService.js';
+import { NowPlayingReactionService } from '@/core/NowPlayingReactionService.js';
+import { reactionStateSchema } from './listening/react.js';
 import { meta as nowPlayingMeta } from './now-playing.js';
 
 export const meta = {
@@ -20,6 +22,8 @@ export const meta = {
 			properties: {
 				user: { type: 'object', ref: 'UserLite', optional: false, nullable: false },
 				track: { ...nowPlayingMeta.res.items.properties.track, nullable: false },
+				listeningId: { type: 'string', optional: false, nullable: true },
+				...reactionStateSchema.properties,
 			},
 		},
 	},
@@ -33,7 +37,10 @@ export const paramDef = {
 
 @Injectable()
 export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
-	constructor(private musicStatus: GridspaceNowPlayingService) {
-		super(meta, paramDef, (ps, me) => this.musicStatus.listening(ps.limit, me));
+	constructor(private musicStatus: GridspaceNowPlayingService, private reactions: NowPlayingReactionService) {
+		super(meta, paramDef, async (ps, me) => Promise.all((await this.musicStatus.listening(ps.limit, me)).map(async item => ({
+			...item,
+			...item.user.host === null ? await this.reactions.state(item.user.id, item.track, me?.id) : { listeningId: null, reactions: {}, myReaction: null },
+		}))));
 	}
 }

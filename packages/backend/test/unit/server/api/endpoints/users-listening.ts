@@ -6,11 +6,12 @@
 import { describe, expect, test, vi } from 'vitest';
 import ListeningEndpoint from '@/server/api/endpoints/users/listening.js';
 import type { GridspaceNowPlayingService } from '@/core/gridspace/GridspaceNowPlayingService.js';
+import type { NowPlayingReactionService } from '@/core/NowPlayingReactionService.js';
 import type { MiLocalUser } from '@/models/User.js';
 
 function endpoint() {
 	const listening = vi.fn().mockResolvedValue([]);
-	return { listening, instance: new ListeningEndpoint({ listening } as unknown as GridspaceNowPlayingService) };
+	return { listening, instance: new ListeningEndpoint({ listening } as unknown as GridspaceNowPlayingService, { state: vi.fn() } as unknown as NowPlayingReactionService) };
 }
 
 describe('users/listening', () => {

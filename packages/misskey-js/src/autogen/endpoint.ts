@@ -798,6 +798,8 @@ import type {
 	UsersGetFrequentlyRepliedUsersResponse,
 	UsersListeningRequest,
 	UsersListeningResponse,
+	UsersListeningReactRequest,
+	UsersListeningReactResponse,
 	UsersListsCreateRequest,
 	UsersListsCreateResponse,
 	UsersListsCreateFromPublicRequest,
@@ -1355,6 +1357,7 @@ export type Endpoints = {
 	'users/get-following-users-by-birthday': { req: UsersGetFollowingUsersByBirthdayRequest; res: UsersGetFollowingUsersByBirthdayResponse };
 	'users/get-frequently-replied-users': { req: UsersGetFrequentlyRepliedUsersRequest; res: UsersGetFrequentlyRepliedUsersResponse };
 	'users/listening': { req: UsersListeningRequest; res: UsersListeningResponse };
+	'users/listening/react': { req: UsersListeningReactRequest; res: UsersListeningReactResponse };
 	'users/lists/create': { req: UsersListsCreateRequest; res: UsersListsCreateResponse };
 	'users/lists/create-from-public': { req: UsersListsCreateFromPublicRequest; res: UsersListsCreateFromPublicResponse };
 	'users/lists/delete': { req: UsersListsDeleteRequest; res: EmptyResponse };

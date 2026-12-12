@@ -2624,6 +2624,8 @@ declare namespace entities {
         UsersGetFrequentlyRepliedUsersResponse,
         UsersListeningRequest,
         UsersListeningResponse,
+        UsersListeningReactRequest,
+        UsersListeningReactResponse,
         UsersListsCreateRequest,
         UsersListsCreateResponse,
         UsersListsCreateFromPublicRequest,
@@ -4623,6 +4625,12 @@ type UsersGetFrequentlyRepliedUsersRequest = operations['users___get-frequently-
 
 // @public (undocumented)
 type UsersGetFrequentlyRepliedUsersResponse = operations['users___get-frequently-replied-users']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type UsersListeningReactRequest = operations['users___listening___react']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type UsersListeningReactResponse = operations['users___listening___react']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type UsersListeningRequest = operations['users___listening']['requestBody']['content']['application/json'];

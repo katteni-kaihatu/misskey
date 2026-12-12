@@ -5734,6 +5734,17 @@ declare module '../api.js' {
     ): Promise<SwitchCaseResponseType<E, P>>;
 
     /**
+     * React to a currently shared local playback without recording listening history.
+     *
+     * **Credential required**: *Yes* / **Permission**: *write:reactions*
+     */
+    request<E extends 'users/listening/react', P extends Endpoints[E]['req']>(
+      endpoint: E,
+      params: P,
+      credential?: string | null,
+    ): Promise<SwitchCaseResponseType<E, P>>;
+
+    /**
      * Create a new list of users.
      *
      * **Credential required**: *Yes* / **Permission**: *write:account*
