@@ -24,4 +24,15 @@ Retained rollback images: GridSpace Web `codex-gridspace-polytofu:17f979dfd0`, w
 
 Auth's local provider requires explicit development variables and a development build; production exposes only the existing four providers. Local settings are documented in Auth's `DEVELOPMENT.md`.
 
-Changelog candidate: Add Elephant Flight, app-based easy payments, and opt-in music history with compact music widgets.
+## Live-reaction follow-up
+
+After the [second browser-posted notice](https://misskey.grid-space.io/notes/aunq5xb7ka3c05b2), GridSpace Web alone was updated to `2026.11.1-grid-space.37`, source `53c5b7ce9df343cda4c2d2d1b4d4f6018b7e599c`, image `codex-gridspace:reactions-53c5b7ce9d`. The game worker remains on `10aa6ad1f3`. Bank and Auth retain the versions above.
+
+- PASS: 41 backend and 16 frontend tests, including live Redis concurrency/expiry, stale song IDs, notification failure/retry, and GET responses starting both before and during a reaction POST. SDK regeneration, backend source types, changed-file lint, SPDX and locale safety passed. The new story and test fixtures' type errors were corrected in `53c5b7ce9d`; broad typechecking still reports unrelated baseline diagnostics.
+- PASS: local browser added and removed a reaction to actual Last.fm playback and observed the song transition. Production browser verified the new action beside sharing and opened/closed its emoji picker. No reaction was sent to another production user during verification.
+- PASS: Web is healthy with zero restarts. Worker, database, Redis and peer-proxy container identities are unchanged. No migration was required. The local HTTP API reports `.37` and the new response fields. An external command-line HTTP probe was blocked by the edge with 403; public access was verified in Chrome instead.
+- Recovery: fresh verified PostgreSQL custom dump (107,012,653 bytes, SHA256 `8b442dea1309b95cf4e72c4d11eb97e1cce2db053309a8cb5fa6084dcde1d3c5`), original Compose/configuration and container inspection are in `/home/neo/misskey/backups/20261212-now-playing-reactions`. Rollback Web to `codex-gridspace:release-10aa6ad1f3`; no data/schema rollback is needed. Build artifacts: `C:/Users/neo/.codex/tmp/releases/20261212-now-playing-reactions`.
+
+Live reactions do not create listening-history entries. Their Redis state expires when playback is no longer observed, and local custom emoji restrictions apply. Paired-server playback remains shareable but is not reactable in this release.
+
+Changelog candidate: Add Elephant Flight, app-based easy payments, and opt-in music history with compact music widgets and live playback reactions.
