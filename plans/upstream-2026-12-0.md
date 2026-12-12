@@ -10,7 +10,7 @@ The root version uses the fork suffix; the public SDK retains the upstream SDK v
 
 - PASS: dependency installation with Node 26.13.1 and pnpm 12.24.0, backend source typecheck, API/SDK regeneration (no public schema changes), focused API/Vue review, changed-file lint and SPDX.
 - PASS: both fork and upstream paginator regression suites (18 tests); imported backend unit coverage (176 tests per fork after adapting fixtures). G additionally passes 31 game tests and Redis notification adapter tests.
-- BASELINE: the optional full frontend suite fails the unchanged home-page fixture's missing music preference mock on both forks; G additionally retains the two previously documented raw-template/non-null-assertion fixture failures. Remaining frontend tests pass. Full frontend/test typechecking has existing diagnostics outside this integration. Production builds and migration checks are recorded separately before deployment.
+- BASELINE: the optional full frontend suite fails the unchanged home-page fixture's missing music preference mock on both forks; G additionally retains the two previously documented raw-template/non-null-assertion fixture failures. Remaining frontend tests pass. Full frontend typechecking retains diagnostics in unchanged fork code. The optional backend test-project typecheck also reports fixture/dependency diagnostics (including Smithy mock type incompatibilities); these were not all verified against the old lockfile. Backend production source typechecking passes. Production builds and migration checks are recorded separately before deployment.
 - Upstream-only translations: the shipping helper flags seven non-Japanese locale files because it has no upstream-merge exemption. Six exactly match the upstream tag; en-US also preserves the fork's pre-existing `morse` key. No translations were manually written or changed.
 - The only imported migration is the upstream `TruncateUserEmojis1796020350111`. It deduplicates and caps over-limit profile emoji caches at 128; its down method cannot reconstruct removed cache entries. Existing migration files are unchanged. Fresh full production backups are retained privately before application; restored databases are used for rehearsal. RESP2 remains the default Redis protocol.
 
@@ -19,3 +19,17 @@ The root version uses the fork suffix; the public SDK retains the upstream SDK v
 Private local evidence: `C:/Users/neo/.codex/tmp/releases/20261212-upstream`. Remote snapshots: `/home/neo/misskey/backups/20261212-upstream`. Preserve each previous Web image and G's previous game worker image. Only replace application services; keep databases, Redis, peer proxies, uploads, configuration and payment settings. Verify health and runtime version after each switch. An application rollback can retain the upstream emoji-cache migration; do not run a destructive database restore during normal rollback.
 
 Changelog candidate: Update to Misskey 2026.12.0 while retaining fork features.
+
+## Production rollout, 2026-12-12 JST
+
+The [AI Nevi maintenance notice](https://misskey.grid-space.io/notes/auo2a8fntdek214r) was posted and verified in Chrome as `@kokoa` before deployment. R was updated first, followed by G Web and its separate game worker. G admission was paused with zero active paid games and restored afterward. Current stakes, reward rates, application credentials and all other game policy fields were preserved; no participation fee was charged for verification.
+
+Released source: `a02ececb645ab55c28d03c4313d4b246e3fdd84f`. Runtime image: `codex-misskey-upstream:2026.12.0-grid-space.0`. The root package and compiled metadata both report `2026.12.0-grid-space.0`. Local and transferred images have identical filesystem layers and runtime configuration; old Docker's extra unset/false defaults were normalized for comparison. Both public sites render, loopback HTTP returns 200, all updated containers are healthy and restart counts are zero. Existing database, Redis and peer-proxy container identities remain unchanged. Only application images and explicit telemetry version values in Compose changed.
+
+The production migration preserved the user count and a hash of every non-emoji-cache user field before/after (8969 rows). Both databases had zero over-limit emoji caches, so this imported migration required no cache truncation. Full PostgreSQL backups (117,229,601 bytes) were saved and fully decoded before switching.
+
+PASS: full production-data restore and migration rehearsal; zero pending schema DDL. The tagged GitHub Actions Docker publication succeeded. The entry screen renders the existing 100/200/500 difficulty choices and currently saved reward rates. The bank widget, music cards and linked notifications render after rollout.
+
+Published release: https://github.com/katteni-kaihatu/misskey/releases/tag/2026.12.0-grid-space.0
+
+Rollback: restore only the prior application image references from the private Compose snapshot, retain any intentional later configuration changes, and recreate the affected application services. Previous images are retained as `upstream-rollback-<site>-web:20261212` and G additionally has `upstream-rollback-g-bubble-worker:20261212`. The imported migration need not be reverted for application rollback. The legacy December 6 rollback tags were retained at their original image IDs.
