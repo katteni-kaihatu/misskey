@@ -186,10 +186,14 @@ describe('Last.fm now playing', () => {
 		await vi.advanceTimersByTimeAsync(5000);
 		const stopped = instance.getTrack('Alice');
 		await vi.advanceTimersByTimeAsync(250);
-		expect(await stopped).toBeNull();
+		expect(await stopped).toEqual(parseNowPlaying(response));
+		await vi.advanceTimersByTimeAsync(30_000);
+		const expired = instance.getTrack('Alice');
+		await vi.advanceTimersByTimeAsync(250);
+		expect(await expired).toBeNull();
 	});
 
-	test('clears an expired song if Last.fm fails', async () => {
+	test('bridges upstream failures without extending the last confirmed song indefinitely', async () => {
 		vi.useFakeTimers();
 		const { instance, getJson } = service();
 		const first = instance.getTrack('alice');
@@ -199,8 +203,64 @@ describe('Last.fm now playing', () => {
 		getJson.mockRejectedValue(new Error('upstream unavailable'));
 		const failed = instance.getTrack('alice');
 		await vi.advanceTimersByTimeAsync(250);
-		expect(await failed).toBeNull();
+		expect(await failed).toEqual(parseNowPlaying(response));
+		await vi.advanceTimersByTimeAsync(25_000);
+		const expired = instance.getTrack('alice');
+		await vi.advanceTimersByTimeAsync(250);
+		expect(await expired).toBeNull();
 		expect(await instance.getTrack('alice')).toBeNull();
+	});
+
+	test('updates immediately to a different confirmed song after a brief empty result', async () => {
+		vi.useFakeTimers();
+		const { instance, getJson } = service();
+		const first = instance.getTrack('alice');
+		await vi.advanceTimersByTimeAsync(250);
+		await first;
+		getJson.mockResolvedValue({ recenttracks: { track: [] } });
+		await vi.advanceTimersByTimeAsync(5000);
+		const gap = instance.getTrack('alice');
+		await vi.advanceTimersByTimeAsync(250);
+		expect(await gap).toEqual(parseNowPlaying(response));
+		getJson.mockResolvedValue({ recenttracks: { track: [{ ...song, name: 'Next song' }] } });
+		await vi.advanceTimersByTimeAsync(5000);
+		const changed = instance.getTrack('alice');
+		await vi.advanceTimersByTimeAsync(250);
+		expect(await changed).toMatchObject({ title: 'Next song' });
+	});
+
+	test('retains a recently confirmed song while a slow request warms the next song', async () => {
+		vi.useFakeTimers();
+		const { instance, getJson } = service();
+		const first = instance.getTrack('alice');
+		await vi.advanceTimersByTimeAsync(250);
+		await first;
+		await vi.advanceTimersByTimeAsync(5000);
+		let resolve!: (value: unknown) => void;
+		getJson.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+		const slow = instance.getTrack('alice');
+		await vi.advanceTimersByTimeAsync(1500);
+		expect(await slow).toEqual(parseNowPlaying(response));
+		resolve({ recenttracks: { track: [{ ...song, name: 'Next song' }] } });
+		await vi.advanceTimersByTimeAsync(250);
+		expect(await instance.getTrack('alice')).toMatchObject({ title: 'Next song' });
+	});
+
+	test('bounds held playback during rate-limit backoff and isolates other users', async () => {
+		vi.useFakeTimers();
+		const { instance, getJson } = service();
+		const first = instance.getTrack('alice');
+		await vi.advanceTimersByTimeAsync(250);
+		await first;
+		await vi.advanceTimersByTimeAsync(5000);
+		getJson.mockResolvedValue({ error: 29 });
+		const limited = instance.getTrack('alice');
+		await vi.advanceTimersByTimeAsync(250);
+		expect(await limited).toEqual(parseNowPlaying(response));
+		expect(await instance.getTrack('bob')).toBeNull();
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(await instance.getTrack('alice')).toBeNull();
+		expect(getJson).toHaveBeenCalledTimes(2);
 	});
 
 	test('bounds a cold batch response even when Last.fm stalls, then warms the cache', async () => {

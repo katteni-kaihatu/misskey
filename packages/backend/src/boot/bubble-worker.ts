@@ -8,16 +8,25 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import pg from 'pg';
 import { Redis } from 'ioredis';
 import { DropAndFusionGame } from 'misskey-bubble-game';
+import { replayFlight } from 'misskey-bubble-game/flight.js';
 import { loadConfig } from '../config.js';
 import { ChallengeEngine } from '../core/bubble-challenge/engine.js';
 import { GlobalEventService } from '../core/GlobalEventService.js';
 import { challengeGameModes, defaultChallengeSettings } from '../core/bubble-challenge/contracts.js';
+import { flightReward, flightTerms, flightTiers } from '../core/bubble-challenge/flight.js';
+import type { FlightTerms } from '../core/bubble-challenge/flight.js';
 import type { ChallengeInput } from '../core/bubble-challenge/engine.js';
 import type { ChallengeGameMode, ChallengeSettings } from '../core/bubble-challenge/contracts.js';
 
 type Phase = 'pending' | 'playing' | 'settling' | 'settled' | 'refunding' | 'refunded' | 'expired';
 type BankPayment = { id: string; status: string; payout: number | null; rewardLimit: number; expiresAt: string };
 type Stored = {
+	authorization?: { id: string | null; ready: boolean; remaining: number; perPaymentLimit: number; accountName: string | null };
+	authorizationUrl?: string;
+	authorizationRequest?: { reference: string; amount: number; authorizationId: string | null; expiresAt?: string };
+	authorizationCheckedAt?: number;
+	/** 賭けて遊ぶ飛行ゲームの試合。未指定はバブルチャレンジ。 */
+	flight?: FlightTerms & { score: number; proof?: { frame: number; flaps: number[] } };
 	gameMode?: ChallengeGameMode;
 	paymentTitle?: string;
 	paymentDescription?: string;
@@ -51,6 +60,11 @@ const userLocks = new Map<string, Promise<unknown>>();
 const queuedCommands = new Map<string, number>();
 const lastSync = new Map<string, number>();
 
+/** 試合が存在しない、または本人・このゲームのものではない。一時的な失敗と区別して画面へ伝える。 */
+class NotFoundError extends Error {
+	constructor() { super('この試合は見つかりません。'); }
+}
+
 class BankError extends Error {
 	constructor(public readonly status: number) { super('銀行との通信を再試行しています。'); }
 }
@@ -83,11 +97,55 @@ async function persist(live: Live) {
 	live.savedAt = Date.now();
 }
 
+function paymentUrl(data: Stored) {
+	if (data.phase !== 'pending' || !data.paymentId) return null;
+	const url = new URL(data.paymentTitle ? '/payment' : '/game-payment', data.policy.bankPageUrl);
+	url.searchParams.set('id', data.paymentId);
+	return url.href;
+}
+
+function serializeAuthorization(data: Stored) {
+	return {
+		authorizationUrl: data.phase === 'pending' ? data.authorizationUrl ?? null : null,
+		authorization: data.phase === 'pending' && data.authorization ? { id: data.authorization.id, ready: data.authorization.ready, remaining: data.authorization.remaining, perPaymentLimit: data.authorization.perPaymentLimit, accountName: data.authorization.accountName } : null,
+	};
+}
+
+function serializeFlight(live: Live) {
+	const data = live.data;
+	const flight = data.flight!;
+	return {
+		id: live.id, seed: data.phase === 'pending' || data.phase === 'expired' ? '' : data.seed, phase: data.phase, stake: data.stake, level: flight.level, unit: flight.unit, rewardLimit: flight.rewardLimit,
+		score: flight.score, earned: data.phase === 'refunded' ? data.stake : flightReward(flight, flight.score),
+		paymentUrl: paymentUrl(data), lastError: data.lastError,
+		...serializeAuthorization(data),
+	};
+}
+
+async function paymentAuthorization<T>(live: Live, path: string, body?: unknown): Promise<T> {
+	const response = await fetch(`${live.data.policy.bankApiUrl.replace(/\/$/, '')}${path}`, {
+		method: body === undefined ? 'GET' : 'POST',
+		headers: { Authorization: `Bearer ${live.data.apiKey}`, 'Content-Type': 'application/json' },
+		...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(10000),
+	});
+	if (!response.ok) {
+		const result = await response.json().catch(() => null) as { message?: string } | null;
+		if (result?.message === 'PAYMENT_AUTHORIZATION_LIMIT_EXCEEDED') throw new Error('支払い許可の残り枠が不足しています。枠を追加してください。');
+		if (result?.message === 'PAYMENT_AUTHORIZATION_REQUIRED') throw new Error('銀行で支払い許可を確認してください。');
+		throw new BankError(response.status);
+	}
+	return await response.json() as T;
+}
+
+async function refreshAuthorization(live: Live) {
+	if (!live.data.paymentId || live.data.phase !== 'pending') return;
+	live.data.authorization = await paymentAuthorization<NonNullable<Stored['authorization']>>(live, `/payments/${live.data.paymentId}/authorization`);
+	live.data.authorizationCheckedAt = Date.now();
+}
+
 function serialize(live: Live, includeReplay = false) {
 	const data = live.data;
 	const snapshot = live.engine?.snapshot() ?? data.snapshot ?? { annihilations: 0, fragments: 0, earned: 0, score: 0, maxCombo: 0, frame: 0, sequence: 0, next: [], hold: null, bodies: [] };
-	const url = new URL(data.paymentTitle ? '/payment' : '/game-payment', data.policy.bankPageUrl);
-	if (data.paymentId) url.searchParams.set('id', data.paymentId);
 	return {
 		id: live.id, gameMode: data.gameMode ?? 'normal', gameVersion: data.version, phase: data.phase, stake: data.stake, rewardMultiplier: data.policy.rewardMultiplier,
 		fragmentCap: Math.floor(data.stake * data.policy.fragmentPercent / 100), ...snapshot,
@@ -98,14 +156,15 @@ function serialize(live: Live, includeReplay = false) {
 		bonusUnits: live.engine?.bonusUnits ?? data.snapshot?.bonusUnits ?? 0,
 		bonusAmount: live.engine?.bonusAmount ?? data.snapshot?.bonusAmount ?? 0,
 		...(data.phase === 'refunded' ? { earned: data.stake } : {}),
-		paymentUrl: data.phase === 'pending' && data.paymentId ? url.href : null,
+		paymentUrl: paymentUrl(data),
+		...serializeAuthorization(data),
 		lastError: data.lastError,
 		...(includeReplay && data.phase !== 'pending' && data.phase !== 'expired' ? { replay: { seed: data.seed, frame: snapshot.frame, inputs: live.engine?.inputs ?? data.inputs } } : {}),
 	};
 }
 
 function publishState(live: Live) {
-	if (live.publishing || Date.now() - (live.publishedAt ?? 0) < 100) return;
+	if (live.data.flight || live.publishing || Date.now() - (live.publishedAt ?? 0) < 100) return;
 	const state = serialize(live);
 	const json = JSON.stringify(state);
 	if (json === live.publishedState) return;
@@ -120,7 +179,7 @@ async function finish(live: Live, refund = false) {
 	if (['settled', 'refunded', 'expired'].includes(live.data.phase)) return;
 	// Freeze the payout intent before contacting the bank. A retry can never turn a reward into a refund.
 	if (!live.data.settlement) {
-		const amount = live.engine?.earned ?? live.data.snapshot?.earned ?? 0;
+		const amount = live.data.flight ? flightReward(live.data.flight, live.data.flight.score) : live.engine?.earned ?? live.data.snapshot?.earned ?? 0;
 		const bonusCount = live.data.version >= 6 ? live.engine?.bonusUnits ?? live.data.snapshot?.bonusUnits ?? 0 : live.engine?.bonusPairs ?? live.data.snapshot?.bonusPairs ?? 0;
 		live.data.settlement = { refund, amount, ...(live.data.version >= 5 ? { baseAmount: live.engine?.baseEarned ?? amount - (live.data.snapshot?.bonusAmount ?? 0), bonusCount } : {}) };
 	}
@@ -151,7 +210,8 @@ async function finish(live: Live, refund = false) {
 
 async function restore(row: Row): Promise<Live> {
 	const live: Live = { ...row, engine: null, busy: false, savedAt: Date.now(), retryAt: 0 };
-	if (live.data.phase === 'playing') {
+	if (live.data.flight && live.data.phase === 'playing' && !live.data.flight.proof) live.data.phase = 'refunding';
+	if (live.data.phase === 'playing' && !live.data.flight) {
 		const engine = new ChallengeEngine(live.data.seed, live.data.stake, live.data.policy, live.data.gameMode ?? 'normal', live.data.version);
 		if (engine.game.GAME_VERSION !== live.data.version) {
 			engine.dispose();
@@ -169,25 +229,35 @@ async function restore(row: Row): Promise<Live> {
 	return live;
 }
 
-async function load(id: string, userId: string) {
+async function load(id: string, userId: string, flight = false) {
 	let live = sessions.get(id);
 	if (!live) {
 		const found = await db.query<Row>('SELECT id,"userId",data FROM bubble_game_session WHERE id=$1 AND "userId"=$2', [id, userId]);
-		if (!found.rows[0]) throw new Error('この試合は見つかりません。');
+		if (!found.rows[0]) throw new NotFoundError();
 		live = await restore(found.rows[0]);
 	}
-	if (live.userId !== userId) throw new Error('この試合は見つかりません。');
+	if (live.userId !== userId || !!live.data.flight !== flight) throw new NotFoundError();
 	return live;
 }
 
-async function create(userId: string, authId: string, stake: number, gameMode: ChallengeGameMode) {
+async function create(userId: string, authId: string, stake: number, gameMode: ChallengeGameMode, flight = false) {
 	const active = await db.query<Row>('SELECT id,"userId",data FROM bubble_game_session WHERE "userId"=$1 AND active=true', [userId]);
-	if (active.rows[0]) return load(active.rows[0].id, userId);
+	if (active.rows[0]) {
+		// 同時に進められる試合は1人1つ。別のゲームの試合を黙って返さない。
+		if (!!active.rows[0].data.flight !== flight) throw new Error('別のゲームの試合が進行中です。先にそちらを終了してください。');
+		return load(active.rows[0].id, userId, flight);
+	}
 	const current = await settings();
-	if (!current.policy.enabled || !current.apiKey) throw new Error('チャレンジは現在受け付けていません。');
-	if (!current.policy.stakes.includes(stake)) throw new Error('参加額を選び直してください。');
+	const terms = flight ? flightTerms(current.policy, stake) : null;
+	if (!(flight ? current.policy.flightEnabled : current.policy.enabled) || !current.apiKey) throw new Error('チャレンジは現在受け付けていません。');
+	if (flight ? !terms : !current.policy.stakes.includes(stake)) throw new Error('参加額を選び直してください。');
 	const id = randomUUID();
-	const data: Stored = {
+	const data: Stored = terms ? {
+		phase: 'pending', stake, flight: { ...terms, score: 0, proof: { frame: 0, flaps: [] } }, seed: randomBytes(32).toString('hex'), policy: current.policy, apiKey: current.apiKey,
+		paymentTitle: 'ぞうフライト',
+		paymentDescription: `やぐらを1個通過するごとに${terms.unit}🐘（最大${terms.rewardLimit}🐘）。墜落するか、やめた時点の通過数で精算します。報酬は終了後にまとめて入金します。`,
+		authId, paymentId: null, frame: 0, inputs: [], version: 1, lastSeen: Date.now(), lastError: null,
+	} : {
 		phase: 'pending', stake, gameMode, seed: randomBytes(32).toString('hex'), policy: current.policy, apiKey: current.apiKey,
 		paymentTitle: `バブルチャレンジ (${gameMode.toUpperCase()})`,
 		paymentDescription: `最大バブルの対消滅ごとに${stake}🐘（最大${current.policy.rewardMultiplier}回）。🐘の出現率は${current.policy.bonusChancePercent}％で、最初に触れたバブルを消します。消した大きさに応じて${Math.floor(stake / 100)}〜${Math.floor(stake / 100) * 10}🐘を獲得します。報酬は終了後にまとめて入金します。`,
@@ -208,7 +278,7 @@ async function ensurePayment(live: Live) {
 		payment = await bank(data, '', {
 			reference: live.id, payerAuthId: data.authId, stake: data.stake,
 			...(data.paymentTitle ? { title: data.paymentTitle, description: data.paymentDescription } : {}),
-			rewardLimit: data.stake * data.policy.rewardMultiplier + (data.version < 5 ? Math.floor(data.stake * data.policy.fragmentPercent / 100) : 0),
+			rewardLimit: data.flight ? data.flight.rewardLimit : data.stake * data.policy.rewardMultiplier + (data.version < 5 ? Math.floor(data.stake * data.policy.fragmentPercent / 100) : 0),
 			...(data.version >= 5 ? { bonusPercent: data.version >= 7 ? 1 : data.version >= 6 ? 5 : 25 } : {}),
 		});
 	} catch (error) {
@@ -240,7 +310,7 @@ async function poll(live: Live, foreground = true) {
 			if (!live.data.paidSeenAt) { live.data.paidSeenAt = Date.now(); await persist(live); }
 			if (foreground) {
 				await bank(live.data, `/${live.data.paymentId}/start`, {});
-				live.engine = new ChallengeEngine(live.data.seed, live.data.stake, live.data.policy, live.data.gameMode ?? 'normal', live.data.version);
+				if (!live.data.flight) live.engine = new ChallengeEngine(live.data.seed, live.data.stake, live.data.policy, live.data.gameMode ?? 'normal', live.data.version);
 				live.data.phase = 'playing';
 				live.data.clockFrame = 0;
 				live.data.clockAt = Date.now();
@@ -256,9 +326,89 @@ async function poll(live: Live, foreground = true) {
 	}
 }
 
+async function handlePaymentAuthorization(live: Live, body: Record<string, unknown>) {
+	if (live.data.phase === 'pending') {
+		if (!live.data.authorizationCheckedAt || Date.now() - live.data.authorizationCheckedAt > 15000 || body.action === 'pay' || body.action === 'authorize') await refreshAuthorization(live);
+		if (body.action === 'pay') {
+			if (typeof body.authorizationId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.authorizationId)) throw new Error('支払い許可を再確認してください。');
+			try {
+				await paymentAuthorization(live, `/payments/${live.data.paymentId}/approve-with-authorization`, { authorizationId: body.authorizationId });
+			} catch (error) {
+				await refreshAuthorization(live).catch(() => {});
+				throw error;
+			}
+			await poll(live);
+		}
+		if (body.action === 'authorize') {
+			if (!Number.isSafeInteger(body.additionalAmount) || Number(body.additionalAmount) < 1 || Number(body.additionalAmount) > 1000000) throw new Error('追加する許可枠を確認してください。');
+			const amount = body.additionalAmount as number;
+			const grant = live.data.authorization;
+			const authorizationId = grant && grant.perPaymentLimit >= live.data.stake ? grant.id : null;
+			if (!live.data.authorizationRequest || live.data.authorizationRequest.amount !== amount || live.data.authorizationRequest.authorizationId !== authorizationId ||
+				(live.data.authorizationRequest.expiresAt && Date.parse(live.data.authorizationRequest.expiresAt) <= Date.now())) {
+				live.data.authorizationRequest = { reference: randomUUID(), amount, authorizationId };
+				await persist(live);
+			}
+			const result = await paymentAuthorization<{ confirmationUrl: string; expiresAt: string }>(live, '/payment-authorizations/requests', {
+				reference: live.data.authorizationRequest.reference, paymentId: live.data.paymentId, additionalAmount: amount,
+				...(authorizationId ? { authorizationId } : {}), perPaymentLimit: Math.max(500, live.data.stake), validDays: 30,
+			});
+			live.data.authorizationUrl = result.confirmationUrl;
+			live.data.authorizationRequest.expiresAt = result.expiresAt;
+			await persist(live);
+		}
+	}
+	if (body.action === 'cancel' && live.data.phase === 'pending') {
+		// 未払いのまま参加をやめる。銀行側で支払い済みだったときは、そのまま開始へ進める。
+		const payment = live.data.paymentId ? await bank(live.data, `/${live.data.paymentId}/cancel`, {}) : null;
+		if (!payment || payment.status === 'CANCELLED') await expire(live); else await poll(live);
+	}
+}
+
+async function handleFlight(body: Record<string, unknown>, userId: string) {
+	const current = await settings();
+	const reply = (live: Live | null) => ({
+		enabled: current.policy.flightEnabled && !!current.apiKey, rewardMultiplier: current.policy.flightRewardMultiplier,
+		tiers: flightTiers(current.policy), session: live ? serializeFlight(live) : null,
+	});
+	if (body.action === 'config') return reply(null);
+	let live: Live;
+	if (body.action === 'create') {
+		if (typeof body.authId !== 'string' || !body.authId || body.authId.length > 128 || !Number.isSafeInteger(body.stake)) throw new Error('連携アカウントまたは参加額を確認してください。');
+		live = await create(userId, body.authId, body.stake as number, 'normal', true);
+	} else {
+		if (typeof body.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.id)) throw new Error('試合IDが正しくありません。');
+		live = await load(body.id, userId, true);
+	}
+	if (live.busy) {
+		if (body.action === 'poll' || body.action === 'create') return reply(live);
+		throw new Error('試合情報を同期しています。');
+	}
+	live.busy = true;
+	try {
+		if (body.action === 'poll' || body.action === 'create') await poll(live);
+		await handlePaymentAuthorization(live, body);
+		if ((body.action === 'progress' || body.action === 'finish') && live.data.phase === 'playing') {
+			if (!live.data.flight!.proof) { await finish(live, true); return reply(live); }
+			if (body.frame !== undefined || body.flaps !== undefined || body.action === 'progress') {
+				const maxFrame = Math.floor((Date.now() - (live.data.clockAt ?? Date.now())) * 60 / 1000) + 120;
+				if (!Number.isSafeInteger(body.frame) || (body.frame as number) > maxFrame || !Array.isArray(body.flaps)) throw new Error('操作記録の時刻が正しくありません。');
+				const verified = replayFlight(live.data.seed, live.data.flight!.level, body.frame as number, body.flaps as number[], live.data.flight!.proof);
+				live.data.flight!.score = verified.score;
+				live.data.flight!.proof = { frame: verified.frame, flaps: [...verified.flaps] };
+			}
+			live.data.lastSeen = Date.now();
+			if (body.action === 'progress') await persist(live);
+		}
+		if (body.action === 'finish' && (live.data.phase === 'playing' || live.data.phase === 'settling')) await finish(live);
+		return reply(live);
+	} finally { live.busy = false; }
+}
+
 async function handle(body: Record<string, unknown>) {
 	const userId = String(body.userId ?? '');
 	if (!/^[a-zA-Z0-9]{1,32}$/.test(userId)) throw new Error('認証情報が正しくありません。');
+	if (body.game === 'flight') return handleFlight(body, userId);
 	if (body.action === 'sync') {
 		if (Date.now() - (lastSync.get(userId) ?? 0) < 250) throw new Error('操作記録を同期しています。');
 		lastSync.set(userId, Date.now());
@@ -283,6 +433,7 @@ async function handle(body: Record<string, unknown>) {
 	live.busy = true;
 	try {
 		if (body.action === 'poll' || body.action === 'resume' || body.action === 'create' || body.action === 'heartbeat') await poll(live);
+		await handlePaymentAuthorization(live, body);
 		if (body.action === 'resume' && live.data.phase === 'playing') {
 			// Existing paid games switch at their last verified frame, without charging again.
 			if (!live.data.clientDriven || live.data.clockAt === undefined) {
@@ -324,7 +475,13 @@ for (const row of (await db.query<Row>('SELECT id,"userId",data FROM bubble_game
 const timer = setInterval(() => {
 	for (const live of sessions.values()) {
 		if (live.busy) continue;
-		if (live.data.phase === 'playing' && live.engine) {
+		if (live.data.phase === 'playing' && live.data.flight) {
+			// 報告が途絶えた飛行は、最後に届いた通過数で精算する。
+			if (Date.now() - live.data.lastSeen > live.data.policy.idleSeconds * 1000) {
+				live.busy = true;
+				void finish(live).catch(() => { live.retryAt = Date.now() + 10000; }).finally(() => { live.busy = false; });
+			}
+		} else if (live.data.phase === 'playing' && live.engine) {
 			if (!live.persistenceFailed && !live.data.clientDriven) live.engine.tick();
 			const done = live.engine.ended || Date.now() - live.data.lastSeen > live.data.policy.idleSeconds * 1000;
 			if (done || Date.now() - live.savedAt > 1000) {
@@ -354,7 +511,7 @@ const server = createServer(async (req, res) => {
 	if (req.method !== 'POST' || req.url !== '/command') { res.writeHead(404).end('{}'); return; }
 	try {
 		let raw = '';
-		for await (const chunk of req) { raw += chunk; if (Buffer.byteLength(raw) > 32768) throw new Error('Request too large'); }
+		for await (const chunk of req) { raw += chunk; if (Buffer.byteLength(raw) > 65536) throw new Error('Request too large'); }
 		const body = JSON.parse(raw) as Record<string, unknown>;
 		const user = String(body.userId);
 		if ((queuedCommands.get(user) ?? 0) >= 4) throw new Error('試合情報を同期しています。');
@@ -368,7 +525,7 @@ const server = createServer(async (req, res) => {
 			if (userLocks.get(user) === next) userLocks.delete(user);
 		}
 	} catch (error) {
-		res.writeHead(400).end(JSON.stringify({ error: error instanceof Error && !/sql|password|token|postgres/i.test(error.message) ? error.message : '試合情報を確認できませんでした。' }));
+		res.writeHead(400).end(JSON.stringify({ notFound: error instanceof NotFoundError, error: error instanceof Error && !/sql|password|token|postgres/i.test(error.message) ? error.message : '試合情報を確認できませんでした。' }));
 	}
 });
 server.requestTimeout = 15000;

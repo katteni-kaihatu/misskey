@@ -1242,7 +1242,8 @@ export type paths = {
          * bubble-game/challenge
          * @description No description provided.
          *
-         *     **Credential required**: *Yes* / **Permission**: *write:account*
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes*
          */
         post: operations['bubble-game___challenge'];
     };
@@ -2264,6 +2265,25 @@ export type paths = {
          *     **Credential required**: *Yes* / **Permission**: *write:flash*
          */
         post: operations['flash___update'];
+    };
+    '/flight-game/challenge': {
+        /**
+         * flight-game/challenge
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes*
+         */
+        post: operations['flight-game___challenge'];
+    };
+    '/flight-game/challenge-history': {
+        /**
+         * flight-game/challenge-history
+         * @description No description provided.
+         *
+         *     **Credential required**: *No*
+         */
+        post: operations['flight-game___challenge-history'];
     };
     '/following/create': {
         /**
@@ -3556,6 +3576,69 @@ export type paths = {
          *     **Credential required**: *Yes*
          */
         post: operations['miauth___gen-token'];
+    };
+    '/music-history/delete': {
+        /**
+         * music-history/delete
+         * @description Music listening history: delete.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:account*
+         */
+        post: operations['music-history___delete'];
+    };
+    '/music-history/list': {
+        /**
+         * music-history/list
+         * @description Music listening history: list.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *read:account*
+         */
+        post: operations['music-history___list'];
+    };
+    '/music-history/reactions/create': {
+        /**
+         * music-history/reactions/create
+         * @description Music listening history: reactions/create.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:reactions*
+         */
+        post: operations['music-history___reactions___create'];
+    };
+    '/music-history/reactions/delete': {
+        /**
+         * music-history/reactions/delete
+         * @description Music listening history: reactions/delete.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:reactions*
+         */
+        post: operations['music-history___reactions___delete'];
+    };
+    '/music-history/settings': {
+        /**
+         * music-history/settings
+         * @description Music listening history: settings.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *read:account*
+         */
+        post: operations['music-history___settings'];
+    };
+    '/music-history/settings/update': {
+        /**
+         * music-history/settings/update
+         * @description Music listening history: settings/update.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:account*
+         */
+        post: operations['music-history___settings___update'];
+    };
+    '/music-history/show': {
+        /**
+         * music-history/show
+         * @description Music listening history: show.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *read:account*
+         */
+        post: operations['music-history___show'];
     };
     '/mute/create': {
         /**
@@ -8527,6 +8610,12 @@ export interface operations {
                         /** @default 2 */
                         bonusChancePercent: number;
                         idleSeconds: number;
+                        flightEnabled?: boolean;
+                        flightTiers?: {
+                            stake: number;
+                            percent: number;
+                        }[];
+                        flightRewardMultiplier?: number;
                     };
                     apiKey?: string;
                     clearApiKey?: boolean;
@@ -8553,6 +8642,12 @@ export interface operations {
                             /** @default 2 */
                             bonusChancePercent: number;
                             idleSeconds: number;
+                            flightEnabled: boolean;
+                            flightTiers: {
+                                stake: number;
+                                percent: number;
+                            }[];
+                            flightRewardMultiplier: number;
                         };
                         apiKeyConfigured: boolean;
                         connection: string | null;
@@ -16802,7 +16897,9 @@ export interface operations {
             content: {
                 'application/json': {
                     /** @enum {string} */
-                    action: 'config' | 'create' | 'poll' | 'resume' | 'sync' | 'input' | 'finish';
+                    action: 'config' | 'create' | 'poll' | 'resume' | 'sync' | 'input' | 'finish' | 'pay' | 'authorize' | 'cancel';
+                    additionalAmount?: number;
+                    authorizationId?: string;
                     id?: string;
                     stake?: number;
                     /**
@@ -16847,6 +16944,12 @@ export interface operations {
                             /** @default 2 */
                             bonusChancePercent: number;
                             idleSeconds: number;
+                            flightEnabled: boolean;
+                            flightTiers: {
+                                stake: number;
+                                percent: number;
+                            }[];
+                            flightRewardMultiplier: number;
                         };
                         session: {
                             id: string;
@@ -16884,6 +16987,14 @@ export interface operations {
                                 }[];
                             };
                             paymentUrl: string | null;
+                            authorizationUrl: string | null;
+                            authorization: {
+                                id: string | null;
+                                ready: boolean;
+                                remaining: number;
+                                perPaymentLimit: number;
+                                accountName: string | null;
+                            } | null;
                             lastError: string | null;
                             hold: number | null;
                             next: number[];
@@ -25032,6 +25143,184 @@ export interface operations {
             };
             /** @description Too many requests */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'flight-game___challenge': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** @enum {string} */
+                    action: 'config' | 'create' | 'poll' | 'cancel' | 'progress' | 'finish' | 'pay' | 'authorize';
+                    additionalAmount?: number;
+                    authorizationId?: string;
+                    id?: string;
+                    stake?: number;
+                    score?: number;
+                    frame?: number;
+                    flaps?: number[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        enabled: boolean;
+                        rewardMultiplier: number;
+                        tiers: {
+                            stake: number;
+                            percent: number;
+                        }[];
+                        session: {
+                            id: string;
+                            seed: string;
+                            /** @enum {string} */
+                            phase: 'pending' | 'playing' | 'settling' | 'settled' | 'refunding' | 'refunded' | 'expired';
+                            stake: number;
+                            level: number;
+                            unit: number;
+                            rewardLimit: number;
+                            score: number;
+                            earned: number;
+                            paymentUrl: string | null;
+                            authorizationUrl: string | null;
+                            authorization: {
+                                id: string | null;
+                                ready: boolean;
+                                remaining: number;
+                                perPaymentLimit: number;
+                                accountName: string | null;
+                            } | null;
+                            lastError: string | null;
+                        } | null;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'flight-game___challenge-history': {
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        /** Format: uuid */
+                        id: string;
+                        user: components['schemas']['UserLite'];
+                        stake: number;
+                        earned: number;
+                        net: number;
+                        score: number;
+                        level: number | null;
+                    }[];
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -38541,6 +38830,574 @@ export interface operations {
             };
             /** @description I'm Ai */
             418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'music-history___delete': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** Format: misskey:id */
+                    entryId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (without any results) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'music-history___list': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /**
+                     * @default global
+                     * @enum {string}
+                     */
+                    mode?: 'global' | 'following';
+                    /** @default 10 */
+                    limit?: number;
+                    /** Format: misskey:id */
+                    untilId?: string;
+                    /** Format: misskey:id */
+                    sinceId?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        /** Format: id */
+                        id: string;
+                        /** Format: date-time */
+                        playedAt: string;
+                        user: components['schemas']['UserLite'];
+                        track: {
+                            title: string;
+                            artist: string;
+                            /** Format: url */
+                            url: string;
+                            album?: string | null;
+                            /** Format: url */
+                            imageUrl?: string | null;
+                        };
+                        /** @enum {string} */
+                        visibility: 'public' | 'followers';
+                        reactions: {
+                            [key: string]: number;
+                        };
+                        myReaction: string | null;
+                    }[];
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'music-history___reactions___create': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** Format: misskey:id */
+                    entryId: string;
+                    reaction: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (without any results) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'music-history___reactions___delete': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** Format: misskey:id */
+                    entryId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (without any results) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'music-history___settings': {
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        /** @enum {string} */
+                        visibility: 'off' | 'public' | 'followers';
+                        lastFmConfigured: boolean;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'music-history___settings___update': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** @enum {string} */
+                    visibility: 'off' | 'public' | 'followers';
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        /** @enum {string} */
+                        visibility: 'off' | 'public' | 'followers';
+                        lastFmConfigured: boolean;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'music-history___show': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** Format: misskey:id */
+                    entryId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        /** Format: id */
+                        id: string;
+                        /** Format: date-time */
+                        playedAt: string;
+                        user: components['schemas']['UserLite'];
+                        track: {
+                            title: string;
+                            artist: string;
+                            /** Format: url */
+                            url: string;
+                            album?: string | null;
+                            /** Format: url */
+                            imageUrl?: string | null;
+                        };
+                        /** @enum {string} */
+                        visibility: 'public' | 'followers';
+                        reactions: {
+                            [key: string]: number;
+                        };
+                        myReaction: string | null;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

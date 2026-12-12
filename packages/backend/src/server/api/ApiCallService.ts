@@ -106,6 +106,11 @@ export class ApiCallService implements OnApplicationShutdown {
 		}, 1000 * 60 * 60);
 	}
 
+	/** ヘッダーに書けるのは印字可能な ASCII だけ。日本語などのメッセージは本文の JSON だけで返す。 */
+	#errorDescription(message: string): string {
+		return /^[\x20\x21\x23-\x5b\x5d-\x7e]*$/.test(message) ? `, error_description="${message}"` : '';
+	}
+
 	#sendApiError(reply: FastifyReply, err: ApiError): void {
 		let statusCode = err.httpStatusCode;
 		if (err.httpStatusCode === 401) {
@@ -121,12 +126,12 @@ export class ApiCallService implements OnApplicationShutdown {
 				this.logger.warn(`rate limit information has unexpected type ${typeof(err.info?.reset)}`);
 			}
 		} else if (err.kind === 'client') {
-			reply.header('WWW-Authenticate', `Bearer realm="Misskey", error="invalid_request", error_description="${err.message}"`);
+			reply.header('WWW-Authenticate', `Bearer realm="Misskey", error="invalid_request"${this.#errorDescription(err.message)}`);
 			statusCode = statusCode ?? 400;
 		} else if (err.kind === 'permission') {
 			// (ROLE_PERMISSION_DENIEDは関係ない)
 			if (err.code === 'PERMISSION_DENIED') {
-				reply.header('WWW-Authenticate', `Bearer realm="Misskey", error="insufficient_scope", error_description="${err.message}"`);
+				reply.header('WWW-Authenticate', `Bearer realm="Misskey", error="insufficient_scope"${this.#errorDescription(err.message)}`);
 			}
 			statusCode = statusCode ?? 403;
 		} else if (!statusCode) {

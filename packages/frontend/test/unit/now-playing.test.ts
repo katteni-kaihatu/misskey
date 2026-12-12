@@ -86,7 +86,7 @@ describe('shared music status', () => {
 		expect(misskeyApi).toHaveBeenCalledWith('users/now-playing', { userIds: ['alice', 'gridspace:peer'] }, undefined, expect.any(AbortSignal));
 	});
 
-	test('clears the song when playback stops or retrieval fails', async () => {
+	test('clears an explicit server stop immediately, buffers retrieval failures and clears revoked publication', async () => {
 		const current = shallowRef<User | null>(user());
 		const value = mount(current);
 		await vi.advanceTimersByTimeAsync(100);
@@ -98,11 +98,34 @@ describe('shared music status', () => {
 		expect(value()).toEqual(track);
 		vi.mocked(misskeyApi).mockRejectedValueOnce(new Error('offline'));
 		await vi.advanceTimersByTimeAsync(5000);
-		expect(value()).toBeNull();
+		expect(value()).toEqual(track);
 		current.value = user('alice', { hasMusicStatus: false });
 		await nextTick();
+		expect(value()).toBeNull();
 		await vi.advanceTimersByTimeAsync(5000);
 		expect(misskeyApi).toHaveBeenCalledTimes(4);
+	});
+
+	test('does not extend the grace period through repeated failed requests', async () => {
+		const value = mount(shallowRef<User | null>(user()));
+		await vi.advanceTimersByTimeAsync(100);
+		vi.mocked(misskeyApi).mockRejectedValue(new Error('offline'));
+		await vi.advanceTimersByTimeAsync(29_000);
+		expect(value()).toEqual(track);
+		await vi.advanceTimersByTimeAsync(6000);
+		expect(value()).toBeNull();
+	});
+
+	test('replaces a held song on the next successful response', async () => {
+		const value = mount(shallowRef<User | null>(user()));
+		await vi.advanceTimersByTimeAsync(100);
+		vi.mocked(misskeyApi).mockRejectedValueOnce(new Error('offline'));
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(value()).toEqual(track);
+		const next = { ...track, title: 'Next song' };
+		vi.mocked(misskeyApi).mockResolvedValue([{ userId: 'alice', track: next }]);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(value()).toEqual(next);
 	});
 
 	test('suppresses background polling and refreshes when visible again', async () => {

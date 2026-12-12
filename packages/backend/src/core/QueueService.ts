@@ -57,6 +57,9 @@ export const QUEUE_TYPES = [
 ] as const;
 
 const REPEATABLE_SYSTEM_JOB_DEF = [{
+	name: 'pollMusicHistory',
+	pattern: '*/15 * * * * *',
+}, {
 	name: 'tickCharts',
 	pattern: '55 * * * *',
 }, {

@@ -655,6 +655,15 @@ export const ROUTE_DEF = [{
 	component: page(() => import('@/pages/bubble-challenge.vue')),
 	loginRequired: true,
 }, {
+	path: '/elephant-flight',
+	component: page(() => import('@/pages/elephant-flight.vue')),
+	loginRequired: true,
+}, {
+	path: '/music-history',
+	component: page(() => import('@/pages/music-history.vue')),
+	query: { entry: 'entryId' },
+	loginRequired: true,
+}, {
 	path: '/reversi',
 	component: page(() => import('@/pages/reversi/index.vue')),
 	loginRequired: false,

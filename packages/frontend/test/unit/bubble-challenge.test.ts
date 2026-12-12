@@ -14,6 +14,7 @@ vi.mock('@/i.js', () => ({ $i: { id: 'testuser' } }));
 vi.mock('@/page.js', () => ({ definePage: vi.fn() }));
 vi.mock('@/utility/misskey-api.js', () => ({ misskeyApi: mocks.api }));
 vi.mock('@/os.js', () => ({ confirm: mocks.confirm, apiWithDialog: mocks.api, post: vi.fn() }));
+vi.mock('@/components/MkModal.vue', () => ({ default: { template: '<div><slot/></div>' } }));
 vi.mock('@/stream.js', () => ({ useStream: () => ({ useChannel: () => ({ send: mocks.send, on: (name: string, cb: (...args: any[]) => void) => mocks.channelHandlers.set(name, cb), dispose: mocks.dispose }), on: (name: string, cb: () => void) => mocks.streamHandlers.set(name, cb), off: vi.fn() }) }));
 vi.mock('@/components/MkButton.vue', async () => {
 	const { defineComponent, h } = await import('vue');

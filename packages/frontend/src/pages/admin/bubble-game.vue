@@ -19,6 +19,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<MkInput v-model="form.bonusChancePercent" type="number" :min="0" :max="100"><template #label>{{ i18n.ts._bubbleChallenge.elephantChance }}</template></MkInput>
 				<MkInfo>{{ i18n.ts._bubbleChallenge.elephantClearRules }}</MkInfo>
 				<MkInput v-model="form.idleSeconds" type="number" :min="30" :max="600"><template #label>{{ i18n.ts._bubbleChallenge.idleSeconds }}</template></MkInput>
+				<MkSwitch v-model="form.flightEnabled">{{ i18n.ts._elephantFlight.adminEnabled }}</MkSwitch>
+				<MkInput v-model="flightTiers"><template #label>{{ i18n.ts._elephantFlight.adminTiers }}</template><template #caption>{{ i18n.ts._elephantFlight.adminTiersDescription }}</template></MkInput>
+				<MkInput v-model="form.flightRewardMultiplier" type="number" :min="1" :max="10"><template #label>{{ i18n.ts._elephantFlight.adminMultiplier }}</template></MkInput>
 				<div class="_buttons"><MkButton primary :disabled="busy" @click="save">{{ i18n.ts.save }}</MkButton><MkButton :disabled="busy || !keyConfigured" @click="test">{{ i18n.ts._bubbleChallenge.testConnection }}</MkButton></div>
 				<MkInfo v-if="connection">{{ i18n.ts._bubbleChallenge.connected }}: {{ connection }}</MkInfo>
 			</template>
@@ -43,14 +46,18 @@ const apiKey = ref('');
 const clearKey = ref(false);
 const keyConfigured = ref(false);
 const stakes = ref('100, 200, 500');
+const flightTiers = ref('100:3, 200:5, 500:8');
+const formatTiers = (tiers: { stake: number; percent: number }[]) => tiers.map(tier => `${tier.stake}:${tier.percent}`).join(', ');
+const parseTiers = (text: string) => text.split(/[,、\s]+/).filter(Boolean).map(item => { const [stake, percent] = item.split(/[:：]/).map(Number); return { stake, percent }; });
 const busy = ref(false);
 const connection = ref('');
 watch(apiKey, value => { if (value) clearKey.value = false; });
-watch(clearKey, value => { if (value) { apiKey.value = ''; if (form.value) form.value.enabled = false; } });
+watch(clearKey, value => { if (value) { apiKey.value = ''; if (form.value) { form.value.enabled = false; form.value.flightEnabled = false; } } });
 onMounted(async () => {
 	const result = await misskeyApi('admin/bubble-game', { action: 'get' });
 	form.value = result.settings;
 	stakes.value = result.settings.stakes.join(', ');
+	flightTiers.value = formatTiers(result.settings.flightTiers);
 	keyConfigured.value = result.apiKeyConfigured;
 });
 
@@ -59,10 +66,11 @@ async function save() {
 	busy.value = true;
 	try {
 		const result = await os.apiWithDialog('admin/bubble-game', {
-			action: 'save', settings: { ...form.value, stakes: stakes.value.split(/[,、\s]+/).filter(Boolean).map(Number) },
+			action: 'save', settings: { ...form.value, stakes: stakes.value.split(/[,、\s]+/).filter(Boolean).map(Number), flightTiers: parseTiers(flightTiers.value) },
 			...(apiKey.value ? { apiKey: apiKey.value } : {}), clearApiKey: clearKey.value,
 		});
 		form.value = result.settings;
+		flightTiers.value = formatTiers(result.settings.flightTiers);
 		keyConfigured.value = result.apiKeyConfigured;
 		apiKey.value = '';
 		clearKey.value = false;

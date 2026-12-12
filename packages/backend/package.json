@@ -25,7 +25,7 @@
 		"eslint": "eslint --quiet \"{src,test-federation}/**/*.ts\"",
 		"lint": "pnpm typecheck && pnpm eslint",
 		"test": "pnpm build:unit && vitest --config vitest.config.unit.ts",
-		"test:bubble": "tsx --test test/bubble-engine.test.ts",
+		"test:bubble": "tsx --test test/bubble-engine.test.ts test/flight-challenge.test.ts",
 		"test:e2e": "pnpm build:e2e && vitest --config vitest.config.e2e.ts",
 		"test:fed": "vitest --config vitest.config.fed.ts",
 		"test-and-coverage": "pnpm build:unit && vitest --coverage --config vitest.config.unit.ts",

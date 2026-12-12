@@ -2213,6 +2213,9 @@ declare namespace entities {
         FlashShowResponse,
         FlashUnlikeRequest,
         FlashUpdateRequest,
+        FlightGameChallengeRequest,
+        FlightGameChallengeResponse,
+        FlightGameChallengeHistoryResponse,
         FollowingCreateRequest,
         FollowingCreateResponse,
         FollowingDeleteRequest,
@@ -2427,6 +2430,16 @@ declare namespace entities {
         MetaResponse,
         MiauthGenTokenRequest,
         MiauthGenTokenResponse,
+        MusicHistoryDeleteRequest,
+        MusicHistoryListRequest,
+        MusicHistoryListResponse,
+        MusicHistoryReactionsCreateRequest,
+        MusicHistoryReactionsDeleteRequest,
+        MusicHistorySettingsResponse,
+        MusicHistorySettingsUpdateRequest,
+        MusicHistorySettingsUpdateResponse,
+        MusicHistoryShowRequest,
+        MusicHistoryShowResponse,
         MuteCreateRequest,
         MuteDeleteRequest,
         MuteListRequest,
@@ -2850,6 +2863,15 @@ type FlashUnlikeRequest = operations['flash___unlike']['requestBody']['content']
 
 // @public (undocumented)
 type FlashUpdateRequest = operations['flash___update']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type FlightGameChallengeHistoryResponse = operations['flight-game___challenge-history']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type FlightGameChallengeRequest = operations['flight-game___challenge']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type FlightGameChallengeResponse = operations['flight-game___challenge']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 export const followersVisibilities: readonly ["public", "followers", "private"];
@@ -3620,6 +3642,36 @@ type ModerationLog = {
 export const moderationLogTypes: readonly ["updateServerSettings", "suspend", "unsuspend", "updateUserNote", "addCustomEmoji", "updateCustomEmoji", "deleteCustomEmoji", "assignRole", "unassignRole", "createRole", "updateRole", "deleteRole", "retryGridspaceJob", "clearQueue", "promoteQueue", "deleteDriveFile", "deleteNote", "createGlobalAnnouncement", "createUserAnnouncement", "updateGlobalAnnouncement", "updateUserAnnouncement", "deleteGlobalAnnouncement", "deleteUserAnnouncement", "resetPassword", "suspendRemoteInstance", "unsuspendRemoteInstance", "updateRemoteInstanceNote", "markSensitiveDriveFile", "unmarkSensitiveDriveFile", "resolveAbuseReport", "forwardAbuseReport", "updateAbuseReportNote", "createInvitation", "createAd", "updateAd", "deleteAd", "createAvatarDecoration", "updateAvatarDecoration", "deleteAvatarDecoration", "unsetMfa", "unsetUserAvatar", "unsetUserBanner", "createSystemWebhook", "updateSystemWebhook", "deleteSystemWebhook", "createAbuseReportNotificationRecipient", "updateAbuseReportNotificationRecipient", "deleteAbuseReportNotificationRecipient", "deleteAccount", "deletePage", "deleteFlash", "deleteGalleryPost", "deleteChatRoom", "updateProxyAccountDescription"];
 
 // @public (undocumented)
+type MusicHistoryDeleteRequest = operations['music-history___delete']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type MusicHistoryListRequest = operations['music-history___list']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type MusicHistoryListResponse = operations['music-history___list']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type MusicHistoryReactionsCreateRequest = operations['music-history___reactions___create']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type MusicHistoryReactionsDeleteRequest = operations['music-history___reactions___delete']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type MusicHistorySettingsResponse = operations['music-history___settings']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type MusicHistorySettingsUpdateRequest = operations['music-history___settings___update']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type MusicHistorySettingsUpdateResponse = operations['music-history___settings___update']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type MusicHistoryShowRequest = operations['music-history___show']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type MusicHistoryShowResponse = operations['music-history___show']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
 type MuteCreateRequest = operations['mute___create']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
@@ -3964,6 +4016,31 @@ type PingResponse = operations['ping']['responses']['200']['content']['applicati
 
 // @public (undocumented)
 type PinnedUsersResponse = operations['pinned-users']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+export type PolytofuItemPreview = {
+    category: string | null;
+    license: string | null;
+    author: {
+        url: string;
+        name: string;
+        username: string;
+        avatar: string | null;
+    } | null;
+};
+
+// @public (undocumented)
+export type PolytofuUserPreview = {
+    username: string;
+    avatar: string | null;
+    items: {
+        url: string;
+        title: string;
+        thumbnail: string | null;
+    }[];
+    totalItems: number | null;
+    hasMoreItems: boolean;
+};
 
 // @public (undocumented)
 type PromoReadRequest = operations['promo___read']['requestBody']['content']['application/json'];

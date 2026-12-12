@@ -11,6 +11,7 @@ import type { NowPlayingTrack } from '@/utility/now-playing.js';
 
 type Entry = { count: number; track: ShallowRef<NowPlayingTrack | null>; checkedAt: number; requestedAt: number };
 const entries = new Map<string, Entry>();
+const RETRIEVAL_GRACE_MS = 30_000;
 let interval: number | undefined;
 let debounce: number | undefined;
 let refreshing = false;
@@ -31,9 +32,9 @@ async function refresh(): Promise<void> {
 					entry.checkedAt = Date.now();
 				}
 			} catch {
-				for (const [, entry] of batch) {
-					entry.track.value = null;
-					entry.checkedAt = Date.now();
+				for (const [id, entry] of batch) {
+					if (entries.get(id) !== entry) continue;
+					if (Date.now() - entry.checkedAt >= RETRIEVAL_GRACE_MS) entry.track.value = null;
 				}
 			}
 		}
@@ -48,7 +49,7 @@ function schedule(): void {
 	if (!interval) {
 		interval = window.setInterval(() => {
 			for (const entry of entries.values()) {
-				if (Date.now() - entry.checkedAt > 15_000) entry.track.value = null;
+				if (Date.now() - entry.checkedAt >= RETRIEVAL_GRACE_MS) entry.track.value = null;
 			}
 			void refresh();
 		}, 5000);

@@ -24,6 +24,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</MkA>
 			</div>
 			<div class="_panel" :class="$style.link">
+				<MkA to="/elephant-flight" :class="$style.flight">
+					<img src="/client-assets/elephant-flight/thumbnail.webp" :alt="i18n.ts._elephantFlight.title" width="1672" height="941" loading="lazy" decoding="async"/>
+					<span>{{ i18n.ts._elephantFlight.lead }}</span>
+				</MkA>
+			</div>
+			<div class="_panel" :class="$style.link">
 				<MkA to="/play/doom" :class="$style.doom">
 					<span :class="$style.doomTitle"><i class="ti ti-device-gamepad" aria-hidden="true"></i> {{ i18n.ts._doom.title }}</span>
 					<span>{{ i18n.ts._doom.description }}</span>
@@ -73,5 +79,15 @@ definePage(() => ({
 .doomTitle {
 	font-size: 3rem;
 	font-weight: 900;
+}
+
+.flight {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 12px;
+	padding: 20px;
+	img { display: block; width: auto; height: auto; max-width: 100%; max-height: 150px; }
+	span { text-align: center; }
 }
 </style>

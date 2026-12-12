@@ -117,7 +117,6 @@ if (props.detail && props.note) {
 	margin: 0 8px 0 0;
 	width: 38px;
 	height: 38px;
-	border-radius: 8px;
 }
 
 .body {

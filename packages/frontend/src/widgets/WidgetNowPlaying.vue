@@ -20,16 +20,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<li v-for="item in items" :key="item.user.id" :class="$style.item">
 				<MkAvatar :user="item.user" :class="$style.avatar" link preview nowPlaying/>
 				<div :class="$style.body">
-					<div :class="$style.heading">
-						<MkA :to="userPage(item.user)" :class="$style.name"><MkUserName :user="item.user"/></MkA>
+					<div :class="$style.track">
+						<MkNowPlayingCover :imageUrl="item.track.imageUrl" :size="44"/>
+						<div :class="$style.song"><a :href="item.track.url" :title="item.track.title" target="_blank" rel="noopener noreferrer">{{ item.track.title }}</a><span :title="item.track.artist">{{ item.track.artist }}</span></div>
+					</div>
+					<div :class="$style.actions">
 						<button class="_button" :class="$style.share" :aria-label="i18n.tsx._nowPlaying.shareTrack({ title: item.track.title })" :title="i18n.ts.share" :disabled="sharingUserId !== null" @click="share(item.user.id, item.track)">
 							<i :class="sharingUserId === item.user.id ? 'ti ti-loader' : 'ti ti-share'" aria-hidden="true"></i>
 						</button>
 					</div>
-					<MkNowPlaying :track="item.track" :class="$style.song"/>
-					<span :class="$style.artist" :title="item.track.artist">{{ item.track.artist }}</span>
 				</div>
-				<MkNowPlayingCover :imageUrl="item.track.imageUrl" :size="44"/>
 			</li>
 		</ul>
 	</div>
@@ -44,11 +44,9 @@ import { useWidgetPropsManager } from './widget.js';
 import type { WidgetComponentEmits, WidgetComponentExpose, WidgetComponentProps } from './widget.js';
 import type { FormWithDefault, GetFormResultType } from '@/utility/form.js';
 import MkContainer from '@/components/MkContainer.vue';
-import MkNowPlaying from '@/components/MkNowPlaying.vue';
 import MkNowPlayingCover from '@/components/MkNowPlayingCover.vue';
 import { i18n } from '@/i18n.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
-import { userPage } from '@@/js/user.js';
 import { shareNowPlaying } from '@/utility/share-now-playing.js';
 import type { NowPlayingTrack } from '@/utility/now-playing.js';
 
@@ -111,15 +109,15 @@ defineExpose<WidgetComponentExpose>({ name, configure, id: props.widget?.id ?? n
 }
 .item {
 	display: flex;
-	align-items: center;
-	gap: 12px;
+	align-items: flex-start;
+	gap: 10px;
 	padding: 14px 16px;
 	& + & { border-top: 1px solid var(--MI_THEME-divider); }
 }
 .avatar {
 	flex-shrink: 0;
-	width: 36px;
-	height: 36px;
+	width: 32px;
+	height: 32px;
 }
 .body {
 	display: flex;
@@ -129,27 +127,24 @@ defineExpose<WidgetComponentExpose>({ name, configure, id: props.widget?.id ?? n
 	gap: 4px;
 	min-width: 0;
 }
-.name, .artist {
-	display: block;
-	max-width: 100%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+.track { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: start; gap: 10px; width: 100%; }
+.song {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	> a { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-weight: bold; line-height: 1.4; }
+	> span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8em; opacity: 0.7; }
 }
-.name { font-size: 0.85em; font-weight: bold; }
-.heading { display: flex; align-items: center; width: 100%; gap: 4px; }
-.heading > .name { flex: 1; min-width: 0; }
+.actions { display: flex; margin-top: 2px; }
 .share {
 	flex-shrink: 0;
-	width: 24px;
-	height: 24px;
+	padding: 4px 8px;
 	border-radius: 4px;
 	color: var(--MI_THEME-fg);
 	&:hover { background: var(--MI_THEME-buttonHoverBg); }
 	&:disabled { opacity: 0.5; }
 }
-.artist { font-size: 0.8em; opacity: 0.7; }
-.song { max-width: 100%; }
 .message {
 	margin: 0;
 	padding: 24px 16px;

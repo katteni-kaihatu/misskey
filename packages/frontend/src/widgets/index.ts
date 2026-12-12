@@ -8,6 +8,7 @@ import type { App } from 'vue';
 
 export default function(app: App) {
 	app.component('WidgetNowPlaying', defineAsyncComponent(() => import('./WidgetNowPlaying.vue')));
+	app.component('WidgetMusicHistory', defineAsyncComponent(() => import('./WidgetMusicHistory.vue')));
 	app.component('WidgetProfile', defineAsyncComponent(() => import('./WidgetProfile.vue')));
 	app.component('WidgetNeosUserCount', defineAsyncComponent(() => import('./WidgetNeosUserCount.vue')));
 	app.component('WidgetNeosEvent', defineAsyncComponent(() => import('./WidgetNeosEvent.vue')));
@@ -55,6 +56,7 @@ export const federationWidgets = [
 
 export const widgets = [
 	'nowPlaying',
+	'musicHistory',
 	'usefulLinks',
 	'profile',
 	'neosUserCount',

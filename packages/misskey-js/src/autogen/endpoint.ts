@@ -385,6 +385,9 @@ import type {
 	FlashShowResponse,
 	FlashUnlikeRequest,
 	FlashUpdateRequest,
+	FlightGameChallengeRequest,
+	FlightGameChallengeResponse,
+	FlightGameChallengeHistoryResponse,
 	FollowingCreateRequest,
 	FollowingCreateResponse,
 	FollowingDeleteRequest,
@@ -601,6 +604,16 @@ import type {
 	MetaResponse,
 	MiauthGenTokenRequest,
 	MiauthGenTokenResponse,
+	MusicHistoryDeleteRequest,
+	MusicHistoryListRequest,
+	MusicHistoryListResponse,
+	MusicHistoryReactionsCreateRequest,
+	MusicHistoryReactionsDeleteRequest,
+	MusicHistorySettingsResponse,
+	MusicHistorySettingsUpdateRequest,
+	MusicHistorySettingsUpdateResponse,
+	MusicHistoryShowRequest,
+	MusicHistoryShowResponse,
 	MuteCreateRequest,
 	MuteDeleteRequest,
 	MuteListRequest,
@@ -1078,6 +1091,8 @@ export type Endpoints = {
 	'flash/show': { req: FlashShowRequest; res: FlashShowResponse };
 	'flash/unlike': { req: FlashUnlikeRequest; res: EmptyResponse };
 	'flash/update': { req: FlashUpdateRequest; res: EmptyResponse };
+	'flight-game/challenge': { req: FlightGameChallengeRequest; res: FlightGameChallengeResponse };
+	'flight-game/challenge-history': { req: EmptyRequest; res: FlightGameChallengeHistoryResponse };
 	'following/create': { req: FollowingCreateRequest; res: FollowingCreateResponse };
 	'following/delete': { req: FollowingDeleteRequest; res: FollowingDeleteResponse };
 	'following/invalidate': { req: FollowingInvalidateRequest; res: FollowingInvalidateResponse };
@@ -1215,6 +1230,13 @@ export type Endpoints = {
 	'lastfm/track': { req: LastfmTrackRequest; res: LastfmTrackResponse };
 	'meta': { req: MetaRequest; res: MetaResponse };
 	'miauth/gen-token': { req: MiauthGenTokenRequest; res: MiauthGenTokenResponse };
+	'music-history/delete': { req: MusicHistoryDeleteRequest; res: EmptyResponse };
+	'music-history/list': { req: MusicHistoryListRequest; res: MusicHistoryListResponse };
+	'music-history/reactions/create': { req: MusicHistoryReactionsCreateRequest; res: EmptyResponse };
+	'music-history/reactions/delete': { req: MusicHistoryReactionsDeleteRequest; res: EmptyResponse };
+	'music-history/settings': { req: EmptyRequest; res: MusicHistorySettingsResponse };
+	'music-history/settings/update': { req: MusicHistorySettingsUpdateRequest; res: MusicHistorySettingsUpdateResponse };
+	'music-history/show': { req: MusicHistoryShowRequest; res: MusicHistoryShowResponse };
 	'mute/create': { req: MuteCreateRequest; res: EmptyResponse };
 	'mute/delete': { req: MuteDeleteRequest; res: EmptyResponse };
 	'mute/list': { req: MuteListRequest; res: MuteListResponse };

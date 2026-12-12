@@ -15,6 +15,7 @@ import { MetaService } from '@/core/MetaService.js';
 import { StatusError } from '@/misc/status-error.js';
 
 export type NowPlayingTrack = { title: string; artist: string; url: string; album: string | null; imageUrl: string | null };
+const PLAYBACK_GRACE_MS = 30_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null;
@@ -67,7 +68,7 @@ function parseTrack(title: unknown, artist: unknown, album: unknown, images: unk
 
 @Injectable()
 export class NowPlayingService {
-	private readonly cache = new Map<string, { expires: number; track: NowPlayingTrack | null }>();
+	private readonly cache = new Map<string, { expires: number; confirmedUntil: number; track: NowPlayingTrack | null }>();
 	private readonly pending = new Map<string, Promise<NowPlayingTrack | null>>();
 	private readonly cards = new Map<string, { expires: number; track: NowPlayingTrack | null }>();
 	private readonly cardPending = new Map<string, Promise<NowPlayingTrack | null>>();
@@ -83,17 +84,18 @@ export class NowPlayingService {
 	public async getTrack(username: string): Promise<NowPlayingTrack | null> {
 		const apiKey = (await this.metaService.fetch()).lastFmApiKey ?? this.config.lastFmApiKey;
 		if (!apiKey) return null;
-		if (this.isBackingOff(apiKey)) return null;
 		const key = `${apiKey}:${username.toLowerCase()}`;
+		const recent = () => this.recentTrack(key);
+		if (this.isBackingOff(apiKey)) return recent();
 		const cached = this.cache.get(key);
-		if (cached && cached.expires > Date.now()) return cached.track;
+		if (cached && cached.expires > Date.now()) return recent();
 		const pending = this.pending.get(key);
-		if (pending) return this.withResponseDeadline(pending);
-		if (this.pending.size >= 128) return null;
+		if (pending) return this.withResponseDeadline(pending, 1500, recent);
+		if (this.pending.size >= 128) return recent();
 		const queuedAt = Date.now();
 		const request = this.limit(async () => {
 			// Do not build a long backlog when the upstream is slow or unavailable.
-			if (Date.now() - queuedAt > 10_000) return null;
+			if (Date.now() - queuedAt > 10_000) return recent();
 			let track: NowPlayingTrack | null = null;
 			try {
 				const url = new URL('https://ws.audioscrobbler.com/2.0/');
@@ -104,16 +106,27 @@ export class NowPlayingService {
 				track = parseNowPlaying(await this.request(apiKey, url));
 				if (track?.imageUrl && track.album) this.cacheCard(this.cardKey(apiKey, track.artist, track.title), track);
 			} catch {
-				// Fail closed. Never keep a stale song, or log a URL containing the API key.
+				// Bridge brief provider gaps, but never extend the last confirmed playback deadline.
+				// Never log a URL containing the API key.
 			}
-			if (this.cache.size >= 1000) this.cache.delete(this.cache.keys().next().value!);
+			const previous = this.cache.get(key);
+			if (!this.cache.has(key) && this.cache.size >= 1000) this.cache.delete(this.cache.keys().next().value!);
 			// Expire just before the five-second UI tick, including its initial debounce/HTTP delay.
-			this.cache.set(key, { expires: Date.now() + 4000, track });
+			this.cache.set(key, {
+				expires: Date.now() + 4000,
+				confirmedUntil: track ? Date.now() + PLAYBACK_GRACE_MS : previous?.confirmedUntil ?? 0,
+				track: track ?? previous?.track ?? null,
+			});
 			await setTimeout(250);
-			return track;
+			return recent();
 		}).finally(() => { this.pending.delete(key); });
 		this.pending.set(key, request);
-		return this.withResponseDeadline(request);
+		return this.withResponseDeadline(request, 1500, recent);
+	}
+
+	private recentTrack(key: string): NowPlayingTrack | null {
+		const cached = this.cache.get(key);
+		return cached && cached.confirmedUntil > Date.now() ? cached.track : null;
 	}
 
 	public async getTrackInfo(artist: string, title: string): Promise<NowPlayingTrack | null> {
@@ -178,8 +191,8 @@ export class NowPlayingService {
 		this.cards.set(key, { expires: Date.now() + (track ? 86_400_000 : 30_000), track });
 	}
 
-	private withResponseDeadline(request: Promise<NowPlayingTrack | null>, timeout = 1500): Promise<NowPlayingTrack | null> {
+	private withResponseDeadline(request: Promise<NowPlayingTrack | null>, timeout = 1500, fallback: () => NowPlayingTrack | null = () => null): Promise<NowPlayingTrack | null> {
 		// Warm the shared cache in the background, while keeping the UI responsive.
-		return Promise.race([request, setTimeout(timeout, null, { ref: false })]);
+		return Promise.race([request, setTimeout(timeout, undefined, { ref: false }).then(fallback)]);
 	}
 }

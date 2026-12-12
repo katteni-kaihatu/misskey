@@ -6,6 +6,9 @@
 export const challengeGameModes = ['normal', 'square', 'yen', 'sweets'] as const;
 export type ChallengeGameMode = typeof challengeGameModes[number];
 
+/** percent: やぐら1個の通過で得る報酬（参加額に対する％）。難易度は参加額の安い順に上がる。 */
+export type FlightTier = { stake: number; percent: number };
+
 export type ChallengeSettings = {
 	enabled: boolean;
 	bankApiUrl: string;
@@ -17,6 +20,9 @@ export type ChallengeSettings = {
 	fragmentEvery: number;
 	bonusChancePercent: number;
 	idleSeconds: number;
+	flightEnabled: boolean;
+	flightTiers: FlightTier[];
+	flightRewardMultiplier: number;
 };
 
 export const defaultChallengeSettings: ChallengeSettings = {
@@ -30,6 +36,9 @@ export const defaultChallengeSettings: ChallengeSettings = {
 	fragmentEvery: 8,
 	bonusChancePercent: 2,
 	idleSeconds: 120,
+	flightEnabled: false,
+	flightTiers: [{ stake: 100, percent: 3 }, { stake: 200, percent: 5 }, { stake: 500, percent: 8 }],
+	flightRewardMultiplier: 5,
 };
 
 export const challengeSettingsParamDef = {
@@ -45,11 +54,29 @@ export const challengeSettingsParamDef = {
 		fragmentEvery: { type: 'integer', minimum: 1, maximum: 100 },
 		bonusChancePercent: { type: 'integer', minimum: 0, maximum: 100, default: 2 },
 		idleSeconds: { type: 'integer', minimum: 30, maximum: 600 },
+		// 飛行ゲームの3項目は省略可。省略されたときは保存済みの値を残すので、default を付けない。
+		flightEnabled: { type: 'boolean' },
+		flightTiers: { type: 'array', minItems: 1, maxItems: 8, items: { type: 'object', properties: {
+			stake: { type: 'integer', minimum: 1, maximum: 10000 },
+			percent: { type: 'integer', minimum: 1, maximum: 100 },
+		}, required: ['stake', 'percent'] } },
+		flightRewardMultiplier: { type: 'integer', minimum: 1, maximum: 10 },
 	},
 	required: ['enabled', 'bankApiUrl', 'bankPageUrl', 'authUrl', 'stakes', 'rewardMultiplier', 'fragmentPercent', 'fragmentEvery', 'bonusChancePercent', 'idleSeconds'],
 } as const;
 
 export const challengeSettingsSchema = { ...challengeSettingsParamDef, optional: false, nullable: false } as const;
+
+export const paymentAuthorizationProperties = {
+	authorizationUrl: { type: 'string', optional: false, nullable: true },
+	authorization: { type: 'object', optional: false, nullable: true, properties: {
+		id: { type: 'string', optional: false, nullable: true },
+		ready: { type: 'boolean', optional: false, nullable: false },
+		remaining: { type: 'integer', optional: false, nullable: false },
+		perPaymentLimit: { type: 'integer', optional: false, nullable: false },
+		accountName: { type: 'string', optional: false, nullable: true },
+	} },
+} as const;
 
 export const challengeSessionSchema = {
 	type: 'object', optional: false, nullable: true,
@@ -84,6 +111,7 @@ export const challengeSessionSchema = {
 			} } },
 		} },
 		paymentUrl: { type: 'string', optional: false, nullable: true },
+		...paymentAuthorizationProperties,
 		lastError: { type: 'string', optional: false, nullable: true },
 		hold: { type: 'integer', optional: false, nullable: true },
 		next: { type: 'array', optional: false, items: { type: 'integer' } },

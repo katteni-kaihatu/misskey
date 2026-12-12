@@ -51,6 +51,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 						{{ i18n.ts._nowPlaying.share }}
 						<template #caption>{{ i18n.ts._nowPlaying.shareDescription }}</template>
 					</MkSwitch>
+					<MkFolder>
+						<template #label>{{ i18n.ts._musicHistory.settings }}</template>
+						<MkMusicHistorySettings :lastFmUsername="profile.lastFmUsername"/>
+					</MkFolder>
 				</div>
 			</MkFolder>
 		</SearchMarker>
@@ -187,6 +191,7 @@ import MkSwitch from '@/components/MkSwitch.vue';
 import MkSelect from '@/components/MkSelect.vue';
 import FormSplit from '@/components/form/split.vue';
 import MkFolder from '@/components/MkFolder.vue';
+import MkMusicHistorySettings from '@/components/MkMusicHistorySettings.vue';
 import FormSlot from '@/components/form/slot.vue';
 import FormLink from '@/components/form/link.vue';
 import MkDraggable from '@/components/MkDraggable.vue';

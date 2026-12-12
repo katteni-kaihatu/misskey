@@ -6954,6 +6954,196 @@ export interface Locale extends ILocale {
          */
         "reached": string;
     };
+    "_bankPayment": {
+        /**
+         * 🐘銀行
+         */
+        "bankName": string;
+        /**
+         * 支払いの確認
+         */
+        "reviewTitle": string;
+        /**
+         * 今回だけ{amount}🐘を支払う
+         */
+        "payOnce": ParameterizedString<"amount">;
+        /**
+         * 次回からかんたん払いにする
+         */
+        "setupEasyPayment": string;
+        /**
+         * かんたん払いの上限を追加する
+         */
+        "extendEasyPayment": string;
+        /**
+         * かんたん払いの上限額（🐘）
+         */
+        "initialAmount": string;
+        /**
+         * かんたん払い：あと{amount}🐘まで
+         */
+        "allowanceRemaining": ParameterizedString<"amount">;
+        /**
+         * 設定した金額まで、次回からはゲーム内の確認だけで支払えます。チャージではなく、支払った分だけ口座から引き落とされます。
+         */
+        "allowanceRequired": string;
+        /**
+         * 追加する上限額（🐘）
+         */
+        "allowanceAmount": string;
+        /**
+         * 今回の{stake}🐘を含め、あと{amount}🐘まで支払えます。
+         */
+        "limitPreview": ParameterizedString<"stake" | "amount">;
+        /**
+         * 銀行で設定して{amount}🐘を支払う
+         */
+        "addAllowance": ParameterizedString<"amount">;
+        /**
+         * 銀行の設定画面をもう一度開く
+         */
+        "openAuthorization": string;
+        /**
+         * かんたん払いで{amount}🐘を支払う
+         */
+        "payHere": ParameterizedString<"amount">;
+        /**
+         * 参加費 {amount}🐘を支払いますか？
+         * 支払口座：{account}
+         * かんたん払い：あと{remaining}🐘まで
+         */
+        "confirmPayment": ParameterizedString<"amount" | "account" | "remaining">;
+        /**
+         * 小窓を開けませんでした。ブラウザでポップアップを許可し、支払いボタンをもう一度押してください。
+         */
+        "popupBlocked": string;
+    };
+    "_elephantFlight": {
+        /**
+         * 簡単
+         */
+        "easy": string;
+        /**
+         * ふつう
+         */
+        "normal": string;
+        /**
+         * むずかしい
+         */
+        "hard": string;
+        /**
+         * ゲーム終了時の画面
+         */
+        "resultImage": string;
+        /**
+         * この試合のスクリーンショットが残っていません。画像なしで共有しますか？
+         */
+        "shareWithoutImage": string;
+        /**
+         * ぞうフライト
+         */
+        "title": string;
+        /**
+         * 🐘をはばたかせて、やぐらのすき間を抜けよう。通過した数だけ🐘がもらえます。
+         */
+        "lead": string;
+        /**
+         * 1個通過するごとに{unit}🐘（参加費の{percent}％）
+         */
+        "perGate": ParameterizedString<"unit" | "percent">;
+        /**
+         * 報酬の上限 {limit}🐘
+         */
+        "rewardLimit": ParameterizedString<"limit">;
+        /**
+         * 画面をタップするか、スペースキーを押すとはばたきます。やぐらや地面にぶつかると終了し、そこまでの通過数で精算します。
+         */
+        "howToPlay": string;
+        /**
+         * 参加費が高いほど難しくなり、1個あたりの報酬も増えます。進むほど速くなり、やぐらの動きも変わります。
+         */
+        "difficulty": string;
+        /**
+         * タップでスタート
+         */
+        "tapToStart": string;
+        /**
+         * ぞうフライトのゲーム画面。押すとはばたきます。
+         */
+        "canvasLabel": string;
+        /**
+         * {count}個通過
+         */
+        "passedCount": ParameterizedString<"count">;
+        /**
+         * 開いた小窓で参加費を支払ってください。支払いが済むと自動で始まります。
+         */
+        "payInPopup": string;
+        /**
+         * 支払い画面を開く
+         */
+        "openPayment": string;
+        /**
+         * 小窓を開けませんでした。ブラウザでポップアップを許可してから、「銀行の許可画面を開く」を押してください。
+         */
+        "popupBlocked": string;
+        /**
+         * 参加をやめる
+         */
+        "cancelEntry": string;
+        /**
+         * ここでやめて精算する
+         */
+        "finish": string;
+        /**
+         * 飛行が中断されました。記録済みの通過数で精算します。
+         */
+        "interrupted": string;
+        /**
+         * 精算する
+         */
+        "settleInterrupted": string;
+        /**
+         * 練習
+         */
+        "practice": string;
+        /**
+         * 練習する（参加費なし）
+         */
+        "practiceStart": string;
+        /**
+         * 練習では🐘は増減しません。
+         */
+        "practiceHint": string;
+        /**
+         * もう一度
+         */
+        "retry": string;
+        /**
+         * {score}個通過、参加費 {stake}🐘、獲得 {earned}🐘、収支 {net}🐘
+         */
+        "recentResult": ParameterizedString<"score" | "stake" | "earned" | "net">;
+        /**
+         * ぞうフライト（{difficulty}）: {score}個通過 / {earned}🐘獲得（参加費を引いた収支 {net}）
+         */
+        "shareText": ParameterizedString<"difficulty" | "score" | "earned" | "net">;
+        /**
+         * ぞうフライトの参加受付を有効にする
+         */
+        "adminEnabled": string;
+        /**
+         * ぞうフライトの参加額と報酬率
+         */
+        "adminTiers": string;
+        /**
+         * 「参加額:1個通過あたりの報酬（参加額に対する％）」をカンマ区切りで指定します。例: 100:3, 200:5, 500:8。参加額の安い順に難しくなります。
+         */
+        "adminTiersDescription": string;
+        /**
+         * ぞうフライトの報酬上限（参加額の倍数）
+         */
+        "adminMultiplier": string;
+    };
     "_bubbleGame": {
         /**
          * 遊び方
@@ -11166,6 +11356,10 @@ export interface Locale extends ILocale {
          * みんなが今聴いてる曲
          */
         "nowPlaying": string;
+        /**
+         * みんなが聴いた曲
+         */
+        "musicHistory": string;
         /**
          * プロフィール
          */
@@ -16807,5 +17001,91 @@ export interface Locale extends ILocale {
          * 内容を読み取れませんでした。元のファイルはダウンロードできます。
          */
         "unavailable": string;
+    };
+    "_musicHistory": {
+        /**
+         * 聴いた曲
+         */
+        "title": string;
+        /**
+         * 表示する履歴
+         */
+        "feed": string;
+        /**
+         * {reaction} {count}件
+         */
+        "reactionCount": ParameterizedString<"reaction" | "count">;
+        /**
+         * このサーバーで公開された、みんなの音楽ログです。
+         */
+        "description": string;
+        /**
+         * グローバル
+         */
+        "global": string;
+        /**
+         * フォロー
+         */
+        "following": string;
+        /**
+         * まだ聴いた曲の履歴はありません。
+         */
+        "empty": string;
+        /**
+         * 聴いた曲の履歴を公開する
+         */
+        "settings": string;
+        /**
+         * 通常のノートとは別に、曲の切り替わりを自動で記録します。選んだ公開範囲で、このサーバーの音楽ログに表示されます。
+         */
+        "settingsDescription": string;
+        /**
+         * 公開しない・記録しない
+         */
+        "off": string;
+        /**
+         * 履歴の公開範囲
+         */
+        "visibility": string;
+        /**
+         * オフにすると記録を止め、過去の履歴も非表示にします。フォロワー限定で記録した曲は、公開設定を変えてもフォロワー限定のままです。
+         */
+        "privacyHint": string;
+        /**
+         * 先にLast.fmのユーザー名を設定してください。
+         */
+        "needsLastFm": string;
+        /**
+         * この曲にリアクション
+         */
+        "react": string;
+        /**
+         * 自分のリアクション：{reaction}
+         */
+        "reacted": ParameterizedString<"reaction">;
+        /**
+         * 聴いた曲へのリアクション
+         */
+        "notification": string;
+        /**
+         * 音楽ログを見る
+         */
+        "more": string;
+        /**
+         * この履歴を開く
+         */
+        "openEntry": string;
+        /**
+         * この曲を聴いた履歴を削除しますか？
+         */
+        "deleteConfirm": string;
+        /**
+         * 音楽ログを取得できませんでした。
+         */
+        "fetchFailed": string;
+        /**
+         * 履歴の公開設定
+         */
+        "setup": string;
     };
 }

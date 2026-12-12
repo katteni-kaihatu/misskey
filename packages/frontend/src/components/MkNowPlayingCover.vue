@@ -4,8 +4,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<span :class="$style.root" :style="{ '--music-cover-size': `${size}px` }" aria-hidden="true">
-	<img v-if="source && !failed" :src="source" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" @error="failed = true"/>
+<span :class="$style.root" :style="{ '--music-cover-size': `${size}px`, width: `${size}px`, height: `${size}px` }" aria-hidden="true">
+	<img v-if="source && !failed" :src="source" :width="size" :height="size" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" @error="failed = true"/>
 	<i v-else class="ti ti-music"></i>
 </span>
 </template>

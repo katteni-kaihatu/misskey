@@ -6,7 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <div class="_spacer" style="--MI_SPACER-w: 800px;">
 	<div :class="$style.root" class="_gaps_s">
 		<MkInfo v-if="error" warn>{{ error }} {{ i18n.ts._bubbleChallenge.reconnectHint }} <MkButton @click="refresh">{{ i18n.ts.reload }}</MkButton></MkInfo>
-		<template v-if="!session">
+		<template v-if="!session || session.phase === 'pending' || session.phase === 'expired'">
 			<div class="_woodenFrame"><div class="_woodenFrameInner" :class="$style.title"><img src="/client-assets/drop-and-fusion/logo.png" alt="Bubble Game"/><h2>🐘 {{ i18n.ts._bubbleChallenge.title }}</h2></div></div>
 			<div v-if="settings" class="_woodenFrame">
 				<div class="_woodenFrameInner" :class="$style.content">
@@ -32,10 +32,45 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</div>
 			</div>
 		</template>
-		<template v-else-if="session.phase === 'pending' || session.phase === 'expired'">
-			<div class="_woodenFrame"><div class="_woodenFrameInner _gaps_s"><b>{{ session.phase === 'expired' ? i18n.ts._bubbleChallenge.expired : i18n.ts._bubbleChallenge.pending }}</b><div>{{ (session.gameMode ?? 'normal').toUpperCase() }}</div><div>{{ i18n.ts._bubbleChallenge.stake }}: {{ session.stake }}🐘</div><a v-if="session.paymentUrl" :href="session.paymentUrl" class="_button _buttonPrimary" :class="$style.paymentLink">{{ i18n.ts._bubbleChallenge.pay }}</a><MkButton v-if="session.phase === 'expired'" @click="newGame">{{ i18n.ts._bubbleChallenge.newGame }}</MkButton><MkButton v-else :disabled="busy" @click="refresh">{{ i18n.ts.reload }}</MkButton></div></div>
-		</template>
-		<template v-else>
+		<MkModal v-if="session && (session.phase === 'pending' || session.phase === 'expired')" preferType="dialog" @esc="cancel">
+			<section :class="$style.paymentDialog" role="dialog" aria-modal="true" :aria-label="i18n.ts._bankPayment.reviewTitle">
+				<header :class="$style.paymentHeader">
+					<div><div :class="$style.paymentBrand">{{ i18n.ts._bankPayment.bankName }}</div><h2>{{ i18n.ts._bankPayment.reviewTitle }}</h2></div>
+					<MkButton transparent iconOnly :disabled="busy" :aria-label="i18n.ts.cancel" @click="cancel"><i class="ti ti-x" aria-hidden="true"></i></MkButton>
+				</header>
+				<div :class="$style.paymentBody" class="_gaps">
+					<MkInfo v-if="error" warn>{{ error }}</MkInfo>
+					<div :class="$style.paymentReceipt">
+						<div :class="$style.paymentItem"><strong>{{ i18n.ts._bubbleChallenge.title }}</strong><span>{{ (session.gameMode ?? 'normal').toUpperCase() }}</span></div>
+						<div :class="$style.paymentTotal"><span>{{ i18n.ts._bubbleChallenge.stake }}</span><strong>{{ session.stake.toLocaleString() }}<span>🐘</span></strong></div>
+					</div>
+					<template v-if="session.phase === 'pending'">
+						<MkInfo v-if="popupBlocked" warn>{{ i18n.ts._bankPayment.popupBlocked }}</MkInfo>
+						<div class="_gaps_s">
+							<div v-if="session.authorization?.id" :class="$style.paymentCaption" role="status">{{ i18n.tsx._bankPayment.allowanceRemaining({ amount: session.authorization.remaining.toLocaleString() }) }}</div>
+							<MkButton v-if="session.authorization?.ready" primary full :disabled="busy" :wait="busy" @click="confirmPayment">{{ i18n.tsx._bankPayment.payHere({ amount: session.stake.toLocaleString() }) }}</MkButton>
+							<MkButton v-if="session.paymentUrl" :primary="!session.authorization?.ready" full :disabled="busy" :wait="busy" @click="openPayment(session.paymentUrl)">{{ i18n.tsx._bankPayment.payOnce({ amount: session.stake.toLocaleString() }) }}</MkButton>
+						</div>
+						<section :class="$style.paymentSettings" :aria-label="session.authorization?.id ? i18n.ts._bankPayment.extendEasyPayment : i18n.ts._bankPayment.setupEasyPayment">
+							<h3>{{ session.authorization?.id ? i18n.ts._bankPayment.extendEasyPayment : i18n.ts._bankPayment.setupEasyPayment }}</h3>
+							<p :class="$style.paymentCaption">{{ i18n.ts._bankPayment.allowanceRequired }}</p>
+							<div class="_gaps_s">
+								<MkInput v-model="authorizationAmount" type="number" :min="1" :max="1000000" :disabled="busy"><template #label>{{ session.authorization?.id ? i18n.ts._bankPayment.allowanceAmount : i18n.ts._bankPayment.initialAmount }}</template></MkInput>
+								<div v-if="validAuthorizationAmount" :class="$style.paymentCaption">{{ i18n.tsx._bankPayment.limitPreview({ amount: ((session.authorization?.remaining ?? 0) + Number(authorizationAmount)).toLocaleString(), stake: session.stake.toLocaleString() }) }}</div>
+								<MkButton :class="$style.paymentSetupButton" full :disabled="busy || !validAuthorizationAmount" :wait="busy" @click="addAuthorization">{{ i18n.tsx._bankPayment.addAllowance({ amount: session.stake.toLocaleString() }) }}</MkButton>
+								<MkButton v-if="session.authorizationUrl" full small transparent :disabled="busy" @click="openPayment(session.authorizationUrl)">{{ i18n.ts._bankPayment.openAuthorization }}</MkButton>
+							</div>
+						</section>
+					</template>
+					<template v-else><MkInfo warn>{{ i18n.ts._bubbleChallenge.expired }}</MkInfo><MkButton full @click="newGame">{{ i18n.ts._bubbleChallenge.newGame }}</MkButton></template>
+				</div>
+				<footer v-if="session.phase === 'pending'" :class="$style.paymentFooter">
+					<MkButton small transparent :disabled="busy" @click="refresh"><i class="ti ti-refresh" aria-hidden="true"></i> {{ i18n.ts.reload }}</MkButton>
+					<MkButton small transparent :disabled="busy" @click="cancel">{{ i18n.ts.cancel }}</MkButton>
+				</footer>
+			</section>
+		</MkModal>
+		<template v-if="session && session.phase !== 'pending' && session.phase !== 'expired'">
 			<XGame v-if="initialGame" ref="game" :gameMode="session.gameMode ?? 'normal'" :mute="muted" :title="i18n.ts._bubbleChallenge.title" :initialGame="initialGame" :stopped="session.phase !== 'playing'" :paused="networkPaused" @gameOver="settle" @fusion="onFusion" @bonusClear="onBonusClear" @end="newGame">
 				<template #status>
 					<div class="_woodenFrame">
@@ -74,6 +109,8 @@ import MkSelect from '@/components/MkSelect.vue';
 import { useMkSelect } from '@/composables/use-mkselect.js';
 import MkSwitch from '@/components/MkSwitch.vue';
 import MkInfo from '@/components/MkInfo.vue';
+import MkInput from '@/components/MkInput.vue';
+import MkModal from '@/components/MkModal.vue';
 import { i18n } from '@/i18n.js';
 import { $i } from '@/i.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
@@ -100,6 +137,10 @@ const { model: gameMode, def: gameModeDef } = useMkSelect({
 	initialValue: 'normal',
 });
 const busy = ref(false);
+const popupBlocked = ref(false);
+const authorizationAmount = ref(5000);
+const validAuthorizationAmount = computed(() => Number.isSafeInteger(authorizationAmount.value) && Number(authorizationAmount.value) >= 1 && Number(authorizationAmount.value) <= 1000000);
+let popup: Window | null = null;
 const error = ref('');
 const networkPaused = ref(false);
 const muted = ref(false);
@@ -141,6 +182,7 @@ function applySession(value: Reply['session']) {
 		if (phaseRank[value.phase] === phaseRank[session.value.phase] && (value.frame < session.value.frame || value.sequence < session.value.sequence)) return;
 	}
 	session.value = value;
+	if (value.phase !== 'pending') closePopup();
 	acknowledgedFrame = value.frame;
 	acknowledgedSequence = value.sequence;
 	lastAcknowledgement = Date.now();
@@ -181,6 +223,12 @@ function refresh(): Promise<void> {
 	return refreshTask;
 }
 
+async function ensureInitialGame() {
+	// 支払い前の取得が残っていても、その完了後に新しい開始状態を取得する。
+	await refreshTask;
+	if (!disposed && session.value && !['pending', 'expired'].includes(session.value.phase) && !initialGame.value) await refresh();
+}
+
 function batch() {
 	const checkpoint = game.value?.getCheckpoint();
 	if (!checkpoint) return null;
@@ -192,6 +240,14 @@ function batch() {
 
 function synchronize() {
 	if (!session.value || terminal.value) return;
+	if (session.value.phase === 'pending' && popup?.closed) {
+		popup = null;
+		const id = session.value.id;
+		void (async () => {
+			await refreshTask;
+			if (!disposed && session.value?.id === id && session.value.phase === 'pending') await refresh();
+		})();
+	}
 	if (Date.now() - lastAcknowledgement > (session.value.phase === 'pending' ? 20000 : 5000)) onStreamUnavailable();
 	if (networkPaused.value && !fallbackTask && Date.now() - lastFallback > 3000 && !settleTask) {
 		lastFallback = Date.now();
@@ -219,7 +275,7 @@ function onStreamState(value: Session) {
 	applySession(value);
 	networkPaused.value = false;
 	error.value = '';
-	if (value.phase !== 'pending' && !initialGame.value) void refresh();
+	if (!['pending', 'expired'].includes(value.phase) && !initialGame.value) void ensureInitialGame();
 }
 
 function onStreamUnavailable() { networkPaused.value = true; error.value = i18n.ts._bubbleChallenge.synchronizing; }
@@ -233,9 +289,71 @@ async function join() {
 	busy.value = true;
 	const current = generation;
 	try {
-		const result = await os.apiWithDialog('bubble-game/challenge', { action: 'create', stake: stake.value, gameMode: gameMode.value, gameVersion: DropAndFusionGame.LATEST_GAME_VERSION });
-		if (current === generation && !disposed) { apply(result); await refresh(); }
+		const result = await misskeyApi('bubble-game/challenge', { action: 'create', stake: stake.value, gameMode: gameMode.value, gameVersion: DropAndFusionGame.LATEST_GAME_VERSION });
+		if (current === generation && !disposed) {
+			apply(result);
+			if (result.session?.phase === 'pending' && result.session.authorization?.ready) await confirmPayment();
+			await refresh();
+			await ensureInitialGame();
+		}
+	} catch (err) {
+		error.value = err instanceof Error ? err.message : String((err as { message?: string } | null)?.message ?? i18n.ts._bubbleChallenge.synchronizing);
+		closePopup();
 	} finally { busy.value = false; }
+}
+
+function closePopup() {
+	if (popup && !popup.closed) popup.close();
+	popup = null;
+}
+
+function openPayment(url: string) {
+	const target = new URL(url);
+	target.searchParams.set('popup', '1');
+	if (popup && !popup.closed) { popup.location.href = target.href; popup.focus(); } else popup = window.open(target.href, 'zoubank-payment', 'popup,width=480,height=760');
+	popupBlocked.value = !popup;
+}
+
+async function paymentRequest(params: entities.BubbleGameChallengeRequest) {
+	const current = generation;
+	const result = await misskeyApi('bubble-game/challenge', params);
+	if (current !== generation || disposed) return;
+	apply(result);
+	error.value = '';
+	if (result.session && !['pending', 'expired'].includes(result.session.phase) && !initialGame.value) await ensureInitialGame();
+}
+
+async function confirmPayment() {
+	const current = session.value;
+	if (!current || current.phase !== 'pending' || !current.authorization?.ready) return;
+	busy.value = true;
+	try {
+		const confirmation = await os.confirm({ type: 'question', text: i18n.tsx._bankPayment.confirmPayment({ amount: current.stake.toLocaleString(), account: current.authorization.accountName ?? '', remaining: current.authorization.remaining.toLocaleString() }) });
+		if (confirmation.canceled || disposed || session.value?.id !== current.id || session.value.phase !== 'pending' || !current.authorization.id) return;
+		await paymentRequest({ action: 'pay', id: current.id, authorizationId: current.authorization.id });
+	} catch (err) { error.value = err instanceof Error ? err.message : String((err as { message?: string }).message ?? i18n.ts._bubbleChallenge.synchronizing); } finally { busy.value = false; }
+}
+
+async function addAuthorization() {
+	const current = session.value;
+	if (busy.value || !validAuthorizationAmount.value || !current || current.phase !== 'pending') return;
+	busy.value = true;
+	popup = window.open('', 'zoubank-payment', 'popup,width=480,height=760');
+	try {
+		await paymentRequest({ action: 'authorize', id: current.id, additionalAmount: Number(authorizationAmount.value) });
+		if (!disposed && session.value?.id === current.id && session.value.phase === 'pending' && session.value.authorizationUrl) openPayment(session.value.authorizationUrl);
+		else closePopup();
+	} catch (err) { closePopup(); error.value = err instanceof Error ? err.message : i18n.ts._bubbleChallenge.synchronizing; } finally { busy.value = false; }
+}
+
+async function cancel() {
+	if (session.value?.phase === 'expired') { await newGame(); return; }
+	if (busy.value || session.value?.phase !== 'pending') return;
+	busy.value = true;
+	try {
+		await paymentRequest({ action: 'cancel', id: session.value.id });
+		if (session.value?.phase === 'expired') await newGame();
+	} catch (err) { error.value = err instanceof Error ? err.message : i18n.ts._bubbleChallenge.synchronizing; } finally { busy.value = false; }
 }
 
 function onBonusClear(level: number) {
@@ -289,6 +407,8 @@ async function finish() {
 async function newGame() {
 	if (session.value && !terminal.value) return;
 	generation++;
+	closePopup();
+	popupBlocked.value = false;
 	localStorage.removeItem(storageKey);
 	const url = new URL(window.location.href); url.searchParams.delete('challenge'); window.history.replaceState(null, '', url.href);
 	session.value = null; initialGame.value = null; error.value = '';
@@ -315,6 +435,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
 	disposed = true;
+	closePopup();
 	if (timer) window.clearInterval(timer);
 	channel?.dispose();
 	useStream().off('_connected_', onStreamConnected);
@@ -325,8 +446,26 @@ definePage(() => ({ title: i18n.ts._bubbleChallenge.title, icon: 'ti ti-device-g
 <style lang="scss" module>
 .root { max-width: 600px; margin: auto; }
 .content { padding: 16px; }
+.paymentDialog { box-sizing: border-box; width: 480px; max-width: 100%; max-height: calc(100dvh - 64px); margin: auto; overflow-y: auto; background: var(--MI_THEME-panel); color: var(--MI_THEME-fg); border: 1px solid var(--MI_THEME-divider); border-radius: var(--MI-radius); }
+.paymentHeader { display: flex; align-items: center; justify-content: space-between; gap: var(--MI-margin); padding: 20px 24px; border-bottom: 1px solid var(--MI_THEME-divider); h2 { margin: 6px 0 0; font-size: 1.2em; } }
+.paymentBrand { font-size: 0.85em; color: var(--MI_THEME-fgTransparentWeak); }
+.paymentBody { padding: 24px; }
+.paymentReceipt { border-bottom: 1px dashed var(--MI_THEME-divider); padding-bottom: 20px; }
+.paymentItem { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 0.9em; span { color: var(--MI_THEME-fgTransparentWeak); font-size: 0.85em; } }
+.paymentTotal { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 16px; > span { font-size: 0.9em; } strong { font-size: 2.2em; font-variant-numeric: tabular-nums; line-height: 1.2; span { margin-left: 8px; font-size: 0.6em; } } }
+.paymentCaption { font-size: 0.85em; line-height: 1.65; color: var(--MI_THEME-fgTransparentWeak); }
+.paymentSettings { padding: var(--MI-margin); border: 1px solid var(--MI_THEME-divider); border-radius: var(--MI-radius); background: var(--MI_THEME-bg); h3 { margin: 0; font-size: 0.95em; } p { margin: 8px 0 16px; } }
+.paymentFooter { display: flex; justify-content: flex-end; align-items: center; gap: var(--MI-marginHalf); padding: 10px 16px; border-top: 1px solid var(--MI_THEME-divider); }
+.paymentSettings .paymentSetupButton {
+	border: 1px solid var(--MI_THEME-accent);
+	background: var(--MI_THEME-accentedBg);
+	color: var(--MI_THEME-fg);
+	font-weight: bold;
+	padding-block: 10px;
+	&:not(:disabled):hover { background: color-mix(in srgb, var(--MI_THEME-accent) 22%, var(--MI_THEME-panel)); }
+}
+@media (max-width: 500px) { .paymentHeader { padding: 16px; } .paymentBody { padding: 16px; } }
 .title { text-align: center; img { width: 320px; max-width: 100%; } h2 { font-size: 1.2em; } }
 .earned { display: flex; align-items: center; justify-content: space-between; gap: 10px; strong { display: block; font-size: 2em; } b { display: block; text-align: right; } }
 .breakdown { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--MI_THEME-divider); }
-.paymentLink { display: block; border-radius: var(--MI-radius); padding: 12px; text-align: center; }
 </style>

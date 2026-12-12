@@ -13,7 +13,7 @@ import { bubbleWorkerCommand } from '@/core/bubble-challenge/proxy.js';
 import { challengeGameModes, challengeResponseSchema, defaultChallengeSettings } from '@/core/bubble-challenge/contracts.js';
 
 export const meta = {
-	tags: ['games'], requireCredential: true, kind: 'write:account',
+	tags: ['games'], requireCredential: true, secure: true,
 	limit: { duration: 1000, max: 20 },
 	errors: {
 		outdatedClient: { id: 'f40a83b8-fae8-45d5-b0c6-4e477f8939a7', code: 'BUBBLE_CLIENT_OUTDATED', message: '画面を再読み込みしてから参加してください。' },
@@ -23,7 +23,9 @@ export const meta = {
 
 export const paramDef = {
 	type: 'object', properties: {
-		action: { type: 'string', enum: ['config', 'create', 'poll', 'resume', 'sync', 'input', 'finish'] },
+		action: { type: 'string', enum: ['config', 'create', 'poll', 'resume', 'sync', 'input', 'finish', 'pay', 'authorize', 'cancel'] },
+		additionalAmount: { type: 'integer', minimum: 1, maximum: 1000000 },
+		authorizationId: { type: 'string', pattern: '^[0-9a-f-]{36}$' },
 		id: { type: 'string', pattern: '^[0-9a-f-]{36}$' },
 		stake: { type: 'integer', minimum: 1, maximum: 10000 },
 		gameMode: { type: 'string', enum: challengeGameModes, default: 'normal' },
@@ -57,7 +59,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				if (!response.ok || !identity.success || !identity.data?.id) throw new ApiError({ id: '732417fe-76ef-4a4a-88d9-57564a611091', code: 'BUBBLE_LINK_REQUIRED', message: 'KokoAuthでぐりすぺのアカウントを連携してください。' });
 				authId = identity.data.id;
 			}
-			return await bubbleWorkerCommand({ ...ps, userId: me.id, authId });
+			// game は常にここで決める。リクエストに混ぜられた値で別のゲームの処理へ入らせない。
+				return await bubbleWorkerCommand({ ...ps, game: 'bubble', userId: me.id, authId });
 		});
 	}
 }

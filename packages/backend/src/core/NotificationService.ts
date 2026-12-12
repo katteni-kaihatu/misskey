@@ -122,6 +122,15 @@ export class NotificationService implements OnApplicationShutdown {
 		});
 	}
 
+	public async createMusicHistoryReactionNotificationOnce(
+		notifieeId: string, notifierId: string, entryId: string,
+		data: Pick<Extract<MiNotification, { type: 'app' }>, 'customHeader' | 'customBody' | 'customIcon' | 'appAccessTokenId'>,
+	): Promise<void> {
+		await this.#createNotificationInternal(notifieeId, 'app', data, notifierId, {
+			key: `music-history:reaction:${entryId}:${notifierId}`, persistent: false,
+		});
+	}
+
 	@bindThis
 	public createNotification<T extends MiNotification['type']>(
 		notifieeId: MiUser['id'],
