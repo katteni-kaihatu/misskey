@@ -27,6 +27,7 @@ import * as note from './note.js';
 import { nyaize } from './nyaize.js';
 export { api, entities, acct, note, nyaize };
 export type { XriftPreview } from './xrift.js';
+export type { VrchatPreview } from './vrchat.js';
 export type { ResonitePreview, ResoniteTextPart } from './resonite.js';
 export type { PolytofuItemPreview, PolytofuUserPreview } from './polytofu.js';
 

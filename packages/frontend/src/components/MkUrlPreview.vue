@@ -8,6 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <MkGridspaceNoteLinkPreview v-else-if="linkedNote" :url="url"/>
 <MkXriftPreview v-else-if="xriftType && (fetching || unknownUrl || summalyResult?.xrift)" :url="url" :type="xriftType" :summary="summalyResult" :loading="fetching" :failed="unknownUrl"/>
 <MkResonitePreview v-else-if="resoniteLink && (fetching || unknownUrl || summalyResult?.resonite)" :url="url" :type="resoniteLink.type" :summary="summalyResult" :loading="fetching" :failed="unknownUrl"/>
+<MkVrchatPreview v-else-if="isVrchat && summalyResult?.vrchat" :url="url" :summary="summalyResult" :data="summalyResult.vrchat"/>
 <MkPolytofuPreview v-else-if="polytofuPreview" :summary="polytofuPreview" :profile="polytofuPreview.polytofuUser" :item="polytofuPreview.polytofuItem"/>
 <template v-else-if="player.url && playerEnabled">
 	<div
@@ -194,9 +195,10 @@ import { store } from '@/store.js';
 import { prefer } from '@/preferences.js';
 import MkXriftPreview from '@/components/MkXriftPreview.vue';
 import MkResonitePreview from '@/components/MkResonitePreview.vue';
+import MkVrchatPreview from '@/components/MkVrchatPreview.vue';
 import MkPolytofuPreview from '@/components/MkPolytofuPreview.vue';
 import { getResoniteLink } from '@/utility/resonite-link.js';
-import type { XriftPreview, ResonitePreview, PolytofuItemPreview, PolytofuUserPreview } from 'misskey-js';
+import type { XriftPreview, ResonitePreview, VrchatPreview, PolytofuItemPreview, PolytofuUserPreview } from 'misskey-js';
 import MkLastFmTrackCard from '@/components/MkLastFmTrackCard.vue';
 import { parseLastFmTrackUrl } from '@/utility/lastfm-track.js';
 
@@ -220,7 +222,7 @@ const self = maybeRelativeUrl !== props.url;
 const attr = self ? 'to' : 'href';
 const target = self ? null : '_blank';
 const fetching = ref(true);
-type PreviewSummary = SummalyResult & { xrift?: XriftPreview; resonite?: ResonitePreview; polytofuItem?: PolytofuItemPreview; polytofuUser?: PolytofuUserPreview };
+type PreviewSummary = SummalyResult & { xrift?: XriftPreview; resonite?: ResonitePreview; vrchat?: VrchatPreview; polytofuItem?: PolytofuItemPreview; polytofuUser?: PolytofuUserPreview };
 const summalyResult = ref<PreviewSummary | null>(null);
 const resoniteLink = computed(() => getResoniteLink(props.url));
 const xriftType = computed(() => {
@@ -299,11 +301,12 @@ if (requestUrl.hostname === 'catalyst.natsuneko.com') {
 }
 
 requestUrl.hash = '';
+const isVrchat = !requestUrl.username && !requestUrl.password && ['https://vrchat.com', 'https://vrch.at'].includes(requestUrl.origin);
 
 function fetchPreview() {
 	if (catalystImageUrl || lastFmTrack) return;
-	// Revalidate XRift metadata; the server coalesces and caches provider calls.
-	window.fetch(`/url?url=${encodeURIComponent(requestUrl.href)}&lang=${versatileLang}`, xriftType.value || resoniteLink.value ? { cache: 'no-cache' } : undefined)
+	// Revalidate provider metadata; the server coalesces and caches requests.
+	window.fetch(`/url?url=${encodeURIComponent(requestUrl.href)}&lang=${versatileLang}`, xriftType.value || resoniteLink.value || isVrchat ? { cache: 'no-cache' } : undefined)
 		.then(res => {
 			if (!res.ok) {
 				if (_DEV_) console.warn(`[HTTP${res.status}] Failed to fetch url preview`);

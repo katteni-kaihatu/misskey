@@ -16804,6 +16804,48 @@ export interface Locale extends ILocale {
          */
         "chooseAccount": string;
     };
+    "_vrchatPreview": {
+        /**
+         * ワールド
+         */
+        "world": string;
+        /**
+         * インスタンス
+         */
+        "instance": string;
+        /**
+         * パブリック
+         */
+        "public": string;
+        /**
+         * グループパブリック
+         */
+        "groupPublic": string;
+        /**
+         * 18歳以上認証必須
+         */
+        "ageGate": string;
+        /**
+         * Webで開く
+         */
+        "open": string;
+        /**
+         * 推奨{count}人
+         */
+        "recommended": ParameterizedString<"count">;
+        /**
+         * 定員{count}人
+         */
+        "capacity": ParameterizedString<"count">;
+        /**
+         * 訪問数 {count}
+         */
+        "visits": ParameterizedString<"count">;
+        /**
+         * お気に入り {count}
+         */
+        "favorites": ParameterizedString<"count">;
+    };
     "_resonitePreview": {
         /**
          * ワールド

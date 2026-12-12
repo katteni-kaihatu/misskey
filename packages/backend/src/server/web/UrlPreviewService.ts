@@ -24,6 +24,8 @@ import { fetchXriftSummary, getXriftResource, xriftImageUrl } from './xrift.js';
 import type { XriftSummary } from './xrift.js';
 import { fetchResoniteSummary, getResoniteResource } from './resonite.js';
 import type { ResoniteSummary } from './resonite.js';
+import { fetchVrchatSummary, getVrchatLink, vrchatWorldUrl } from './vrchat.js';
+import type { VrchatSummary } from './vrchat.js';
 import { getPolytofuResource, parsePolytofuSummary } from './polytofu.js';
 import type { PolytofuSummary } from './polytofu.js';
 
@@ -36,6 +38,9 @@ export class UrlPreviewService implements OnApplicationShutdown {
 	private xriftRateLimit: { keyVersion: string; until: number } | null = null;
 	private resoniteSummaryCache = new MemoryKVCache<ResoniteSummary | null>(60_000, 100);
 	private resoniteInFlight = new Map<string, Promise<ResoniteSummary | null>>();
+	private vrchatCache = new MemoryKVCache<Promise<VrchatSummary | null>>(300_000, 200);
+	private vrchatRetryAt = 0;
+	private vrchatRequests: number[] = [];
 	private polytofuUserSummaryCache = new MemoryKVCache<PolytofuSummary>(5 * 60_000, 100);
 	private readonly summalyDefaultUserAgent: string;
 
@@ -93,11 +98,24 @@ export class UrlPreviewService implements OnApplicationShutdown {
 			};
 		}
 
+		const vrchatLink = getVrchatLink(url);
+		const logUrl = vrchatLink ? 'VRChat' : url;
 		this.logger.info(this.meta.urlPreviewSummaryProxyUrl
-			? `(Proxy) Getting preview of ${url}@${lang} ...`
-			: `Getting preview of ${url}@${lang} ...`);
+			? `(Proxy) Getting preview of ${logUrl}@${lang} ...`
+			: `Getting preview of ${logUrl}@${lang} ...`);
 
 		try {
+			let vrchat: VrchatSummary | null = null;
+			if (vrchatLink && (this.meta.urlPreviewAllowRedirect || !('shortName' in vrchatLink))) {
+				const key = JSON.stringify(vrchatLink);
+				let pending = this.vrchatCache.get(key);
+				if (!pending) {
+					pending = fetchVrchatSummary(vrchatLink, (endpoint, redirect) => this.requestVrchat(endpoint, redirect))
+						.catch(() => null);
+					this.vrchatCache.set(key, pending);
+				}
+				vrchat = await pending;
+			}
 			const resoniteResource = getResoniteResource(url);
 			const resonite = resoniteResource ? await this.resoniteSummaryCache.fetchMaybe(resoniteResource.url, () => {
 				const pending = this.resoniteInFlight.get(resoniteResource.url);
@@ -150,7 +168,7 @@ export class UrlPreviewService implements OnApplicationShutdown {
 			}
 			const polytofu = getPolytofuResource(url);
 			const isPolytofuUser = polytofu?.kind === 'user';
-			const summaryUrl = polytofu?.url ?? url;
+			const summaryUrl = vrchatLink && 'worldId' in vrchatLink ? vrchatWorldUrl(vrchatLink.worldId) : polytofu?.url ?? url;
 			const fetcher = async () => {
 				let result = polytofu && await this.fetchPolytofuSummary(polytofu);
 				if (!result) {
@@ -159,6 +177,7 @@ export class UrlPreviewService implements OnApplicationShutdown {
 						: this.fetchSummary(summaryUrl, lang));
 					delete result.polytofuItem;
 					delete result.polytofuUser;
+					Reflect.deleteProperty(result, 'vrchat');
 				}
 
 				if (!result.url.startsWith('http://') && !result.url.startsWith('https://')) {
@@ -173,16 +192,16 @@ export class UrlPreviewService implements OnApplicationShutdown {
 			};
 
 			const cache = isPolytofuUser ? this.polytofuUserSummaryCache : this.summaryCache;
-			const summary = deepClone(resonite ?? xrift ?? await cache.fetchMaybe(`${summaryUrl}@${lang ?? '_DEFAULT_'}`, fetcher));
+			const summary = deepClone(vrchat ?? resonite ?? xrift ?? await cache.fetchMaybe(`${summaryUrl}@${lang ?? '_DEFAULT_'}`, fetcher));
 
 			if (summary == null) {
 				throw new Error('Invalid summary');
 			}
 
-			this.logger.succ(`Got preview of ${url}: ${summary.title}`);
+			this.logger.succ(`Got preview of ${logUrl}: ${summary.title}`);
 
 			summary.icon = this.wrap(summary.icon);
-			summary.thumbnail = this.wrap(summary.thumbnail, !resonite);
+			summary.thumbnail = this.wrap(summary.thumbnail, !resonite && !vrchat);
 			if (isPolytofuUser && 'polytofuUser' in summary && summary.polytofuUser) {
 				const profile = summary.polytofuUser;
 				profile.avatar = this.wrap(profile.avatar);
@@ -201,17 +220,18 @@ export class UrlPreviewService implements OnApplicationShutdown {
 			}
 
 			if (summary.sensitive !== true) {
-				summary.sensitive = this.utilityService.isKeyWordIncluded(summary.url, this.meta.urlPreviewSensitiveList);
+				summary.sensitive = this.utilityService.isKeyWordIncluded(summary.url, this.meta.urlPreviewSensitiveList) ||
+					(!!vrchatLink && this.utilityService.isKeyWordIncluded(url, this.meta.urlPreviewSensitiveList));
 			}
 
-			reply.header('Cache-Control', resoniteResource ? 'max-age=60' : resource || isPolytofuUser ? 'max-age=300' : 'max-age=86400, immutable');
+			reply.header('Cache-Control', resoniteResource ? 'max-age=60' : resource || isPolytofuUser || vrchatLink ? 'max-age=300' : 'max-age=86400, immutable');
 
 			return summary;
 		} catch (err) {
-			this.logger.warn(`Failed to get preview of ${url}: ${err}`);
+			this.logger.warn(vrchatLink ? 'Failed to get VRChat preview' : `Failed to get preview of ${url}: ${err}`);
 
 			reply.code(422);
-			reply.header('Cache-Control', 'max-age=86400, immutable');
+			reply.header('Cache-Control', vrchatLink ? 'max-age=60' : 'max-age=86400, immutable');
 			return {
 				error: new ApiError({
 					message: 'Failed to get preview',
@@ -242,6 +262,30 @@ export class UrlPreviewService implements OnApplicationShutdown {
 		} catch {
 			return null;
 		}
+	}
+
+	private async requestVrchat(url: string, redirect: boolean): Promise<unknown> {
+		const now = Date.now();
+		this.vrchatRequests = this.vrchatRequests.filter(time => time > now - 10_000);
+		if (now < this.vrchatRetryAt || this.vrchatRequests.length >= 10) return null;
+		this.vrchatRequests.push(now);
+		const response = await this.httpRequestService.send(url, {
+			headers: {
+				Accept: redirect ? 'text/html' : 'application/json',
+				'User-Agent': `GridSpacePreview/${this.config.version} https://github.com/katteni-kaihatu/misskey`,
+			},
+			redirect: 'manual', timeout: 5000, size: 512 * 1024,
+		}, { throwErrorWhenResponseNotOk: false });
+		if (response.status === 429 || response.status >= 500) {
+			const retry = response.headers.get('retry-after');
+			const until = retry && !Number.isFinite(Number(retry)) ? Date.parse(retry) : Date.now() + Number(retry) * 1000;
+			this.vrchatRetryAt = Math.max(Date.now() + 60_000, until || 0);
+		}
+		if (!response.ok || redirect) {
+			await response.text().catch(() => undefined);
+			return redirect && response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
+		}
+		return response.json();
 	}
 
 	private async fetchResoniteJson(url: string): Promise<unknown> {
@@ -313,6 +357,7 @@ export class UrlPreviewService implements OnApplicationShutdown {
 		this.summaryCache.dispose();
 		this.xriftSummaryCache.dispose();
 		this.resoniteSummaryCache.dispose();
+		this.vrchatCache.dispose();
 		this.polytofuUserSummaryCache.dispose();
 	}
 
