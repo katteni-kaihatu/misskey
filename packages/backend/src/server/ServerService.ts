@@ -175,6 +175,7 @@ export class ServerService implements OnApplicationShutdown {
 		fastify.get<{ Params: { path: string }; Querystring: { static?: any; badge?: any; }; }>('/emoji/:path(.*)', async (request, reply) => {
 			const path = request.params.path;
 
+			reply.header('Access-Control-Allow-Origin', '*');
 			reply.header('Cache-Control', 'public, max-age=86400');
 
 			if (!path.match(/^[a-zA-Z0-9\-_@\.]+?\.webp$/)) {
@@ -242,6 +243,7 @@ export class ServerService implements OnApplicationShutdown {
 				},
 			});
 
+			reply.header('Access-Control-Allow-Origin', '*');
 			reply.header('Cache-Control', 'public, max-age=86400');
 
 			if (user) {
@@ -252,6 +254,7 @@ export class ServerService implements OnApplicationShutdown {
 		});
 
 		fastify.get<{ Params: { x: string } }>('/identicon/:x', async (request, reply) => {
+			reply.header('Access-Control-Allow-Origin', '*');
 			reply.header('Content-Type', 'image/png');
 			reply.header('Cache-Control', 'public, max-age=86400');
 

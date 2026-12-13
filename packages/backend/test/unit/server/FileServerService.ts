@@ -241,40 +241,24 @@ describe('FileServerService', () => {
 	});
 
 	describe('GET /files/app-default.jpg', () => {
-		test('GET /files/app-default.jpg ヘッダを検証する', async () => {
-			const prevNodeEnv = process.env.NODE_ENV;
-			process.env.NODE_ENV = 'test';
+		test.each(['production', 'development'])('GET /files/app-default.jpg %s で画像の CORS を許可する', async env => {
+			vi.stubEnv('NODE_ENV', env);
 
 			try {
 				const res = await fastify.inject({
 					method: 'GET',
 					url: '/files/app-default.jpg',
+					headers: { origin: 'null' },
 				});
 
 				expect(res.statusCode).toBe(200);
 				expect(res.headers['content-security-policy']).toBe('default-src \'none\'; img-src \'self\'; media-src \'self\'; style-src \'unsafe-inline\'');
 				expect(res.headers['cache-control']).toBe('max-age=31536000, immutable');
 				expect(res.headers['content-type']).toBe('image/jpeg');
-				expect(res.headers['access-control-allow-origin']).toBeUndefined();
-			} finally {
-				process.env.NODE_ENV = prevNodeEnv;
-			}
-		});
-
-		test('GET /files/app-default.jpg development で CORS を許可する', async () => {
-			const prevNodeEnv = process.env.NODE_ENV;
-			process.env.NODE_ENV = 'development';
-
-			try {
-				const res = await fastify.inject({
-					method: 'GET',
-					url: '/files/app-default.jpg',
-				});
-
-				expect(res.statusCode).toBe(200);
 				expect(res.headers['access-control-allow-origin']).toBe('*');
+				expect(res.headers['access-control-allow-credentials']).toBeUndefined();
 			} finally {
-				process.env.NODE_ENV = prevNodeEnv;
+				vi.unstubAllEnvs();
 			}
 		});
 
@@ -286,6 +270,7 @@ describe('FileServerService', () => {
 
 			expect(res.statusCode).toBe(301);
 			expect(res.headers.location).toBe('/files/app-default.jpg');
+			expect(res.headers['access-control-allow-origin']).toBe('*');
 			expect(res.headers['content-security-policy']).toBe('default-src \'none\'; img-src \'self\'; media-src \'self\'; style-src \'unsafe-inline\'');
 		});
 	});
@@ -331,6 +316,7 @@ describe('FileServerService', () => {
 			expect(res.headers['content-security-policy']).toBe('default-src \'none\'; img-src \'self\'; media-src \'self\'; style-src \'unsafe-inline\'');
 			expect(res.headers['cache-control']).toBe('max-age=31536000, immutable');
 			expect(res.headers['content-type']).toBe('image/png');
+			expect(res.headers['access-control-allow-origin']).toBe('*');
 			expect(res.headers['content-length']).toBe(String(dummySize));
 			expect(res.headers['accept-ranges']).toBe('bytes');
 			expect(res.headers['content-disposition'] ?? '').toMatch(/^inline;/);
@@ -492,6 +478,7 @@ describe('FileServerService', () => {
 
 			expect(res.statusCode).toBe(200);
 			expect(res.headers['content-type']).toBe('application/octet-stream');
+			expect(res.headers['access-control-allow-origin']).toBeUndefined();
 		});
 
 		test('GET /files/:key 204 のときキャッシュ制御を返す', async () => {
@@ -693,11 +680,13 @@ describe('FileServerService', () => {
 				method: 'GET',
 				url: `/proxy/any?url=${encodeURIComponent(remotePngUrl)}&emoji=1&static=1`,
 				headers: {
+					origin: 'https://client.example',
 					'user-agent': 'Mozilla/5.0',
 				},
 			});
 
 			expect(res.statusCode).toBe(200);
+			expect(res.headers['access-control-allow-origin']).toBe('*');
 			expect(res.headers['content-type']).toBe('image/webp');
 			expect(res.headers['cache-control']).toBe('max-age=31536000, immutable');
 			expect(res.headers['content-disposition'] ?? '').toContain('dummy.png.webp');
@@ -713,6 +702,7 @@ describe('FileServerService', () => {
 			});
 
 			expect(res.statusCode).toBe(200);
+			expect(res.headers['access-control-allow-origin']).toBe('*');
 			expect(res.headers['content-type']).toBe('image/webp');
 			expect(res.headers['cache-control']).toBe('max-age=31536000, immutable');
 			expect(res.headers['content-disposition'] ?? '').toContain('dummy.png.webp');
@@ -743,6 +733,7 @@ describe('FileServerService', () => {
 			});
 
 			expect(res.statusCode).toBe(200);
+			expect(res.headers['access-control-allow-origin']).toBe('*');
 			expect(res.headers['content-type']).toBe('image/webp');
 			expect(res.headers['cache-control']).toBe('max-age=31536000, immutable');
 			expect(res.headers['content-disposition'] ?? '').toContain('dummy.png.webp');

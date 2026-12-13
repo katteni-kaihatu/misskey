@@ -75,7 +75,14 @@ export class FileServerService {
 	public createServer(fastify: FastifyInstance, options: FastifyPluginOptions, done: (err?: Error) => void) {
 		fastify.addHook('onRequest', (request, reply, done) => {
 			reply.header('Content-Security-Policy', 'default-src \'none\'; img-src \'self\'; media-src \'self\'; style-src \'unsafe-inline\'');
-			if (process.env.NODE_ENV === 'development') {
+			done();
+		});
+
+		// 別オリジンの Canvas で画像を読み取るには、転送途中の応答にも CORS ヘッダーが必要。
+		fastify.addHook('onSend', (request, reply, payload, done) => {
+			const contentType = reply.getHeader('content-type');
+			const isImage = typeof contentType === 'string' && contentType.startsWith('image/');
+			if (isImage || reply.hasHeader('location') || process.env.NODE_ENV === 'development') {
 				reply.header('Access-Control-Allow-Origin', '*');
 			}
 			done();

@@ -5,7 +5,7 @@
 
 import { clientFrameOptions } from './client-frame-options.js';
 import { randomUUID } from 'node:crypto';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { Inject, Injectable } from '@nestjs/common';
 import ms from 'ms';
 import sharp from 'sharp';
@@ -261,6 +261,11 @@ export class ClientServerService {
 		fastify.register(fastifyStatic, {
 			root: this.staticAssets,
 			prefix: '/static-assets/',
+			setHeaders: (reply, path) => {
+				if (['avatar.png', 'user-unknown.png', 'emoji-unknown.png'].includes(basename(path))) {
+					reply.header('Access-Control-Allow-Origin', '*');
+				}
+			},
 			maxAge: ms('7 days'),
 			decorateReply: false,
 		});
