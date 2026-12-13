@@ -1,0 +1,18 @@
+{
+	"package_id": "io.gridspace.g2",
+	"edition": "202601",
+	"name": "ぐりすぺ",
+	"version": "0.0.1",
+	"min_sdk_version": "0.0.16",
+	"entrypoint": "index.html",
+	"permissions": [
+		{
+			"name": "network",
+			"desc": "ぐりすぺのタイムラインと絵文字画像を取得します。",
+			"whitelist": [
+				"https://misskey.grid-space.io"
+			]
+		}
+	],
+	"supported_languages": ["ja"]
+}

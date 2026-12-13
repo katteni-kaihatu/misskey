@@ -1,0 +1,56 @@
+<!--
+SPDX-FileCopyrightText: syuilo and misskey-project
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ぐりすぺ for G2</title>
+<style>
+body { margin: 0; padding: 16px; background: #0b0f0c; color: #e9f5ec; font-family: system-ui, sans-serif; }
+h1 { font-size: 20px; margin: 0 0 12px; }
+canvas { width: 100%; max-width: 576px; image-rendering: pixelated; border: 1px solid #24382b; display: block; }
+.row { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
+button { min-height: 44px; padding: 0 16px; border: 1px solid #3a5a44; border-radius: 8px; background: #111a14; color: inherit; font: inherit; }
+button[aria-pressed="true"] { background: #2f6b45; border-color: #6fd08f; }
+a { color: #8fe0a8; min-height: 44px; display: inline-flex; align-items: center; }
+section { border-top: 1px solid #24382b; margin-top: 12px; }
+p { font-size: 14px; margin: 12px 0 0; }
+pre { font-size: 12px; line-height: 1.5; color: #a9c4b0; white-space: pre-wrap; max-height: 40vh; overflow: auto; }
+</style>
+</head>
+<body>
+<h1>ぐりすぺ for G2(C方式の試作)</h1>
+<canvas id="preview" width="576" height="288"></canvas>
+<div class="row">
+<button id="up">上へ</button>
+<button id="down">下へ</button>
+<button id="click">タップ</button>
+<button id="reload">再読込</button>
+</div>
+<div class="row">
+<button id="tab-local">LTL</button>
+<button id="tab-hybrid">ソーシャル</button>
+<button id="tab-home">ホーム</button>
+</div>
+<section id="account">
+<p id="account-status">未ログイン(LTLのみ表示できます)</p>
+<div class="row">
+<button id="login">ぐりすぺにログイン</button>
+<button id="logout" hidden>ログアウト</button>
+</div>
+<div id="auth-pending" hidden>
+<p>ブラウザで開いた画面で「許可」を押すと、自動でログインが完了します。</p>
+<div class="row">
+<a id="auth-link" target="_blank" rel="noopener">認可ページを開く</a>
+<button id="auth-copy">URLをコピー</button>
+<button id="auth-cancel">やめる</button>
+</div>
+</div>
+</section>
+<pre id="log"></pre>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

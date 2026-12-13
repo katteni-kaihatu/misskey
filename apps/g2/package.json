@@ -1,0 +1,22 @@
+{
+  "name": "gridspace-g2",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host --port 5183",
+    "build": "tsc --noEmit && vite build",
+    "sim": "evenhub-simulator http://localhost:5183 --automation-port 9898"
+  },
+  "dependencies": {
+    "@evenrealities/even_hub_sdk": "^0.0.16",
+    "@fontsource/dotgothic16": "^5.3.2"
+  },
+  "devDependencies": {
+    "@evenrealities/evenhub-cli": "^0.3.1",
+    "@evenrealities/evenhub-simulator": "^0.9.5",
+    "@evenrealities/pretext": "^0.1.4",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}
