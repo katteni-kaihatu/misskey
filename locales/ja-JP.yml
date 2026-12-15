@@ -1793,6 +1793,8 @@ _dailyKana:
   exact: "位置も同じ"
   present: "別の位置"
   absent: "使われていない"
+  sameVowel: "同じ段（り・し）"
+  sameColumn: "同じ行（だ・で）"
   turn: "{count}手目"
   input: "ひらがな5文字"
   submit: "答える"

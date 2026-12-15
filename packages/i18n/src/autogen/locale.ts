@@ -7076,6 +7076,14 @@ export interface Locale extends ILocale {
          */
         "absent": string;
         /**
+         * 同じ段（り・し）
+         */
+        "sameVowel": string;
+        /**
+         * 同じ行（だ・で）
+         */
+        "sameColumn": string;
+        /**
          * {count}手目
          */
         "turn": ParameterizedString<"count">;

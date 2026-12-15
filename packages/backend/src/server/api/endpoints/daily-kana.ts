@@ -12,7 +12,7 @@ import type { Config } from '@/config.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
 import { MiKanaRound } from '@/models/KanaRound.js';
-import { answerFor, evaluate, japanDay, normalizeGuess, rewards } from '@/core/kana/game.js';
+import { answerFor, directionHints, evaluate, japanDay, normalizeGuess, rewards } from '@/core/kana/game.js';
 import { validServiceUrl } from '@/core/bubble-challenge/proxy.js';
 
 const string = { type: 'string', optional: false, nullable: false } as const;
@@ -35,6 +35,7 @@ export const meta = {
 			hasWallet: flag, won: flag,
 			guesses: { type: 'array', items: string, optional: false, nullable: false },
 			marks: { type: 'array', items: string, optional: false, nullable: false },
+			hints: { type: 'array', items: string, optional: false, nullable: false, description: 'One string per guess. ↔ indicates the same vowel, ↕ the same kana column, and . no hint.' },
 			answer: { ...string, nullable: true },
 			reward: { type: 'integer', optional: false, nullable: false },
 			receipt: { type: 'integer', optional: false, nullable: true },
@@ -161,9 +162,11 @@ export default class extends Endpoint<typeof meta, typeof paramDef> implements O
 				return current;
 			});
 			await settle(db, settings, game);
+			const marks = game.guesses.map(word => evaluate(game.answer, word));
 			return {
 				id: game.id, day, guesses: game.guesses, schedule: rewards, invalid,
-				marks: game.guesses.map(word => evaluate(game.answer, word)),
+				marks,
+				hints: game.guesses.map((word, row) => directionHints(game.answer, word, marks[row])),
 				answer: won(game) || game.guesses.length === rewards.length ? game.answer : null,
 				pending: game.pending, receipt: game.receipt,
 				hasWallet: game.authId !== null, won: won(game),

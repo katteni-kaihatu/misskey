@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <PageWithHeader>
-	<div class="_spacer" style="--MI_SPACER-w: 530px;">
+	<div class="_spacer" :class="$style.spacer" style="--MI_SPACER-w: 530px;">
 		<main class="_panel" :class="$style.game">
 			<header>
 				<div :class="$style.heading">
@@ -27,6 +27,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<div :class="$style.legend">
 					<span v-for="(label, symbol) in labels" :key="symbol"><b :data-mark="symbol">{{ symbol }}</b> {{ label }}</span>
 				</div>
+				<div v-if="game.hints" :class="$style.legend">
+					<span v-for="(hint, symbol) in directions" :key="symbol"><i :class="hint.icon" aria-hidden="true"></i> {{ hint.label }}</span>
+				</div>
 				<div :class="$style.track" aria-live="polite">
 					<div v-for="(amount, row) in game.schedule" :key="row" :class="[$style.row, { [$style.current]: !finished && row === game.guesses.length, [$style.won]: game.won && row === game.guesses.length - 1 }]">
 						<div :class="$style.prize">
@@ -35,6 +38,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 						</div>
 						<div v-for="index in 5" :key="index" :class="$style.kana" :data-mark="game.marks[row]?.[index - 1]">
 							{{ game.guesses[row]?.[index - 1] ?? (game.guesses.length === row ? preview[index - 1] : '') }}
+							<i
+								v-if="hints[row]?.[index - 1]" :class="[$style.arrow, hints[row][index - 1].icon]"
+								role="img" :aria-label="hints[row][index - 1].label" :title="hints[row][index - 1].label"
+							></i>
 							<small v-if="game.marks[row]">{{ game.marks[row][index - 1] }}</small>
 						</div>
 					</div>
@@ -97,7 +104,12 @@ const keyGroups = [
 	['がぎぐげご', 'ざじずぜぞ', 'だぢづでど', 'ばびぶべぼ', 'ぱぴぷぺぽ', 'ぁぃぅぇぉ', 'ゃゅょっ '].join(''),
 ];
 const labels: Record<string, string> = { '◎': t.exact, '△': t.present, '×': t.absent };
+const directions: Record<string, { icon: string; label: string }> = {
+	'↔': { icon: 'ti ti-arrows-horizontal', label: t.sameVowel },
+	'↕': { icon: 'ti ti-arrows-vertical', label: t.sameColumn },
+};
 const game = ref<Endpoints['daily-kana']['res']>();
+const hints = computed(() => game.value?.hints?.map(row => [...row].map(symbol => directions[symbol])) ?? []);
 const word = ref('');
 const error = ref('');
 const busy = ref(false);
@@ -237,6 +249,8 @@ definePage(() => ({ title: t.title, icon: 'ti ti-sun' }));
 	font-size: .84em;
 
 	b { display: inline-block; padding: 2px 4px; border-radius: 5px; }
+	i { font-size: 1.2em; vertical-align: middle; }
+	& + .legend { margin-top: -4px; }
 }
 
 .track { display: grid; gap: 1px; }
@@ -267,6 +281,14 @@ definePage(() => ({ title: t.title, icon: 'ti ti-sun' }));
 	border-radius: 14px 14px 14px 4px;
 	box-shadow: inset 0 0 0 1px var(--MI_THEME-divider);
 	small { position: absolute; bottom: 2px; right: 4px; font-size: .55em; }
+	&:has(.arrow) { padding-right: 9px; }
+}
+.arrow {
+	position: absolute;
+	top: 2px;
+	right: 2px;
+	font-size: 15px;
+	line-height: 1;
 }
 .current, .won {
 	background: var(--MI_THEME-accentedBg);
@@ -352,11 +374,22 @@ definePage(() => ({ title: t.title, icon: 'ti ti-sun' }));
 	&:disabled { opacity: .55; }
 }
 @media (max-width: 600px) {
+	.spacer { --MI_SPACER-max: 8px; }
 	.game { padding: 10px 8px; gap: 8px; }
 	.row { padding-block: 2px; }
 	.kana { height: 37px; }
+	.arrow { font-size: 13px; right: 1px; }
 	.legend { gap: 4px 7px; font-size: .78em; }
 	.form { gap: 7px; }
 	.key { min-height: clamp(28px, 3.35vh, 32px); }
+}
+@container (max-width: 320px) {
+	.row { padding-inline: 0; gap: 3px; }
+	.kana {
+		font-size: 16px;
+		border-radius: 10px 10px 10px 4px;
+		small { bottom: 1px; right: 2px; font-size: 9px; line-height: 1; }
+	}
+	.arrow { top: 0; right: 1px; font-size: 12px; }
 }
 </style>

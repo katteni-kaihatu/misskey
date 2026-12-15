@@ -44,3 +44,23 @@ export function evaluate(answer: string, guess: string): string {
 	}
 	return marks.join('');
 }
+
+// Columns in a vertical gojuon chart. Spaces preserve vowel positions.
+// ん and っ have no vowel, so neither gives a directional hint.
+const columns = [
+	'あいうえお', 'かきくけこ', 'さしすせそ', 'たちつてと', 'なにぬねの',
+	'はひふへほ', 'まみむめも', 'や ゆ よ', 'らりるれろ', 'わ   を',
+	'がぎぐげご', 'ざじずぜぞ', 'だぢづでど', 'ばびぶべぼ', 'ぱぴぷぺぽ',
+	'ぁぃぅぇぉ', 'ゃ ゅ ょ',
+];
+
+export function directionHints(answer: string, guess: string, marks: string): string {
+	return [...guess].map((letter, index) => {
+		if (marks[index] !== '×') return '.';
+		const column = columns.find(group => group.includes(letter));
+		const target = columns.find(group => group.includes(answer[index]));
+		if (!column || !target) return '.';
+		if (column === target) return '↕';
+		return column.indexOf(letter) === target.indexOf(answer[index]) ? '↔' : '.';
+	}).join('');
+}

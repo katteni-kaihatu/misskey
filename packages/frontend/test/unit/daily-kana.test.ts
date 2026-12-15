@@ -71,10 +71,25 @@ test('returning from bank login updates rewards without clearing input', async (
 	expect(view.queryByText(/報酬なしでも遊べます/)).toBeNull();
 });
 
-test('shares a win as emoji without the words or bank receipt', async () => {
+test('shows direction hints on the restored board and leaves the keyboard unchanged', async () => {
+	api.mockResolvedValueOnce({
+		...round, guesses: ['りょうきん', 'しょうだん'], marks: ['×◎◎×◎', '◎◎◎×◎'], hints: ['↔....', '...↕.'],
+	});
+	const view = render(Page, { global });
+	await view.findByPlaceholderText('ひらがな5文字');
+	const horizontal = view.getByRole('img', { name: '同じ段（り・し）' });
+	const vertical = view.getByRole('img', { name: '同じ行（だ・で）' });
+	expect(horizontal.parentElement?.textContent).toContain('り');
+	expect(vertical.parentElement?.textContent).toContain('だ');
+	expect(horizontal.classList.contains('ti-arrows-horizontal')).toBe(true);
+	expect(vertical.classList.contains('ti-arrows-vertical')).toBe(true);
+	expect(view.getByRole('button', { name: 'り 使われていない' }).getAttribute('data-mark')).toBe('×');
+});
+
+test('shares a win as emoji without the words, hints or bank receipt', async () => {
 	api.mockResolvedValueOnce({
 		...round, guesses: ['かきごおり', 'かざりもの'], marks: ['◎×××△', '◎◎◎◎◎'],
-		answer: 'かざりもの', won: true, reward: 500, receipt: 94,
+		hints: ['...↔.', '.....'], answer: 'かざりもの', won: true, reward: 500, receipt: 94,
 	});
 	const view = render(Page, { global });
 	const share = await view.findByText('ノートで共有');

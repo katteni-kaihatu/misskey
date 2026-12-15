@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { answerFor, evaluate, japanDay, normalizeGuess, rewards } from '@/core/kana/game.js';
+import { answerFor, directionHints, evaluate, japanDay, normalizeGuess, rewards } from '@/core/kana/game.js';
 import type { DataSource } from 'typeorm';
 import type { Config } from '@/config.js';
 import type { MiLocalUser } from '@/models/User.js';
@@ -75,5 +75,34 @@ describe('ことば日和', () => {
 		expect(evaluate('かきごおり', 'りりりりり')).toBe('××××◎');
 		expect(evaluate('たまごやき', 'ききききた')).toBe('△×××△');
 		expect(evaluate('かたつむり', 'かきごおり')).toBe('◎×××◎');
+	});
+
+	test.each([
+		['しょうでん', 'りょうきん', '↔....'],
+		['しょうでん', 'しょうだん', '...↕.'],
+		['しょうでん', 'しょうでん', '.....'],
+		['りしんごう', 'ししっぽん', '↔..↔.'],
+		['あいうえお', 'やぴゅでを', '↔↔↔↔↔'],
+		['かきごおり', 'きかがんっ', '..↕..'],
+		['きゃっぷが', 'きょつぱか', '.↕.↕↔'],
+	])('gives hints only for gray tiles in %s guessed as %s', (answer, guess, expected) => {
+		expect(directionHints(answer, guess, evaluate(answer, guess))).toBe(expected);
+	});
+
+	test('restores hints only for recorded guesses without revealing the answer', async () => {
+		vi.stubEnv('KANA_BANK_KEY', 'test');
+		vi.stubEnv('KANA_PUZZLE_SEED', 'test');
+		vi.stubEnv('KANA_AUTH_URL', 'https://auth.example.org');
+		vi.stubEnv('KANA_BANK_URL', 'https://bank.example.org');
+		const game = { id: 'round', authId: 'linked', pending: false, guesses: ['りょうきん', 'しょうだん'], answer: 'しょうでん' };
+		const rounds = { findOneBy: async () => game, findOne: async () => game };
+		const db = {
+			getRepository: () => rounds,
+			transaction: (fn: (manager: unknown) => Promise<unknown>) => fn(db),
+		} as unknown as DataSource;
+		const endpoint = new KanaEndpoint(db, { url: 'https://example.org' } as Config);
+		await expect(endpoint.exec({ action: 'show', word: 'しょうでん' }, { id: 'test' } as MiLocalUser, null)).resolves.toMatchObject({
+			answer: null, marks: ['×◎◎×◎', '◎◎◎×◎'], hints: ['↔....', '...↕.'],
+		});
 	});
 });

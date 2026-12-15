@@ -21880,6 +21880,8 @@ export interface operations {
                         won: boolean;
                         guesses: string[];
                         marks: string[];
+                        /** @description One string per guess. ↔ indicates the same vowel, ↕ the same kana column, and . no hint. */
+                        hints: string[];
                         answer: string | null;
                         reward: number;
                         receipt: number | null;

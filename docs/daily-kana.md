@@ -4,6 +4,8 @@ Open `/daily-kana` from Misskey Games. Each signed-in user plays one shared five
 
 Players without a linked wallet can still solve and share. The server checks for a wallet when they return or guess, and binds the first verified account for the rest of the round. A win without a wallet is final and pays nothing, even if the player links later. Service failures are retryable and do not consume guesses.
 
+Gray tiles can show a hint for the answer at that position. ↔ means the same vowel (り and し), and ↕ means the same vertical kana column (だ and で). Voiced, semi-voiced and small kana have separate columns. Neither っ nor ん gives a hint. The server derives hints from recorded guesses. Shared notes still contain only the original color grid for the board.
+
 ## Local preview
 
 Use Node 24.23.0, the pinned pnpm version and Docker. Pass the path to the zoubank-backend checkout containing the kana reward endpoint. Run the following from this Misskey checkout in PowerShell. For a fresh checkout, install dependencies and build once.
