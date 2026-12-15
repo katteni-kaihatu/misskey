@@ -7026,6 +7026,112 @@ export interface Locale extends ILocale {
          */
         "popupBlocked": string;
     };
+    "_dailyKana": {
+        /**
+         * ことば日和
+         */
+        "title": string;
+        /**
+         * ひらがな5文字の言葉を6手以内に当てよう
+         */
+        "lead": string;
+        /**
+         * 毎日0時（日本時間）に更新。
+         */
+        "daily": string;
+        /**
+         * 正解すると🐘銀行に自動で振り込まれます。
+         */
+        "rule": string;
+        /**
+         * 口座が見つかりません。報酬なしでも遊べます。
+         */
+        "noWallet": string;
+        /**
+         * 報酬をもらうなら正解前に🐘銀行にログインしてね。
+         */
+        "login": string;
+        /**
+         * KokoAuthでぐりすぺと連携する
+         */
+        "linkAccount": string;
+        /**
+         * 正解！ 今回は報酬なしです。
+         */
+        "unpaidWin": string;
+        /**
+         * 次回の報酬を受け取るには、🐘銀行にログインしてね。
+         */
+        "nextLogin": string;
+        /**
+         * 位置も同じ
+         */
+        "exact": string;
+        /**
+         * 別の位置
+         */
+        "present": string;
+        /**
+         * 使われていない
+         */
+        "absent": string;
+        /**
+         * {count}手目
+         */
+        "turn": ParameterizedString<"count">;
+        /**
+         * ひらがな5文字
+         */
+        "input": string;
+        /**
+         * 答える
+         */
+        "submit": string;
+        /**
+         * 辞書にないか、すでに使った言葉です。ほかの言葉を試してみてください。
+         */
+        "invalid": string;
+        /**
+         * 正解！ {amount}🐘を振り込みました
+         */
+        "paid": ParameterizedString<"amount">;
+        /**
+         * 正解！ {amount}🐘を振込中です。完了するまで自動で再試行します。
+         */
+        "waiting": ParameterizedString<"amount">;
+        /**
+         * 正解は「{word}」でした
+         */
+        "lost": ParameterizedString<"word">;
+        /**
+         * ゲームに接続できません。少し待ってから再読み込みしてください。
+         */
+        "unavailable": string;
+        /**
+         * この口座では、今日はすでに挑戦しています。
+         */
+        "link": string;
+        /**
+         * 小さい「っ」「ゃ」も1文字。長音「ー」は使いません。
+         */
+        "hint": string;
+        /**
+         * 五十音キーボード
+         */
+        "keyboard": string;
+        /**
+         * 1字消す
+         */
+        "erase": string;
+        /**
+         * 全消去
+         */
+        "clear": string;
+        /**
+         * 再読み込み
+         */
+        "retry": string;
+    };
     "_elephantFlight": {
         /**
          * 簡単

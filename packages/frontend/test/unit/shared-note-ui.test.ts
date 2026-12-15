@@ -5,6 +5,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { defineComponent, h, ref } from 'vue';
 import { cleanup, fireEvent, render } from '@testing-library/vue';
+import { createMfmRenderer } from '@@/js/mfm-renderer.js';
 import Actions from '@/components/MkPostFormActionBar.vue';
 import Fields from '@/components/MkPostFormFields.vue';
 import Cw from '@/components/MkNoteCw.vue';
@@ -48,6 +49,16 @@ test('shared CW toggles without replacing its parent-owned visibility model', as
  const view = render(Cw, { props: { modelValue: false, cw: 'Warning', text: 'Body' }, global: { stubs: { Mfm: { props: ['text'], template: '<span>{{ text }}</span>' } } } });
  await fireEvent.click(view.getByRole('button', { name: 'Toggle CW' }));
  expect(view.emitted('update:modelValue')).toEqual([[true]]);
+});
+
+test('note hashtags link to the shared tag timeline and respect an explicit profile context', async () => {
+ const dummy = defineComponent({ template: '<span/>' });
+ const A = defineComponent({ props: ['to'], template: '<a :href="to"><slot/></a>' });
+ const Mfm = createMfmRenderer({ components: () => ({ A, Url: dummy, Link: dummy, Mention: dummy, Time: dummy, Emoji: dummy, CustomEmoji: dummy }) });
+ const view = render(NoteText, { props: { text: '#ことば日和 2026-12-15 X/6' }, global: { components: { Mfm } } });
+ expect(view.getByRole('link', { name: '#ことば日和' }).getAttribute('href')).toBe('/tags/' + encodeURIComponent('ことば日和'));
+ await view.rerender({ text: '#神奈川県', isNote: false });
+ expect(view.getByRole('link', { name: '#神奈川県' }).getAttribute('href')).toBe('/user-tags/' + encodeURIComponent('神奈川県'));
 });
 
 test('text renderer keeps source emoji URLs and disables peer emoji actions by default', () => {

@@ -132,6 +132,7 @@ export * as 'auth/session/userkey' from './endpoints/auth/session/userkey.js';
 export * as 'blocking/create' from './endpoints/blocking/create.js';
 export * as 'blocking/delete' from './endpoints/blocking/delete.js';
 export * as 'blocking/list' from './endpoints/blocking/list.js';
+export * as 'daily-kana' from './endpoints/daily-kana.js';
 export * as 'bubble-game/ranking' from './endpoints/bubble-game/ranking.js';
 export * as 'bubble-game/register' from './endpoints/bubble-game/register.js';
 export * as 'bubble-game/challenge' from './endpoints/bubble-game/challenge.js';

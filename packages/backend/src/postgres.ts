@@ -97,6 +97,7 @@ import { MiChatRoomInvitation } from '@/models/ChatRoomInvitation.js';
 import { MiBubbleGameRecord } from '@/models/BubbleGameRecord.js';
 import { MiMusicHistorySetting, MiMusicHistoryEntry, MiMusicHistoryReaction } from '@/models/MusicHistory.js';
 import { MiBubbleGameSession } from '@/models/BubbleGameSession.js';
+import { MiKanaRound } from '@/models/KanaRound.js';
 import { MiReversiGame } from '@/models/ReversiGame.js';
 import { MiChatApproval } from '@/models/ChatApproval.js';
 import { MiSystemAccount } from '@/models/SystemAccount.js';
@@ -288,6 +289,7 @@ export const entities = [
 	MiBubbleGameRecord,
 	MiMusicHistorySetting, MiMusicHistoryEntry, MiMusicHistoryReaction,
 	MiBubbleGameSession,
+	MiKanaRound,
 	MiReversiGame,
 	...charts,
 ];

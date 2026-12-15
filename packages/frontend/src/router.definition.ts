@@ -655,6 +655,10 @@ export const ROUTE_DEF = [{
 	component: page(() => import('@/pages/bubble-challenge.vue')),
 	loginRequired: true,
 }, {
+	path: '/daily-kana',
+	component: page(() => import('@/pages/daily-kana.vue')),
+	loginRequired: true,
+}, {
 	path: '/elephant-flight',
 	component: page(() => import('@/pages/elephant-flight.vue')),
 	loginRequired: true,

@@ -1,0 +1,6 @@
+Created with the built-in OpenAI image generation tool for the GridSpace daily kana game.
+Reference: the game list screenshot provided by the user. The final artwork uses an original baby elephant mascot, the sun, and the Japanese title.
+Packaged as a transparent 1000 × 500 WebP to match the adjacent game logos.
+
+Final editing prompt:
+Precisely edit the supplied transparent logo. Make only ONE local text change. In the upper left corner, REMOVE the small tilted green English label “Misskey's” completely and replace it with the exact four Japanese hiragana characters “ぐりすぺ” (ぐ + り + す + ぺ, last character is HIRAGANA LETTER PE with a small circle ゜). Text without quotation marks. This little label should have the same jaunty tilt up toward the right, bold round lime green type, thick white sticker outline and tiny drop shadow, all characters clearly legible. NO LATIN CHARACTERS anywhere. Preserve the rest of the supplied art unchanged: the EXACT five big main title characters 「ことば日和」, their outlines and halftones, the happy baby elephant with pink cheeks and lifted trunk, sun, white cloud, framing, colours and proportions. The only words in the image are ぐりすぺ and ことば日和. No other text. Alpha transparency outside the logo as in input; wide 2:1 horizontal transparent canvas. Keep everything inside the frame.

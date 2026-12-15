@@ -300,7 +300,7 @@ export class ServerService implements OnApplicationShutdown {
 					fs.chmodSync(this.config.socket, this.config.chmodSocket);
 				}
 			} else {
-				await fastify.listen({ port: this.config.port, host: '0.0.0.0' });
+				await fastify.listen({ port: this.config.port, host: process.env.MK_LOOPBACK_ONLY === '1' ? '127.0.0.1' : '0.0.0.0' });
 			}
 			await fastify.ready();
 		} catch (err) {

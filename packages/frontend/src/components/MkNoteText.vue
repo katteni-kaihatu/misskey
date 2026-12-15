@@ -13,5 +13,5 @@ import type { MfmBaseProps } from '@@/js/mfm-renderer.js';
 const props = withDefaults(defineProps<MfmBaseProps & {
 	enableEmojiMenu?: boolean;
 	enableEmojiMenuReaction?: boolean;
-}>(), { nyaize: 'respect', enableEmojiMenu: false, enableEmojiMenuReaction: false });
+}>(), { isNote: true, nyaize: 'respect', enableEmojiMenu: false, enableEmojiMenuReaction: false });
 </script>

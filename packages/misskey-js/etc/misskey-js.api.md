@@ -1558,6 +1558,12 @@ type ClipsUpdateRequest = operations['clips___update']['requestBody']['content']
 type ClipsUpdateResponse = operations['clips___update']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
+type DailyKanaRequest = operations['daily-kana']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type DailyKanaResponse = operations['daily-kana']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
 type DateString = string;
 
 // @public (undocumented)
@@ -2135,6 +2141,8 @@ declare namespace entities {
         ClipsUnfavoriteRequest,
         ClipsUpdateRequest,
         ClipsUpdateResponse,
+        DailyKanaRequest,
+        DailyKanaResponse,
         DriveResponse,
         DriveFilesRequest,
         DriveFilesResponse,
@@ -4769,6 +4777,21 @@ type V2AdminEmojiListResponse = operations['v2___admin___emoji___list']['respons
 
 // @public (undocumented)
 type VerifyEmailRequest = operations['verify-email']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+export type VrchatPreview = {
+    author?: string;
+    capacity?: number;
+    recommendedCapacity?: number;
+    visits?: number;
+    favorites?: number;
+    instance?: {
+        number: string;
+        region?: string;
+        group: boolean;
+        ageGate: boolean;
+    };
+};
 
 // @public (undocumented)
 export type XriftPreview = {

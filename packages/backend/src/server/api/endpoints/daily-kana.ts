@@ -1,0 +1,206 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+import { randomUUID } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import type { DataSource } from 'typeorm';
+import { DI } from '@/di-symbols.js';
+import { isDuplicateKeyValueError } from '@/misc/is-duplicate-key-value-error.js';
+import type { Config } from '@/config.js';
+import { Endpoint } from '@/server/api/endpoint-base.js';
+import { ApiError } from '@/server/api/error.js';
+import { MiKanaRound } from '@/models/KanaRound.js';
+import { answerFor, evaluate, japanDay, normalizeGuess, rewards } from '@/core/kana/game.js';
+import { validServiceUrl } from '@/core/bubble-challenge/proxy.js';
+
+const string = { type: 'string', optional: false, nullable: false } as const;
+const flag = { type: 'boolean', optional: false, nullable: false } as const;
+
+export const meta = {
+	tags: ['games'],
+	requireCredential: true,
+	secure: true,
+	prohibitMoved: true,
+	limit: { duration: 10000, max: 30 },
+	errors: {
+		unavailable: { id: 'b4a6415d-b6ed-45b3-a73c-46b9183f7f6f', code: 'KANA_UNAVAILABLE', message: 'Daily game unavailable.' },
+		link: { id: '0ba77b77-3263-4e29-8cac-606c11218638', code: 'KANA_LINK_REQUIRED', message: 'Link a bank account.' },
+	},
+	res: {
+		type: 'object', optional: false, nullable: false,
+		properties: {
+			id: string, day: string, pending: flag, invalid: flag,
+			hasWallet: flag, won: flag,
+			guesses: { type: 'array', items: string, optional: false, nullable: false },
+			marks: { type: 'array', items: string, optional: false, nullable: false },
+			answer: { ...string, nullable: true },
+			reward: { type: 'integer', optional: false, nullable: false },
+			receipt: { type: 'integer', optional: false, nullable: true },
+			schedule: { type: 'array', items: { type: 'integer', optional: false, nullable: false }, optional: false, nullable: false },
+		},
+	},
+} as const;
+
+export const paramDef = {
+	type: 'object',
+	properties: {
+		action: { type: 'string', enum: ['show', 'guess'] },
+		id: { type: 'string', maxLength: 36 },
+		turn: { type: 'integer', minimum: 0, maximum: rewards.length },
+		word: { type: 'string', maxLength: 32 },
+	},
+	required: ['action'],
+} as const;
+
+function setup(config: Config) {
+	const secret = process.env.KANA_BANK_KEY;
+	const auth = process.env.KANA_AUTH_URL;
+	const bank = process.env.KANA_BANK_URL;
+	const seed = process.env.KANA_PUZZLE_SEED;
+	if (!secret || !auth || !bank || !seed) return null;
+	return { secret, seed, auth: validServiceUrl(auth), bank: validServiceUrl(bank) };
+}
+
+type Settings = NonNullable<ReturnType<typeof setup>>;
+
+async function linkedAccount(settings: Settings, host: string, userId: string) {
+	const query = new URLSearchParams({ misskeyId: userId, misskeyHost: host });
+	try {
+		const r = await fetch(settings.auth + '/api/user/search?' + query, { signal: AbortSignal.timeout(5000) });
+		if (!r.ok) throw new Error();
+		const identity = await r.json() as { success: boolean; data?: { id?: string } };
+		if (identity.success === false) return null;
+		const id = identity.data?.id;
+		if (!identity.success || typeof id !== 'string' || !id || id.length > 128) throw new Error();
+		const wallet = await fetch(settings.bank + '/user/auth/' + encodeURIComponent(id), { signal: AbortSignal.timeout(5000) });
+		if (wallet.status === 404) return null;
+		if (!wallet.ok || !(await wallet.json() as { id?: string }).id) throw new Error();
+		return id;
+	} catch {
+		throw new ApiError(meta.errors.unavailable);
+	}
+}
+
+function won(game: MiKanaRound) {
+	return game.guesses.at(-1) === game.answer;
+}
+
+async function settle(db: DataSource, settings: Settings, game: MiKanaRound) {
+	if (!game.authId || !game.pending || !won(game)) return;
+	const attempt = game.guesses.length;
+	try {
+		const response = await fetch(settings.bank + '/payments/kana-reward', {
+			method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
+			headers: { Authorization: 'Bearer ' + settings.secret, 'Content-Type': 'application/json' },
+			body: JSON.stringify({ authId: game.authId, round: game.day, attempt }),
+		});
+		if (!response.ok) {
+			console.warn('Kana payout pending', game.id, response.status);
+			return;
+		}
+		const { transactionId, amount } = await response.json() as { transactionId: number; amount: number };
+		if (!Number.isSafeInteger(transactionId) || transactionId < 1 || amount !== rewards[attempt - 1]) return;
+		await db.getRepository(MiKanaRound).update({ id: game.id, pending: true }, { receipt: transactionId, pending: false });
+		game.receipt = transactionId;
+		game.pending = false;
+	} catch {
+		// The durable pending row is retried with the same bank reference.
+	}
+}
+
+@Injectable()
+export default class extends Endpoint<typeof meta, typeof paramDef> implements OnModuleInit, OnModuleDestroy { // eslint-disable-line import/no-default-export
+	private timer?: NodeJS.Timeout;
+	private retrying = false;
+
+	constructor(@Inject(DI.db) private readonly db: DataSource, @Inject(DI.config) private readonly config: Config) {
+		super(meta, paramDef, async (ps, me) => {
+			const settings = setup(config);
+			if (!settings) throw new ApiError(meta.errors.unavailable);
+			const day = japanDay();
+			const where = { day, userId: me.id };
+			const repo = db.getRepository(MiKanaRound);
+			const before = await repo.findOneBy(where);
+			// Check outside the row lock. A completed round never acquires a wallet retroactively.
+			const checkWallet = !before || (!before.authId && !won(before) && before.guesses.length < rewards.length);
+			const authId = checkWallet ? await linkedAccount(settings, config.url, me.id) : null;
+			if (!before) {
+				await repo.createQueryBuilder().insert().values({
+					...where, authId, id: randomUUID(), answer: answerFor(day, settings.seed),
+				}).orIgnore().execute();
+			}
+
+			let invalid = false;
+			const game = await db.transaction(async manager => {
+				const rounds = manager.getRepository(MiKanaRound);
+				const current = await rounds.findOne({ where, lock: { mode: 'pessimistic_write' } });
+				if (!current) throw new ApiError(meta.errors.link);
+				if (authId && !current.authId && !won(current) && current.guesses.length < rewards.length) {
+					try {
+						await rounds.update(current.id, { authId });
+						current.authId = authId;
+					} catch (err) {
+						if (isDuplicateKeyValueError(err)) throw new ApiError(meta.errors.link);
+						throw err;
+					}
+				}
+				// Ignore stale tabs, double submits and requests crossing midnight.
+				if (current.id !== ps.id || current.guesses.length !== ps.turn || current.pending) return current;
+				if (ps.action === 'guess' && !won(current) && current.guesses.length < rewards.length) {
+					const word = normalizeGuess(ps.word ?? '');
+					if (!word || current.guesses.includes(word)) {
+						invalid = true;
+					} else {
+						current.guesses.push(word);
+						current.pending = current.authId !== null && won(current);
+						await rounds.save(current);
+					}
+				}
+				return current;
+			});
+			await settle(db, settings, game);
+			return {
+				id: game.id, day, guesses: game.guesses, schedule: rewards, invalid,
+				marks: game.guesses.map(word => evaluate(game.answer, word)),
+				answer: won(game) || game.guesses.length === rewards.length ? game.answer : null,
+				pending: game.pending, receipt: game.receipt,
+				hasWallet: game.authId !== null, won: won(game),
+				reward: game.authId && won(game) ? rewards[game.guesses.length - 1] : 0,
+			};
+		});
+	}
+
+	public onModuleInit(): void {
+		const settings = setup(this.config);
+		if (!settings) return;
+		this.timer = setInterval(() => {
+			if (this.retrying) return;
+			this.retrying = true;
+			void this.retry(settings).catch(() => {
+				console.warn('Could not load pending kana payouts');
+			}).finally(() => {
+				this.retrying = false;
+			});
+		}, 60000);
+		this.timer.unref();
+	}
+
+	private async retry(settings: Settings): Promise<void> {
+		const repo = this.db.getRepository(MiKanaRound);
+		let cursor: string | undefined;
+		for (;;) {
+			const query = repo.createQueryBuilder('r').where({ pending: true });
+			if (cursor) query.andWhere('r.id > :cursor', { cursor });
+			const page = await query.orderBy('r.id').take(20).getMany();
+			for (const game of page) await settle(this.db, settings, game);
+			if (page.length < 20) return;
+			cursor = page[page.length - 1].id;
+		}
+	}
+
+	public onModuleDestroy(): void {
+		clearInterval(this.timer);
+	}
+}
