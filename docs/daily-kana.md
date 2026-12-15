@@ -8,7 +8,7 @@ Gray tiles can show a hint for the answer at that position. ↔ means the same v
 
 ## Local preview
 
-Use Node 24.23.0, the pinned pnpm version and Docker. Pass the path to the zoubank-backend checkout containing the kana reward endpoint. Run the following from this Misskey checkout in PowerShell. For a fresh checkout, install dependencies and build once.
+Use Node 24.23.0, the pinned pnpm version and Docker. Pass the path to the zoubank-backend checkout with idempotent transfers. Run the following from this Misskey checkout in PowerShell. For a fresh checkout, install dependencies and build once.
 
 ```powershell
 $bank = 'C:/Users/neo/GitHub/zoubank-backend'
@@ -32,11 +32,11 @@ node scripts/kana-local.mjs C:/Users/neo/GitHub/zoubank-backend
 
 ## Configuration outside the preview
 
-1. Install the bank changes first. Create a dedicated game application backed by a BOT wallet and set its maximum reward to 600. Only the application identified by the bank's `KANA_APPLICATION_ID` can call `POST /payments/kana-reward`. Its credentials stay on the server.
-2. Apply the Misskey migration and configure `KANA_BANK_URL` (bank API base including /api when applicable), `KANA_AUTH_URL` (KokoAuth origin), `KANA_BANK_KEY` (dedicated game application key) and `KANA_PUZZLE_SEED` (independent random secret shared by all workers). Roll out answer or seed changes at a JST day boundary.
-3. Uniqueness by user or linked identity applies separately to each (day, afternoon) pair. Existing puzzles retain their original date and become morning rounds. The midnight payout key remains YYYY-MM-DD and the noon key appends -PM. Upgrade the bank first. The server commits a pending payout before sending it. The bank derives the amount and locks the recipient wallet before checking its ledger for the round. Repeated requests return the original transaction number. The API retries pending rounds in the background. Monitor outstanding rows with `SELECT id, day, afternoon FROM kana_round WHERE pending`. Correct bank configuration or account problems before retrying. Never issue a separate manual credit for an uncertain response.
+1. Install the bank migration and idempotent `POST /transaction` first. An old bank ignores the new field and can double-pay on retries. Stop the old game and reconcile any pending payouts against the old ledger before switching.
+2. Apply the Misskey migration and configure `KANA_BANK_URL` (bank API base including /api when applicable), `KANA_AUTH_URL` (KokoAuth origin), `KANA_TRANSFER_KEY` (a server-only account key with just `transfer:write` on the game's BOT wallet) and `KANA_PUZZLE_SEED` (independent random secret shared by all workers). Roll out answer or seed changes at a JST day boundary.
+3. Uniqueness by user or linked identity applies separately to each (day, afternoon) pair. Existing puzzles retain their original date and become morning rounds. Misskey computes the amount and commits a pending payout before sending it. Every retry uses the same `kana:<round UUID>` idempotency key and sender. The bank returns the original transaction number. Monitor outstanding rows with `SELECT id, day, afternoon FROM kana_round WHERE pending`. Correct bank configuration or account problems before retrying. Never issue a separate manual credit for an uncertain response.
 
-The half-day migration refuses rollback if afternoon rows exist. Keep the new schema and bank support once noon play starts. An older game server cannot distinguish the two rounds.
+Drain pending payouts and stop the old workers before switching APIs. The game binds the receiving wallet ID and enforces one round per wallet per puzzle, including across identity aliases. The migrations refuse rollback if it would discard wallet bindings or afternoon rounds. Keep the new schema and bank support once noon play starts. An older game server cannot distinguish the two rounds.
 
 Rollback of the optional-wallet migration requires an empty set of unlinked rounds. PostgreSQL refuses to restore the old NOT NULL constraint if any remain. Preserve those rounds before reverting.
 

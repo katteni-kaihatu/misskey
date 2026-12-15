@@ -7,6 +7,7 @@ import { Column, Entity, Index, PrimaryColumn } from 'typeorm';
 @Entity('kana_round')
 @Index('IDX_kana_user_puzzle', ['userId', 'day', 'afternoon'], { unique: true })
 @Index('IDX_kana_auth_puzzle', ['authId', 'day', 'afternoon'], { unique: true })
+@Index('IDX_kana_wallet_puzzle', ['walletId', 'day', 'afternoon'], { unique: true })
 @Index('IDX_kana_pending', ['pending'], { where: '"pending" = true' })
 export class MiKanaRound {
 	@PrimaryColumn('uuid', { primaryKeyConstraintName: 'PK_kana_round' })
@@ -17,6 +18,9 @@ export class MiKanaRound {
 
 	@Column('varchar', { length: 128, nullable: true })
 	public authId: string | null;
+
+	@Column('varchar', { length: 128, nullable: true })
+	public walletId: string | null;
 
 	@Column('date')
 	public day: string;

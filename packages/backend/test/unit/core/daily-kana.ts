@@ -30,19 +30,21 @@ describe('ことば日和', () => {
 	});
 
 	test.each([false, true])('uses a separate puzzle and payout key, afternoon=%s', async afternoon => {
-		vi.stubEnv('KANA_BANK_KEY', 'test');
+		vi.stubEnv('KANA_TRANSFER_KEY', 'test');
 		vi.stubEnv('KANA_PUZZLE_SEED', 'test');
 		vi.stubEnv('KANA_AUTH_URL', 'https://auth.example.org');
 		vi.stubEnv('KANA_BANK_URL', 'https://bank.example.org');
 		const day = '2026-12-15';
 		vi.spyOn(Date, 'now').mockReturnValue(Date.parse(day + (afternoon ? 'T12' : 'T00') + ':00:00+09:00'));
-		const game = { id: 'new', day, afternoon, authId: 'wallet', pending: false, guesses: [], answer: 'かきごおり' };
+		const game = { id: afternoon ? 'pm' : 'am', day, afternoon, authId: 'user', walletId: 'wallet', pending: false, guesses: [], answer: 'かきごおり' };
 		const rounds = { findOneBy: vi.fn(async () => game), findOne: async () => game, update: vi.fn(), save: vi.fn() };
 		const db = {
 			getRepository: () => rounds,
 			transaction: (fn: (manager: unknown) => Promise<unknown>) => fn(db),
 		} as unknown as DataSource;
-		const request = vi.fn().mockResolvedValue(Response.json({ transactionId: 42, amount: 600 }));
+		const request = vi.fn()
+			.mockRejectedValueOnce(new Error('lost response'))
+			.mockResolvedValueOnce(Response.json({ transactionId: 42 }, { status: 201 }));
 		vi.stubGlobal('fetch', request);
 		const endpoint = new KanaEndpoint(db, { url: 'https://example.org' } as Config);
 		const user = { id: 'test' } as MiLocalUser;
@@ -50,9 +52,15 @@ describe('ことば日和', () => {
 		await expect(guess('old')).resolves.toMatchObject({ day, afternoon, guesses: [], reward: 0 });
 		expect(rounds.findOneBy).toHaveBeenCalledWith({ day, afternoon, userId: user.id });
 		expect(request).not.toHaveBeenCalled();
-		await expect(guess('new')).resolves.toMatchObject({ won: true, reward: 600, receipt: 42 });
-		expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({ authId: 'wallet', round: afternoon ? day + '-PM' : day, attempt: 1 });
-		expect(request).toHaveBeenCalledTimes(1);
+		await expect(guess(game.id)).resolves.toMatchObject({ won: true, reward: 600, pending: true });
+		await expect(endpoint.exec({ action: 'show' }, user, null)).resolves.toMatchObject({ reward: 600, receipt: 42, pending: false });
+		expect(request.mock.calls[1][0]).toBe('https://bank.example.org/transaction');
+		expect(request.mock.calls[0][1].body).toBe(request.mock.calls[1][1].body);
+		expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({
+			recipientId: 'account:wallet', amount: 600, idempotencyKey: 'kana:' + game.id,
+			memo: 'ことば日和 ' + day + (afternoon ? ' 午後' : ' 午前'),
+		});
+		expect(request).toHaveBeenCalledTimes(2);
 	});
 
 	test('rejects reset as an invalid action', async () => {
@@ -61,16 +69,16 @@ describe('ことば日和', () => {
 	});
 
 	test.each(['unlinked', 'missing', 'outage', 'linked'])('checks wallet before a winning guess (%s)', async status => {
-		vi.stubEnv('KANA_BANK_KEY', 'test');
+		vi.stubEnv('KANA_TRANSFER_KEY', 'test');
 		vi.stubEnv('KANA_PUZZLE_SEED', 'test');
 		vi.stubEnv('KANA_AUTH_URL', 'https://auth.example.org');
 		vi.stubEnv('KANA_BANK_URL', 'https://bank.example.org');
 		const request = vi.fn()
 			.mockResolvedValueOnce(Response.json({ success: status !== 'unlinked', data: { id: 'linked-id' } }))
 			.mockResolvedValueOnce(Response.json({ id: 'wallet' }, { status: status === 'missing' ? 404 : status === 'outage' ? 503 : 200 }))
-			.mockResolvedValueOnce(Response.json({ transactionId: 13, amount: 500 }));
+			.mockResolvedValueOnce(Response.json({ transactionId: 13 }));
 		vi.stubGlobal('fetch', request);
-		const game = { id: 'round', authId: null, pending: false, receipt: null, guesses: ['さくらもち'], answer: 'かきごおり' };
+		const game = { id: 'round', authId: null, walletId: null, pending: false, receipt: null, guesses: ['さくらもち'], answer: 'かきごおり' };
 		const rounds = { findOneBy: async () => game, findOne: async () => game, update: vi.fn(), save: vi.fn() };
 		const db = {
 			getRepository: () => rounds,
@@ -121,11 +129,11 @@ describe('ことば日和', () => {
 	});
 
 	test('restores hints only for recorded guesses without revealing the answer', async () => {
-		vi.stubEnv('KANA_BANK_KEY', 'test');
+		vi.stubEnv('KANA_TRANSFER_KEY', 'test');
 		vi.stubEnv('KANA_PUZZLE_SEED', 'test');
 		vi.stubEnv('KANA_AUTH_URL', 'https://auth.example.org');
 		vi.stubEnv('KANA_BANK_URL', 'https://bank.example.org');
-		const game = { id: 'round', authId: 'linked', pending: false, guesses: ['りょうきん', 'しょうだん'], answer: 'しょうでん' };
+		const game = { id: 'round', authId: 'linked', walletId: 'wallet', pending: false, guesses: ['りょうきん', 'しょうだん'], answer: 'しょうでん' };
 		const rounds = { findOneBy: async () => game, findOne: async () => game };
 		const db = {
 			getRepository: () => rounds,

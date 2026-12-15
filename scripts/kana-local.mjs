@@ -61,8 +61,9 @@ clusterLimit: 1
 proxyRemoteFiles: true
 `);
 const env = { ...process.env, NODE_ENV: 'development' };
+const transferKey = 'zbk_' + createHash('sha256').update('transfer:' + key).digest('base64url');
 const mkEnv = { ...env, MISSKEY_CONFIG_YML: 'kana.yml', MK_DISABLE_CLUSTERING: '1', MK_ONLY_SERVER: '1',
-	MK_LOOPBACK_ONLY: '1', KANA_PUZZLE_SEED: setup, KANA_BANK_KEY: key, KANA_AUTH_URL: authUrl, KANA_BANK_URL: bankUrl };
+	MK_LOOPBACK_ONLY: '1', KANA_PUZZLE_SEED: setup, KANA_TRANSFER_KEY: transferKey, KANA_AUTH_URL: authUrl, KANA_BANK_URL: bankUrl };
 const backend = resolve('packages/backend');
 const run = (cwd, args, variables) => execFileSync(process.execPath, args, { cwd, env: variables, stdio: 'inherit' });
 run(bank, ['node_modules/prisma/build/index.js', 'migrate', 'deploy'], { ...env, DATABASE_URL: database });
@@ -74,9 +75,9 @@ const player = await db.user.upsert({ where: { authUserId: authId }, update: {},
 	create: { authUserId: authId, branchName: 'かな', accountNumber: '1000001', accountName: 'かな' } });
 const bot = await db.user.upsert({ where: { id: 'kana-local-bot' }, update: {},
 	create: { id: 'kana-local-bot', role: 'BOT', branchName: 'かな', accountNumber: '1000002', accountName: 'ことば日和' } });
-const apiKeyHash = createHash('sha256').update(key).digest('hex');
-const app = await db.gameApplication.upsert({ where: { id: 'kana-local' }, update: { apiKeyHash },
-	create: { id: 'kana-local', name: 'ことば日和', walletId: bot.id, returnUrl: site, maxReward: 600, apiKeyHash } });
+const tokenHash = createHash('sha256').update(transferKey).digest('hex');
+await db.accountApiKey.upsert({ where: { tokenHash }, update: {},
+	create: { accountId: bot.id, name: 'ことば日和', tokenHash, prefix: transferKey.slice(0, 12), scopes: ['transfer:write'] } });
 await db.$disconnect();
 
 const publicKey = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' });
@@ -105,7 +106,7 @@ process.on('exit', () => children.forEach(child => child.kill()));
 process.on('SIGINT', () => process.exit(0));
 process.on('SIGTERM', () => process.exit(0));
 launch(bank, 'dist/main.js', {
-	...env, PORT: '53518', HOST: host, KANA_APPLICATION_ID: app.id, DATABASE_URL: database,
+	...env, PORT: '53518', HOST: host, DATABASE_URL: database,
 	SESSION_SECRET: random(), REDIS_URL: 'redis://127.0.0.1:56348/3', AUTH_PUBLIC_KEY_URL: authUrl + '/api/publickey',
 });
 launch(backend, 'built/entry.js', mkEnv);

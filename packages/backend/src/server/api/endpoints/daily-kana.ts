@@ -56,7 +56,7 @@ export const paramDef = {
 } as const;
 
 function setup(config: Config) {
-	const secret = process.env.KANA_BANK_KEY;
+	const secret = process.env.KANA_TRANSFER_KEY;
 	const auth = process.env.KANA_AUTH_URL;
 	const bank = process.env.KANA_BANK_URL;
 	const seed = process.env.KANA_PUZZLE_SEED;
@@ -66,19 +66,30 @@ function setup(config: Config) {
 
 type Settings = NonNullable<ReturnType<typeof setup>>;
 
-async function linkedAccount(settings: Settings, host: string, userId: string) {
+async function findWallet(settings: Settings, authId: string) {
+	const response = await fetch(settings.bank + '/user/auth/' + encodeURIComponent(authId), { signal: AbortSignal.timeout(5000) });
+	if (response.status === 404) return null;
+	if (!response.ok) throw new Error();
+	const wallet = await response.json() as { id?: string; role?: string };
+	if (!wallet.id || typeof wallet.id !== 'string' || wallet.id.length > 128) throw new Error();
+	return wallet.role === 'BOT' ? null : wallet.id;
+}
+
+async function linkedAccount(settings: Settings, host: string, userId: string, previous?: string | null) {
 	const query = new URLSearchParams({ misskeyId: userId, misskeyHost: host });
 	try {
+		if (previous) {
+			const walletId = await findWallet(settings, previous);
+			return walletId ? { authId: previous, walletId } : null;
+		}
 		const r = await fetch(settings.auth + '/api/user/search?' + query, { signal: AbortSignal.timeout(5000) });
 		if (!r.ok) throw new Error();
 		const identity = await r.json() as { success: boolean; data?: { id?: string } };
 		if (identity.success === false) return null;
 		const id = identity.data?.id;
 		if (!identity.success || typeof id !== 'string' || !id || id.length > 128) throw new Error();
-		const wallet = await fetch(settings.bank + '/user/auth/' + encodeURIComponent(id), { signal: AbortSignal.timeout(5000) });
-		if (wallet.status === 404) return null;
-		if (!wallet.ok || !(await wallet.json() as { id?: string }).id) throw new Error();
-		return id;
+		const walletId = await findWallet(settings, id);
+		return walletId ? { authId: id, walletId } : null;
 	} catch {
 		throw new ApiError(meta.errors.unavailable);
 	}
@@ -89,20 +100,26 @@ function won(game: MiKanaRound) {
 }
 
 async function settle(db: DataSource, settings: Settings, game: MiKanaRound) {
-	if (!game.authId || !game.pending || !won(game)) return;
-	const attempt = game.guesses.length;
+	if (!game.walletId || !game.pending || !won(game)) return;
+	const amount = rewards[game.guesses.length - 1];
+	if (!amount) return;
 	try {
-		const response = await fetch(settings.bank + '/payments/kana-reward', {
+		const response = await fetch(settings.bank + '/transaction', {
 			method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
 			headers: { Authorization: 'Bearer ' + settings.secret, 'Content-Type': 'application/json' },
-			body: JSON.stringify({ authId: game.authId, round: game.afternoon ? game.day + '-PM' : game.day, attempt }),
+			body: JSON.stringify({
+				recipientId: 'account:' + game.walletId,
+				amount,
+				memo: 'ことば日和 ' + game.day + (game.afternoon ? ' 午後' : ' 午前'),
+				idempotencyKey: 'kana:' + game.id,
+			}),
 		});
 		if (!response.ok) {
 			console.warn('Kana payout pending', game.id, response.status);
 			return;
 		}
-		const { transactionId, amount } = await response.json() as { transactionId: number; amount: number };
-		if (!Number.isSafeInteger(transactionId) || transactionId < 1 || amount !== rewards[attempt - 1]) return;
+		const { transactionId } = await response.json() as { transactionId: number };
+		if (!Number.isSafeInteger(transactionId) || transactionId < 1) return;
 		await db.getRepository(MiKanaRound).update({ id: game.id, pending: true }, { receipt: transactionId, pending: false });
 		game.receipt = transactionId;
 		game.pending = false;
@@ -125,11 +142,11 @@ export default class extends Endpoint<typeof meta, typeof paramDef> implements O
 			const repo = db.getRepository(MiKanaRound);
 			const before = await repo.findOneBy(where);
 			// Check outside the row lock. A completed round never acquires a wallet retroactively.
-			const checkWallet = !before || (!before.authId && !won(before) && before.guesses.length < rewards.length);
-			const authId = checkWallet ? await linkedAccount(settings, config.url, me.id) : null;
+			const checkWallet = !before || (!before.walletId && !won(before) && before.guesses.length < rewards.length);
+			const linked = checkWallet ? await linkedAccount(settings, config.url, me.id, before?.authId) : null;
 			if (!before) {
 				await repo.createQueryBuilder().insert().values({
-					...where, authId, id: randomUUID(), answer: answerFor(puzzle, settings.seed),
+					...where, ...linked, id: randomUUID(), answer: answerFor(puzzle, settings.seed),
 				}).orIgnore().execute();
 			}
 
@@ -138,10 +155,11 @@ export default class extends Endpoint<typeof meta, typeof paramDef> implements O
 				const rounds = manager.getRepository(MiKanaRound);
 				const current = await rounds.findOne({ where, lock: { mode: 'pessimistic_write' } });
 				if (!current) throw new ApiError(meta.errors.link);
-				if (authId && !current.authId && !won(current) && current.guesses.length < rewards.length) {
+				if (linked && !current.walletId && !won(current) && current.guesses.length < rewards.length) {
 					try {
-						await rounds.update(current.id, { authId });
-						current.authId = authId;
+						await rounds.update(current.id, linked);
+						current.authId = linked.authId;
+						current.walletId = linked.walletId;
 					} catch (err) {
 						if (isDuplicateKeyValueError(err)) throw new ApiError(meta.errors.link);
 						throw err;
@@ -157,7 +175,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> implements O
 						invalid = true;
 					} else {
 						current.guesses.push(word);
-						current.pending = current.authId !== null && won(current);
+						current.pending = current.walletId !== null && won(current);
 						await rounds.save(current);
 					}
 				}
@@ -171,8 +189,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> implements O
 				hints: game.guesses.map((word, row) => directionHints(game.answer, word, marks[row])),
 				answer: won(game) || game.guesses.length === rewards.length ? game.answer : null,
 				pending: game.pending, receipt: game.receipt,
-				hasWallet: game.authId !== null, won: won(game),
-				reward: game.authId && won(game) ? rewards[game.guesses.length - 1] : 0,
+				hasWallet: game.walletId !== null || game.receipt != null, won: won(game),
+				reward: (game.walletId || game.receipt) && won(game) ? rewards[game.guesses.length - 1] : 0,
 			};
 		});
 	}
