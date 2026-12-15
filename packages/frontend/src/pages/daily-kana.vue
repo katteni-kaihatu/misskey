@@ -10,7 +10,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<header>
 				<div :class="$style.heading">
 					<h1><i class="ti ti-sun" aria-hidden="true"></i>{{ t.title }}</h1>
-					<time :class="$style.date">{{ game?.day }}</time>
+					<time v-if="game" :class="$style.date" :datetime="game.day">{{ puzzleLabel }}</time>
 				</div>
 				<div>{{ t.lead }}</div>
 			</header>
@@ -109,6 +109,14 @@ const directions: Record<string, { icon: string; label: string }> = {
 	'↕': { icon: 'ti ti-arrows-vertical', label: t.sameColumn },
 };
 const game = ref<Endpoints['daily-kana']['res']>();
+const puzzleLabel = computed(() => {
+	const state = game.value;
+	return state ? state.day + ' ' + (state.afternoon ? t.afternoon : t.morning) : '';
+});
+const nextPuzzle = computed(() => {
+	const state = game.value;
+	return state ? Date.parse(state.day + 'T00:00:00+09:00') + (state.afternoon ? 24 : 12) * 3600000 : Infinity;
+});
 const hints = computed(() => game.value?.hints?.map(row => [...row].map(symbol => directions[symbol])) ?? []);
 const word = ref('');
 const error = ref('');
@@ -148,7 +156,7 @@ async function share() {
 	const score = `${state.won ? state.marks.length : 'X'}/${state.schedule.length}`;
 	const prize = state.reward && !state.pending ? ` ${state.reward}🐘` : '';
 	const grid = state.marks.map(row => [...row].map(mark => mark === '◎' ? '🟩' : mark === '△' ? '🟨' : '⬜').join('')).join('\n');
-	const initialText = `#${t.title} ${state.day} ${score}${prize}\n\n${grid}\n\n${window.location.origin}/daily-kana`;
+	const initialText = `#${t.title} ${puzzleLabel.value} ${score}${prize}\n\n${grid}\n\n${window.location.origin}/daily-kana`;
 	sharing.value = true;
 	try {
 		await os.post({ initialText, instant: true });
@@ -182,21 +190,20 @@ async function send(action: 'show' | 'guess') {
 	}
 }
 
-function checkWallet() {
-	if (game.value && !game.value.hasWallet && !finished.value) void send('show');
+function refreshOnFocus() {
+	if (Date.now() >= nextPuzzle.value || (game.value && !game.value.hasWallet && !finished.value)) void send('show');
 }
 
 let timer: number;
 onMounted(() => {
 	void send('show');
-	window.addEventListener('focus', checkWallet);
+	window.addEventListener('focus', refreshOnFocus);
 	timer = window.setInterval(() => {
-		const state = game.value;
-		if (state && (state.pending || Date.now() >= Date.parse(state.day + 'T00:00:00+09:00') + 86400000)) void send('show');
+		if (game.value?.pending || Date.now() >= nextPuzzle.value) void send('show');
 	}, 10000);
 });
 onUnmounted(() => {
-	window.removeEventListener('focus', checkWallet);
+	window.removeEventListener('focus', refreshOnFocus);
 	window.clearInterval(timer);
 });
 

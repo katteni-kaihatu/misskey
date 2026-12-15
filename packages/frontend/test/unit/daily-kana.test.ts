@@ -15,14 +15,35 @@ vi.mock('@/page.js', () => ({ definePage: vi.fn() }));
 vi.mock('@/utility/misskey-api.js', () => ({ misskeyApi: api }));
 vi.mock('@/components/MkButton.vue', () => ({ default: { template: '<button><slot/></button>' } }));
 const global = { stubs: { PageWithHeader: { template: '<main><slot/></main>' }, MkLoading: true } };
-const round = { id: 'day', day: '2099-01-01', hasWallet: true, won: false, guesses: [], marks: [], reward: 0, schedule: [600, 500, 400, 300, 200, 100] };
+const round = { id: 'day', day: '2099-01-01', afternoon: false, hasWallet: true, won: false, guesses: [], marks: [], reward: 0, schedule: [600, 500, 400, 300, 200, 100] };
 
 beforeEach(() => {
 	api.mockReset();
 	post.mockReset();
 	updateI18n(locales['ja-JP']);
 });
-afterEach(cleanup);
+afterEach(() => {
+	cleanup();
+	vi.restoreAllMocks();
+});
+
+test.each([false, true])('refreshes the puzzle at the next JST boundary on focus, afternoon=%s', async afternoon => {
+	const nextDay = afternoon ? '2099-01-02' : round.day;
+	const boundary = Date.parse(nextDay + (afternoon ? 'T00' : 'T12') + ':00:00+09:00');
+	const time = vi.spyOn(Date, 'now').mockReturnValue(boundary - 1);
+	api.mockResolvedValueOnce({ ...round, afternoon })
+		.mockResolvedValueOnce({ ...round, id: 'next', day: nextDay, afternoon: !afternoon });
+	const view = render(Page, { global });
+	const input = await view.findByPlaceholderText('ひらがな5文字') as HTMLInputElement;
+	await fireEvent.update(input, 'ぞう');
+	window.dispatchEvent(new Event('focus'));
+	expect(api).toHaveBeenCalledTimes(1);
+	time.mockReturnValue(boundary);
+	window.dispatchEvent(new Event('focus'));
+	expect(await view.findByText(nextDay + (afternoon ? ' 午前' : ' 午後'))).toBeTruthy();
+	expect(input.value).toBe('');
+	expect(view.getByText('600🐘')).toBeTruthy();
+});
 
 test('restores progress, shows the payout without a receipt and disables further guesses', async () => {
 	api.mockResolvedValueOnce({ ...round, guesses: ['さくらもち'], marks: ['×××××'] })
@@ -96,7 +117,7 @@ test('shares a win as emoji without the words, hints or bank receipt', async () 
 	expect(post).not.toHaveBeenCalled();
 	await fireEvent.click(share);
 	expect(post).toHaveBeenCalledWith({
-		initialText: `#ことば日和 2099-01-01 2/6 500🐘\n\n🟩⬜⬜⬜🟨\n🟩🟩🟩🟩🟩\n\n${window.location.origin}/daily-kana`,
+		initialText: `#ことば日和 2099-01-01 午前 2/6 500🐘\n\n🟩⬜⬜⬜🟨\n🟩🟩🟩🟩🟩\n\n${window.location.origin}/daily-kana`,
 		instant: true,
 	});
 });
@@ -117,13 +138,13 @@ test('allows a sixth guess for 100 elephants and shares 6/6', async () => {
 
 test('shares all six rows on a loss without revealing the answer', async () => {
 	api.mockResolvedValueOnce({
-		...round, guesses: ['さくらもち', 'かきごおり', 'おおみそか', 'あさごはん', 'しんぶんし', 'たまごやき'],
+		...round, afternoon: true, guesses: ['さくらもち', 'かきごおり', 'おおみそか', 'あさごはん', 'しんぶんし', 'たまごやき'],
 		marks: ['×××××', '△××××', '××××△', '×××××', '×××××', '×××××'], answer: 'ぞうつかい',
 	});
 	const view = render(Page, { global });
 	await fireEvent.click(await view.findByText('ノートで共有'));
 	expect(post.mock.calls[0][0].initialText).toBe(
-		`#ことば日和 2099-01-01 X/6\n\n⬜⬜⬜⬜⬜\n🟨⬜⬜⬜⬜\n⬜⬜⬜⬜🟨\n⬜⬜⬜⬜⬜\n⬜⬜⬜⬜⬜\n⬜⬜⬜⬜⬜\n\n${window.location.origin}/daily-kana`,
+		`#ことば日和 2099-01-01 午後 X/6\n\n⬜⬜⬜⬜⬜\n🟨⬜⬜⬜⬜\n⬜⬜⬜⬜🟨\n⬜⬜⬜⬜⬜\n⬜⬜⬜⬜⬜\n⬜⬜⬜⬜⬜\n\n${window.location.origin}/daily-kana`,
 	);
 });
 

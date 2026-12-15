@@ -7,19 +7,32 @@ import { guesses, answers } from './words.js';
 
 export const rewards = [600, 500, 400, 300, 200, 100];
 
-export function japanDay(now = Date.now()): string {
-	return new Date(now + 9 * 3600000).toISOString().slice(0, 10);
+export function japanPuzzle(now = Date.now()) {
+	const local = new Date(now + 9 * 3600000);
+	return { day: local.toISOString().slice(0, 10), afternoon: local.getUTCHours() >= 12 };
 }
 
-export function answerFor(seed: string, secret: string): string {
-	// One secret permutation per cycle, shared across all workers and players.
-	const day = Date.parse(seed) / 86400000;
-	const cycle = Math.floor(day / answers.length);
+export function answerFor(puzzle: ReturnType<typeof japanPuzzle>, secret: string): string {
+	// Continue the original shuffle from the last daily puzzle on release day.
+	const day = Date.parse(puzzle.day) / 86400000;
+	const firstDay = Date.parse('2026-12-15') / 86400000;
+	const index = day + Math.max(0, day - firstDay) + Number(puzzle.afternoon);
+	const cycle = Math.floor(index / answers.length);
+	const position = index % answers.length;
+	const deck = shuffle(cycle, secret);
+	// A new shuffle can start on either side of noon. Avoid repeating its predecessor.
+	if (position < 2 && deck[0].word === shuffle(cycle - 1, secret).at(-1)?.word) {
+		return deck[1 - position].word;
+	}
+	return deck[position].word;
+}
+
+function shuffle(cycle: number, secret: string) {
 	const deck = answers.map(word => ({
 		word, key: createHmac('sha256', secret).update(cycle + ':' + word).digest(),
 	}));
 	deck.sort((a, b) => a.key.compare(b.key));
-	return deck[day % answers.length].word;
+	return deck;
 }
 
 export function normalizeGuess(input: string): string | null {

@@ -21874,6 +21874,7 @@ export interface operations {
                     'application/json': {
                         id: string;
                         day: string;
+                        afternoon: boolean;
                         pending: boolean;
                         invalid: boolean;
                         hasWallet: boolean;

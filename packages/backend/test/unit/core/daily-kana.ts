@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { answerFor, directionHints, evaluate, japanDay, normalizeGuess, rewards } from '@/core/kana/game.js';
+import { answerFor, directionHints, evaluate, japanPuzzle, normalizeGuess, rewards } from '@/core/kana/game.js';
 import type { DataSource } from 'typeorm';
 import type { Config } from '@/config.js';
 import type { MiLocalUser } from '@/models/User.js';
@@ -12,16 +12,47 @@ import { answers, guesses } from '@/core/kana/words.js';
 
 describe('ことば日和', () => {
 	afterEach(() => {
+		vi.restoreAllMocks();
 		vi.unstubAllEnvs();
 		vi.unstubAllGlobals();
 	});
 
-	test('resets at midnight JST', () => {
+	test('resets at midnight and noon JST with the full reward schedule', () => {
 		const boundary = Date.parse('2026-12-15T00:00:00+09:00');
-		expect(japanDay(boundary - 1)).toBe('2026-12-14');
-		expect(japanDay(boundary)).toBe('2026-12-15');
-		expect(answerFor('2026-12-15', 'key')).toBe(answerFor('2026-12-15', 'key'));
+		const noon = boundary + 12 * 3600000;
+		expect(japanPuzzle(boundary - 1)).toEqual({ day: '2026-12-14', afternoon: true });
+		expect(japanPuzzle(boundary)).toEqual({ day: '2026-12-15', afternoon: false });
+		expect(japanPuzzle(noon - 1)).toEqual(japanPuzzle(boundary));
+		expect(japanPuzzle(noon)).toEqual({ day: '2026-12-15', afternoon: true });
+		expect(answerFor(japanPuzzle(boundary), 'key')).toBe(answerFor(japanPuzzle(noon - 1), 'key'));
+		expect(answerFor(japanPuzzle(boundary), 'key')).not.toBe(answerFor(japanPuzzle(noon), 'key'));
 		expect(rewards).toEqual([600, 500, 400, 300, 200, 100]);
+	});
+
+	test.each([false, true])('uses a separate puzzle and payout key, afternoon=%s', async afternoon => {
+		vi.stubEnv('KANA_BANK_KEY', 'test');
+		vi.stubEnv('KANA_PUZZLE_SEED', 'test');
+		vi.stubEnv('KANA_AUTH_URL', 'https://auth.example.org');
+		vi.stubEnv('KANA_BANK_URL', 'https://bank.example.org');
+		const day = '2026-12-15';
+		vi.spyOn(Date, 'now').mockReturnValue(Date.parse(day + (afternoon ? 'T12' : 'T00') + ':00:00+09:00'));
+		const game = { id: 'new', day, afternoon, authId: 'wallet', pending: false, guesses: [], answer: 'かきごおり' };
+		const rounds = { findOneBy: vi.fn(async () => game), findOne: async () => game, update: vi.fn(), save: vi.fn() };
+		const db = {
+			getRepository: () => rounds,
+			transaction: (fn: (manager: unknown) => Promise<unknown>) => fn(db),
+		} as unknown as DataSource;
+		const request = vi.fn().mockResolvedValue(Response.json({ transactionId: 42, amount: 600 }));
+		vi.stubGlobal('fetch', request);
+		const endpoint = new KanaEndpoint(db, { url: 'https://example.org' } as Config);
+		const user = { id: 'test' } as MiLocalUser;
+		const guess = (id: string) => endpoint.exec({ action: 'guess', word: game.answer, id, turn: 0 }, user, null);
+		await expect(guess('old')).resolves.toMatchObject({ day, afternoon, guesses: [], reward: 0 });
+		expect(rounds.findOneBy).toHaveBeenCalledWith({ day, afternoon, userId: user.id });
+		expect(request).not.toHaveBeenCalled();
+		await expect(guess('new')).resolves.toMatchObject({ won: true, reward: 600, receipt: 42 });
+		expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({ authId: 'wallet', round: afternoon ? day + '-PM' : day, attempt: 1 });
+		expect(request).toHaveBeenCalledTimes(1);
 	});
 
 	test('rejects reset as an invalid action', async () => {

@@ -7036,9 +7036,17 @@ export interface Locale extends ILocale {
          */
         "lead": string;
         /**
-         * 毎日0時（日本時間）に更新。
+         * 1日2問。日本時間の0時と12時に更新。
          */
         "daily": string;
+        /**
+         * 午前
+         */
+        "morning": string;
+        /**
+         * 午後
+         */
+        "afternoon": string;
         /**
          * 正解すると🐘銀行に自動で振り込まれます。
          */
@@ -7116,7 +7124,7 @@ export interface Locale extends ILocale {
          */
         "unavailable": string;
         /**
-         * この口座では、今日はすでに挑戦しています。
+         * この口座では、すでにこの問題に挑戦しています。
          */
         "link": string;
         /**

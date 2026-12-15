@@ -12,7 +12,7 @@ import type { Config } from '@/config.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
 import { MiKanaRound } from '@/models/KanaRound.js';
-import { answerFor, directionHints, evaluate, japanDay, normalizeGuess, rewards } from '@/core/kana/game.js';
+import { answerFor, directionHints, evaluate, japanPuzzle, normalizeGuess, rewards } from '@/core/kana/game.js';
 import { validServiceUrl } from '@/core/bubble-challenge/proxy.js';
 
 const string = { type: 'string', optional: false, nullable: false } as const;
@@ -31,7 +31,7 @@ export const meta = {
 	res: {
 		type: 'object', optional: false, nullable: false,
 		properties: {
-			id: string, day: string, pending: flag, invalid: flag,
+			id: string, day: string, afternoon: flag, pending: flag, invalid: flag,
 			hasWallet: flag, won: flag,
 			guesses: { type: 'array', items: string, optional: false, nullable: false },
 			marks: { type: 'array', items: string, optional: false, nullable: false },
@@ -95,7 +95,7 @@ async function settle(db: DataSource, settings: Settings, game: MiKanaRound) {
 		const response = await fetch(settings.bank + '/payments/kana-reward', {
 			method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
 			headers: { Authorization: 'Bearer ' + settings.secret, 'Content-Type': 'application/json' },
-			body: JSON.stringify({ authId: game.authId, round: game.day, attempt }),
+			body: JSON.stringify({ authId: game.authId, round: game.afternoon ? game.day + '-PM' : game.day, attempt }),
 		});
 		if (!response.ok) {
 			console.warn('Kana payout pending', game.id, response.status);
@@ -120,8 +120,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> implements O
 		super(meta, paramDef, async (ps, me) => {
 			const settings = setup(config);
 			if (!settings) throw new ApiError(meta.errors.unavailable);
-			const day = japanDay();
-			const where = { day, userId: me.id };
+			const puzzle = japanPuzzle();
+			const where = { ...puzzle, userId: me.id };
 			const repo = db.getRepository(MiKanaRound);
 			const before = await repo.findOneBy(where);
 			// Check outside the row lock. A completed round never acquires a wallet retroactively.
@@ -129,7 +129,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> implements O
 			const authId = checkWallet ? await linkedAccount(settings, config.url, me.id) : null;
 			if (!before) {
 				await repo.createQueryBuilder().insert().values({
-					...where, authId, id: randomUUID(), answer: answerFor(day, settings.seed),
+					...where, authId, id: randomUUID(), answer: answerFor(puzzle, settings.seed),
 				}).orIgnore().execute();
 			}
 
@@ -147,8 +147,10 @@ export default class extends Endpoint<typeof meta, typeof paramDef> implements O
 						throw err;
 					}
 				}
-				// Ignore stale tabs, double submits and requests crossing midnight.
+				// Ignore stale tabs, double submits and requests crossing noon or midnight.
 				if (current.id !== ps.id || current.guesses.length !== ps.turn || current.pending) return current;
+				const now = japanPuzzle();
+				if (now.day !== puzzle.day || now.afternoon !== puzzle.afternoon) return current;
 				if (ps.action === 'guess' && !won(current) && current.guesses.length < rewards.length) {
 					const word = normalizeGuess(ps.word ?? '');
 					if (!word || current.guesses.includes(word)) {
@@ -164,7 +166,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> implements O
 			await settle(db, settings, game);
 			const marks = game.guesses.map(word => evaluate(game.answer, word));
 			return {
-				id: game.id, day, guesses: game.guesses, schedule: rewards, invalid,
+				id: game.id, ...puzzle, guesses: game.guesses, schedule: rewards, invalid,
 				marks,
 				hints: game.guesses.map((word, row) => directionHints(game.answer, word, marks[row])),
 				answer: won(game) || game.guesses.length === rewards.length ? game.answer : null,
