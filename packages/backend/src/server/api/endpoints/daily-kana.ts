@@ -13,6 +13,7 @@ import { Endpoint } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
 import { MiKanaRound } from '@/models/KanaRound.js';
 import { answerFor, directionHints, evaluate, japanPuzzle, normalizeGuess, rewards } from '@/core/kana/game.js';
+import { resolveGameWallet } from '@/core/game-wallet.js';
 import { validServiceUrl } from '@/core/bubble-challenge/proxy.js';
 
 const string = { type: 'string', optional: false, nullable: false } as const;
@@ -66,30 +67,9 @@ function setup(config: Config) {
 
 type Settings = NonNullable<ReturnType<typeof setup>>;
 
-async function findWallet(settings: Settings, authId: string) {
-	const response = await fetch(settings.bank + '/user/auth/' + encodeURIComponent(authId), { signal: AbortSignal.timeout(5000) });
-	if (response.status === 404) return null;
-	if (!response.ok) throw new Error();
-	const wallet = await response.json() as { id?: string; role?: string };
-	if (!wallet.id || typeof wallet.id !== 'string' || wallet.id.length > 128) throw new Error();
-	return wallet.role === 'BOT' ? null : wallet.id;
-}
-
 async function linkedAccount(settings: Settings, host: string, userId: string, previous?: string | null) {
-	const query = new URLSearchParams({ misskeyId: userId, misskeyHost: host });
 	try {
-		if (previous) {
-			const walletId = await findWallet(settings, previous);
-			return walletId ? { authId: previous, walletId } : null;
-		}
-		const r = await fetch(settings.auth + '/api/user/search?' + query, { signal: AbortSignal.timeout(5000) });
-		if (!r.ok) throw new Error();
-		const identity = await r.json() as { success: boolean; data?: { id?: string } };
-		if (identity.success === false) return null;
-		const id = identity.data?.id;
-		if (!identity.success || typeof id !== 'string' || !id || id.length > 128) throw new Error();
-		const walletId = await findWallet(settings, id);
-		return walletId ? { authId: id, walletId } : null;
+		return await resolveGameWallet(settings, host, userId, previous);
 	} catch {
 		throw new ApiError(meta.errors.unavailable);
 	}

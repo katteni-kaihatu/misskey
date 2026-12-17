@@ -655,6 +655,10 @@ export const ROUTE_DEF = [{
 	component: page(() => import('@/pages/bubble-challenge.vue')),
 	loginRequired: true,
 }, {
+	path: '/irodori-lines',
+	component: page(() => import('@/pages/irodori-lines.vue')),
+	loginRequired: false,
+}, {
 	path: '/daily-kana',
 	component: page(() => import('@/pages/daily-kana.vue')),
 	loginRequired: true,

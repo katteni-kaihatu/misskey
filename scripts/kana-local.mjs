@@ -62,7 +62,9 @@ proxyRemoteFiles: true
 `);
 const env = { ...process.env, NODE_ENV: 'development' };
 const transferKey = 'zbk_' + createHash('sha256').update('transfer:' + key).digest('base64url');
+const irodoriKey = 'zbk_' + createHash('sha256').update('irodori:' + key).digest('base64url');
 const mkEnv = { ...env, MISSKEY_CONFIG_YML: 'kana.yml', MK_DISABLE_CLUSTERING: '1', MK_ONLY_SERVER: '1',
+	IRODORI_TRANSFER_KEY: irodoriKey,
 	MK_LOOPBACK_ONLY: '1', KANA_PUZZLE_SEED: setup, KANA_TRANSFER_KEY: transferKey, KANA_AUTH_URL: authUrl, KANA_BANK_URL: bankUrl };
 const backend = resolve('packages/backend');
 const run = (cwd, args, variables) => execFileSync(process.execPath, args, { cwd, env: variables, stdio: 'inherit' });
@@ -78,6 +80,11 @@ const bot = await db.user.upsert({ where: { id: 'kana-local-bot' }, update: {},
 const tokenHash = createHash('sha256').update(transferKey).digest('hex');
 await db.accountApiKey.upsert({ where: { tokenHash }, update: {},
 	create: { accountId: bot.id, name: 'ことば日和', tokenHash, prefix: transferKey.slice(0, 12), scopes: ['transfer:write'] } });
+const lines = await db.user.upsert({ where: { id: 'irodori-local-bot' }, update: {},
+	create: { id: 'irodori-local-bot', role: 'BOT', branchName: 'かな', accountNumber: '1000003', accountName: 'いろ玉さんぽ' } });
+const linesHash = createHash('sha256').update(irodoriKey).digest('hex');
+await db.accountApiKey.upsert({ where: { tokenHash: linesHash }, update: {},
+	create: { accountId: lines.id, name: 'いろ玉さんぽ', tokenHash: linesHash, prefix: irodoriKey.slice(0, 12), scopes: ['transfer:write'] } });
 await db.$disconnect();
 
 const publicKey = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' });

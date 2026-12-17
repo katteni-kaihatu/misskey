@@ -7026,6 +7026,276 @@ export interface Locale extends ILocale {
          */
         "popupBlocked": string;
     };
+    "_irodori": {
+        /**
+         * いろ玉さんぽ
+         */
+        "title": string;
+        /**
+         * 最大600🐘
+         */
+        "max": string;
+        /**
+         * 今日の挑戦
+         */
+        "challenge": string;
+        /**
+         * ここで終了
+         */
+        "finishNow": string;
+        /**
+         * 今のスコアで終了しますか？ 今日は再挑戦できません。
+         */
+        "finishCheck": string;
+        /**
+         * 結果を確定
+         */
+        "finishYes": string;
+        /**
+         * 報酬は40点ごとに100🐘、1日最大600🐘です。ゲーム終了時に自動で振り込みます。途中で閉じた場合は日本時間の0時まで再開でき、残ったスコアで精算します。
+         */
+        "dailyRule": string;
+        /**
+         * フリーは何度でも遊べます。報酬はありません。
+         */
+        "freeRule": string;
+        /**
+         * 口座なしでも遊べます。報酬を受け取るには終了前に🐘銀行にログインしてください。
+         */
+        "noWallet": string;
+        /**
+         * 盤面を読み込めませんでした。再接続してください。
+         */
+        "unavailable": string;
+        /**
+         * この口座では別のアカウントで挑戦済みです。
+         */
+        "duplicate": string;
+        /**
+         * 再接続
+         */
+        "reconnect": string;
+        /**
+         * 次の100🐘まであと{points}点
+         */
+        "target": ParameterizedString<"points">;
+        /**
+         * 上限の600🐘に到達！
+         */
+        "full": string;
+        /**
+         * 獲得報酬
+         */
+        "earned": string;
+        /**
+         * 振込手続き中
+         */
+        "pending": string;
+        /**
+         * 🐘銀行に振り込みました
+         */
+        "sent": string;
+        /**
+         * 40点で最初の100🐘を獲得できます
+         */
+        "noPrize": string;
+        /**
+         * 口座未連携のため報酬はありません
+         */
+        "noAccount": string;
+        /**
+         * 今日の結果
+         */
+        "total": string;
+        /**
+         * 点
+         */
+        "unit": string;
+        /**
+         * 手数
+         */
+        "steps": string;
+        /**
+         * 消した玉
+         */
+        "cleared": string;
+        /**
+         * 星ボーナス
+         */
+        "stars": string;
+        /**
+         * ノートで共有
+         */
+        "shareNote": string;
+        /**
+         * フリーで遊ぶ
+         */
+        "practice": string;
+        /**
+         * 報酬の目安
+         */
+        "progress": string;
+        /**
+         * 消した玉 {count}個　⭐ {stars}回
+         */
+        "noteStats": ParameterizedString<"count" | "stars">;
+        /**
+         * フリーの結果
+         */
+        "freeResult": string;
+        /**
+         * ログインすると1日1回、報酬に挑戦できます
+         */
+        "guest": string;
+        /**
+         * 同じ色の玉を縦・横・斜めに5個並べよう！
+         */
+        "lead": string;
+        /**
+         * 今日の盤面
+         */
+        "today": string;
+        /**
+         * フリー
+         */
+        "free": string;
+        /**
+         * スコア
+         */
+        "score": string;
+        /**
+         * ベスト
+         */
+        "best": string;
+        /**
+         * つぎの玉
+         */
+        "next": string;
+        /**
+         * いろ玉の盤面
+         */
+        "board": string;
+        /**
+         * {row}行{column}列、{piece}
+         */
+        "cell": ParameterizedString<"row" | "column" | "piece">;
+        /**
+         * 空きマス
+         */
+        "empty": string;
+        /**
+         * 星のマス
+         */
+        "star": string;
+        /**
+         * 赤
+         */
+        "red": string;
+        /**
+         * オレンジ
+         */
+        "orange": string;
+        /**
+         * 黄
+         */
+        "yellow": string;
+        /**
+         * 緑
+         */
+        "green": string;
+        /**
+         * 青
+         */
+        "blue": string;
+        /**
+         * 紫
+         */
+        "purple": string;
+        /**
+         * ピンク
+         */
+        "pink": string;
+        /**
+         * 移動できます
+         */
+        "reachable": string;
+        /**
+         * 移動できません
+         */
+        "unreachable": string;
+        /**
+         * 玉をタップして、移動先を選んでね
+         */
+        "choose": string;
+        /**
+         * 光っているマスに移動できます
+         */
+        "move": string;
+        /**
+         * 道がふさがっています。別のマスを選んでね
+         */
+        "blocked": string;
+        /**
+         * 星のボーナス！
+         */
+        "bonus": string;
+        /**
+         * 遊び方
+         */
+        "rules": string;
+        /**
+         * 玉を選んで、空きマスをタップ。上下左右に道がつながっていれば移動できます。
+         */
+        "route": string;
+        /**
+         * 同じ色が縦・横・斜めに5個以上並ぶと消えます。消せなかったときは、予告の玉が3個増えます。
+         */
+        "match": string;
+        /**
+         * 5個で10点。6個目からは1個につき4点プラス。星のマスを含めて消すと得点が2倍！
+         */
+        "points": string;
+        /**
+         * 盤面がいっぱいになったら終了。今日の盤面は日本時間の0時に替わります。フリーでは1手戻せます。
+         */
+        "finish": string;
+        /**
+         * 1手戻す
+         */
+        "undo": string;
+        /**
+         * やり直す
+         */
+        "restart": string;
+        /**
+         * もう一度
+         */
+        "retry": string;
+        /**
+         * 今の盤面をリセットしますか？
+         */
+        "confirm": string;
+        /**
+         * ゲームオーバー
+         */
+        "over": string;
+        /**
+         * 結果をコピー
+         */
+        "share": string;
+        /**
+         * コピーしました
+         */
+        "copied": string;
+        /**
+         * {score}点・{moves}手
+         */
+        "result": ParameterizedString<"score" | "moves">;
+        /**
+         * このブラウザでは続きが保存できません
+         */
+        "saveError": string;
+    };
     "_dailyKana": {
         /**
          * ことば日和

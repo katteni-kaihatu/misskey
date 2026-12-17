@@ -1,0 +1,83 @@
+<!--
+SPDX-FileCopyrightText: syuilo and misskey-project
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 100">
+<g transform="translate(50 49)">
+	<radialGradient id="c0" cx=".36" cy=".22" r=".76">
+		<stop stop-color="#ffaea0"/><stop offset=".53" stop-color="#fc4847"/><stop offset=".9" stop-color="#a70d28"/><stop offset="1" stop-color="#fc4847"/>
+	</radialGradient>
+	<circle r="46" fill="url(#c0)" stroke="#ffaea0" stroke-width="2"/>
+	<path d="M0 13C-33 -8 -6 -20 0 -9C6 -20 33 -8 0 13" transform="translate(0 2) scale(1.09)" fill-rule="evenodd" fill="#a70d28" opacity=".65"/>
+	<path d="M0 13C-33 -8 -6 -20 0 -9C6 -20 33 -8 0 13" fill-rule="evenodd" fill="#fff" opacity=".87"/>
+	<ellipse cx="-5" cy="-33" rx="15" ry="6" transform="rotate(-21)" fill="white" opacity=".84"/>
+	<circle cx="15" cy="-34" r="3.1" fill="white" opacity=".75"/>
+	<path d="M-17 35Q7 47 29 24" fill="none" stroke="#ffaea0" stroke-linecap="round" stroke-width="4" opacity=".7"/>
+</g>
+<g transform="translate(150 49)">
+	<radialGradient id="c1" cx=".36" cy=".22" r=".76">
+		<stop stop-color="#ffcb7e"/><stop offset=".53" stop-color="#ff8322"/><stop offset=".9" stop-color="#bd4612"/><stop offset="1" stop-color="#ff8322"/>
+	</radialGradient>
+	<circle r="46" fill="url(#c1)" stroke="#ffcb7e" stroke-width="2"/>
+	<path d="M0 -14L14 11H-14Z" transform="translate(0 2) scale(1.09)" fill-rule="evenodd" fill="#bd4612" opacity=".65"/>
+	<path d="M0 -14L14 11H-14Z" fill-rule="evenodd" fill="#fff" opacity=".87"/>
+	<ellipse cx="-5" cy="-33" rx="15" ry="6" transform="rotate(-21)" fill="white" opacity=".84"/>
+	<circle cx="15" cy="-34" r="3.1" fill="white" opacity=".75"/>
+	<path d="M-17 35Q7 47 29 24" fill="none" stroke="#ffcb7e" stroke-linecap="round" stroke-width="4" opacity=".7"/>
+</g>
+<g transform="translate(250 49)">
+	<radialGradient id="c2" cx=".36" cy=".22" r=".76">
+		<stop stop-color="#fffda5"/><stop offset=".53" stop-color="#ffd629"/><stop offset=".9" stop-color="#ca7b09"/><stop offset="1" stop-color="#ffd629"/>
+	</radialGradient>
+	<circle r="46" fill="url(#c2)" stroke="#fffda5" stroke-width="2"/>
+	<path d="M0 -15L4 -5L15 -4L7 4L9 14L0 8L-9 14L-7 4L-15 -4L-4 -5Z" transform="translate(0 2) scale(1.09)" fill-rule="evenodd" fill="#ca7b09" opacity=".65"/>
+	<path d="M0 -15L4 -5L15 -4L7 4L9 14L0 8L-9 14L-7 4L-15 -4L-4 -5Z" fill-rule="evenodd" fill="#fff" opacity=".87"/>
+	<ellipse cx="-5" cy="-33" rx="15" ry="6" transform="rotate(-21)" fill="white" opacity=".84"/>
+	<circle cx="15" cy="-34" r="3.1" fill="white" opacity=".75"/>
+	<path d="M-17 35Q7 47 29 24" fill="none" stroke="#fffda5" stroke-linecap="round" stroke-width="4" opacity=".7"/>
+</g>
+<g transform="translate(350 49)">
+	<radialGradient id="c3" cx=".36" cy=".22" r=".76">
+		<stop stop-color="#c7ff93"/><stop offset=".53" stop-color="#57d65c"/><stop offset=".9" stop-color="#128055"/><stop offset="1" stop-color="#57d65c"/>
+	</radialGradient>
+	<circle r="46" fill="url(#c3)" stroke="#c7ff93" stroke-width="2"/>
+	<path d="M-5 -13H5V-5H13V5H5V13H-5V5H-13V-5H-5Z" transform="translate(0 2) scale(1.09)" fill-rule="evenodd" fill="#128055" opacity=".65"/>
+	<path d="M-5 -13H5V-5H13V5H5V13H-5V5H-13V-5H-5Z" fill-rule="evenodd" fill="#fff" opacity=".87"/>
+	<ellipse cx="-5" cy="-33" rx="15" ry="6" transform="rotate(-21)" fill="white" opacity=".84"/>
+	<circle cx="15" cy="-34" r="3.1" fill="white" opacity=".75"/>
+	<path d="M-17 35Q7 47 29 24" fill="none" stroke="#c7ff93" stroke-linecap="round" stroke-width="4" opacity=".7"/>
+</g>
+<g transform="translate(450 49)">
+	<radialGradient id="c4" cx=".36" cy=".22" r=".76">
+		<stop stop-color="#9df8ff"/><stop offset=".53" stop-color="#2dacf9"/><stop offset=".9" stop-color="#1658c1"/><stop offset="1" stop-color="#2dacf9"/>
+	</radialGradient>
+	<circle r="46" fill="url(#c4)" stroke="#9df8ff" stroke-width="2"/>
+	<path d="M0 -15L13 0L0 15L-13 0Z" transform="translate(0 2) scale(1.09)" fill-rule="evenodd" fill="#1658c1" opacity=".65"/>
+	<path d="M0 -15L13 0L0 15L-13 0Z" fill-rule="evenodd" fill="#fff" opacity=".87"/>
+	<ellipse cx="-5" cy="-33" rx="15" ry="6" transform="rotate(-21)" fill="white" opacity=".84"/>
+	<circle cx="15" cy="-34" r="3.1" fill="white" opacity=".75"/>
+	<path d="M-17 35Q7 47 29 24" fill="none" stroke="#9df8ff" stroke-linecap="round" stroke-width="4" opacity=".7"/>
+</g>
+<g transform="translate(550 49)">
+	<radialGradient id="c5" cx=".36" cy=".22" r=".76">
+		<stop stop-color="#d3b5ff"/><stop offset=".53" stop-color="#9968fd"/><stop offset=".9" stop-color="#5424be"/><stop offset="1" stop-color="#9968fd"/>
+	</radialGradient>
+	<circle r="46" fill="url(#c5)" stroke="#d3b5ff" stroke-width="2"/>
+	<path d="M-11 -11H11V11H-11Z" transform="translate(0 2) scale(1.09)" fill-rule="evenodd" fill="#5424be" opacity=".65"/>
+	<path d="M-11 -11H11V11H-11Z" fill-rule="evenodd" fill="#fff" opacity=".87"/>
+	<ellipse cx="-5" cy="-33" rx="15" ry="6" transform="rotate(-21)" fill="white" opacity=".84"/>
+	<circle cx="15" cy="-34" r="3.1" fill="white" opacity=".75"/>
+	<path d="M-17 35Q7 47 29 24" fill="none" stroke="#d3b5ff" stroke-linecap="round" stroke-width="4" opacity=".7"/>
+</g>
+<g transform="translate(650 49)">
+	<radialGradient id="c6" cx=".36" cy=".22" r=".76">
+		<stop stop-color="#ffb4ee"/><stop offset=".53" stop-color="#fa60bb"/><stop offset=".9" stop-color="#b52175"/><stop offset="1" stop-color="#fa60bb"/>
+	</radialGradient>
+	<circle r="46" fill="url(#c6)" stroke="#ffb4ee" stroke-width="2"/>
+	<path d="M0 -13A13 13 0 1 0 .1 -13M0 -6A6 6 0 1 0 .1 -6" transform="translate(0 2) scale(1.09)" fill-rule="evenodd" fill="#b52175" opacity=".65"/>
+	<path d="M0 -13A13 13 0 1 0 .1 -13M0 -6A6 6 0 1 0 .1 -6" fill-rule="evenodd" fill="#fff" opacity=".87"/>
+	<ellipse cx="-5" cy="-33" rx="15" ry="6" transform="rotate(-21)" fill="white" opacity=".84"/>
+	<circle cx="15" cy="-34" r="3.1" fill="white" opacity=".75"/>
+	<path d="M-17 35Q7 47 29 24" fill="none" stroke="#ffb4ee" stroke-linecap="round" stroke-width="4" opacity=".7"/>
+</g>
+</svg>

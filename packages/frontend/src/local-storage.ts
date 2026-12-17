@@ -37,6 +37,7 @@ export type Keys = (
 	'isSafeMode' |
 	`miux:${string}` |
 	`spaceTileMine:${string}` |
+	`irodoriLines:${string}` |
 	`ui:folder:${string}` |
 	`themes:${string}` | // DEPRECATED
 	`aiscript:${string}` |

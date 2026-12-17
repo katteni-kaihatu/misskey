@@ -8,6 +8,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<div class="_spacer" style="--MI_SPACER-w: 800px;">
 		<div class="_gaps">
 			<div class="_panel" :class="$style.link">
+				<MkA to="/irodori-lines" :class="$style.walk">
+					<img src="/client-assets/irodori-lines/logo.svg" :alt="i18n.ts._irodori.title" width="400" height="116"/>
+					<span>{{ i18n.ts._irodori.lead }}</span>
+					<strong>{{ i18n.ts._irodori.max }}</strong>
+				</MkA>
+			</div>
+			<div class="_panel" :class="$style.link">
 				<MkA to="/daily-kana" :title="i18n.ts._dailyKana.lead">
 					<img :class="$style.logo" src="/client-assets/daily-kana/logo.webp" :alt="i18n.ts._dailyKana.title" width="1000" height="500"/>
 				</MkA>
@@ -66,6 +73,17 @@ definePage(() => ({
 	width: min(100%, 400px);
 	height: auto;
 	margin: auto;
+}
+
+.walk {
+	display: grid;
+	justify-items: center;
+	gap: 8px;
+	padding: 22px;
+	text-align: center;
+	background: radial-gradient(ellipse at 50% 30%, var(--MI_THEME-accentedBg), transparent 74%);
+	strong { padding: 5px 14px; background: var(--MI_THEME-buttonBg); border-radius: 16px; font-size: .9em; }
+	img { max-width: 100%; height: auto; }
 }
 
 .challenge {

@@ -2432,6 +2432,8 @@ declare namespace entities {
         InviteLimitResponse,
         InviteListRequest,
         InviteListResponse,
+        IrodoriLinesRequest,
+        IrodoriLinesResponse,
         LastfmTrackRequest,
         LastfmTrackResponse,
         MetaRequest,
@@ -3508,6 +3510,12 @@ type IResponse = operations['i']['responses']['200']['content']['application/jso
 
 // @public (undocumented)
 type IRevokeTokenRequest = operations['i___revoke-token']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type IrodoriLinesRequest = operations['irodori-lines']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type IrodoriLinesResponse = operations['irodori-lines']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 function isAPIError(reason: Record<PropertyKey, unknown>): reason is APIError;

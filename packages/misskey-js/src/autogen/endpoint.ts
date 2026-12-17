@@ -600,6 +600,8 @@ import type {
 	InviteLimitResponse,
 	InviteListRequest,
 	InviteListResponse,
+	IrodoriLinesRequest,
+	IrodoriLinesResponse,
 	LastfmTrackRequest,
 	LastfmTrackResponse,
 	MetaRequest,
@@ -1232,6 +1234,7 @@ export type Endpoints = {
 	'invite/delete': { req: InviteDeleteRequest; res: EmptyResponse };
 	'invite/limit': { req: EmptyRequest; res: InviteLimitResponse };
 	'invite/list': { req: InviteListRequest; res: InviteListResponse };
+	'irodori-lines': { req: IrodoriLinesRequest; res: IrodoriLinesResponse };
 	'lastfm/track': { req: LastfmTrackRequest; res: LastfmTrackResponse };
 	'meta': { req: MetaRequest; res: MetaResponse };
 	'miauth/gen-token': { req: MiauthGenTokenRequest; res: MiauthGenTokenResponse };

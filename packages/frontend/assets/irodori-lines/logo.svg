@@ -1,0 +1,40 @@
+<!--
+SPDX-FileCopyrightText: syuilo and misskey-project
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 116">
+<defs>
+	<linearGradient id="ear" x2=".3" y2="1"><stop stop-color="#befbf9"/><stop offset="1" stop-color="#54b9cf"/></linearGradient>
+	<linearGradient id="sky" x2=".2" y2="1"><stop stop-color="#adf4fa"/><stop offset="1" stop-color="#71c8df"/></linearGradient>
+	<path id="twinkle" d="M0 -10 Q1 -1 8 0 Q1 1 0 10 Q-1 1 -8 0 Q-1 -1 0 -10"/>
+	<g id="title" font-family="Hiragino Maru Gothic ProN,Yu Gothic,Meiryo,sans-serif" font-size="43" font-weight="1000" stroke-linejoin="round" text-anchor="middle">
+		<text transform="translate(132 79) rotate(-8)" fill="#ee694a">い</text>
+		<text transform="translate(178 76) rotate(-5)" fill="#ffa327">ろ</text>
+		<text transform="translate(224 74) rotate(1)" fill="#15ad95">玉</text>
+		<text transform="translate(270 75) rotate(-3)" fill="#338de8">さ</text>
+		<text transform="translate(316 78) rotate(4)" fill="#9162da">ん</text>
+		<text transform="translate(362 77) rotate(7)" fill="#ed6192">ぽ</text>
+	</g>
+</defs>
+<use href="#title" stroke="#21435c" stroke-width="13" y="4"/>
+<use href="#title" stroke="#fffdf0" stroke-width="11"/>
+<use href="#title" stroke="#fffdf0" stroke-width="0"/>
+<g fill="#ffc83d" stroke="#ed8b36"><use href="#twinkle" x="109" y="23"/><use href="#twinkle" x="387" y="80"/></g>
+<path d="M136 95 Q245 108 345 94" fill="none" stroke="#ffb538" stroke-width="4" stroke-linecap="round"/>
+<g stroke="#21435c" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round">
+	<path fill="url(#ear)" d="M35 54Q-2 29 10 80Q17 99 33 79M32 70Q10 93 28 104Q35 109 40 95Q45 109 58 106Q66 103 63 80Z"/>
+	<path fill="#ff7453" d="M27 78L13 92L29 90L40 99L65 78Z"/>
+	<path fill="url(#sky)" d="M31 37Q27 21 46 29Q76 14 82 50Q83 65 88 59Q91 56 89 46Q94 40 102 43C108 83 85 90 72 72Q52 93 28 76Q6 56 31 37Z"/>
+	<path fill="url(#ear)" d="M40 43C10 13 -6 53 19 72Q36 85 41 62"/>
+	<path fill="#ffa4a9" stroke="none" d="M33 50C15 28 7 53 24 64Q34 70 33 50"/>
+	<path fill="none" d="M44 28L42 20M47 28L51 20"/>
+	<path fill="none" stroke-width="2" d="M85 66L87 70M56 65Q63 71 67 63"/>
+	<g fill="#153750" stroke="none"><ellipse cx="51" cy="52" rx="3.6" ry="5.8"/><ellipse cx="72" cy="49" rx="3.4" ry="5.4"/></g>
+	<g fill="white" stroke="none"><circle cx="52" cy="50" r="1.5"/><circle cx="73" cy="47" r="1.5"/></g>
+	<g fill="#ff8987" stroke="none"><ellipse cx="47" cy="62" rx="5" ry="3"/><ellipse cx="77" cy="57" rx="3.7" ry="2.5"/></g>
+	<circle cx="94" cy="30" r="11" fill="#ff6662"/><circle cx="91" cy="26" r="3.5" stroke="none" fill="#fff6de"/>
+</g>
+<g transform="translate(219 16)" fill="#ffd04d" stroke="#1b4756" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">
+<text text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="900" letter-spacing="2">ぐりすぺ</text>
+</g>
+</svg>
