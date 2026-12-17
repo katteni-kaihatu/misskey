@@ -107,17 +107,17 @@ test('shows direction hints on the restored board and leaves the keyboard unchan
 	expect(view.getByRole('button', { name: 'り 使われていない' }).getAttribute('data-mark')).toBe('×');
 });
 
-test('shares a win as emoji without the words, hints or bank receipt', async () => {
+test('shares hints as arrow emoji without revealing words or the bank receipt', async () => {
 	api.mockResolvedValueOnce({
-		...round, guesses: ['かきごおり', 'かざりもの'], marks: ['◎×××△', '◎◎◎◎◎'],
-		hints: ['...↔.', '.....'], answer: 'かざりもの', won: true, reward: 500, receipt: 94,
+		...round, guesses: ['ありがたい', 'あいことば'], marks: ['◎×××△', '◎◎◎◎◎'],
+		hints: ['.↔.↕.', '.....'], answer: 'あいことば', won: true, reward: 500, receipt: 94,
 	});
 	const view = render(Page, { global });
 	const share = await view.findByText('ノートで共有');
 	expect(post).not.toHaveBeenCalled();
 	await fireEvent.click(share);
 	expect(post).toHaveBeenCalledWith({
-		initialText: `#ことば日和 2099-01-01 午前 2/6 500🐘\n\n🟩⬜⬜⬜🟨\n🟩🟩🟩🟩🟩\n\n${window.location.origin}/daily-kana`,
+		initialText: `#ことば日和 2099-01-01 午前 2/6 500🐘\n\n🟩↔️⬜↕️🟨\n🟩🟩🟩🟩🟩\n\n${window.location.origin}/daily-kana`,
 		instant: true,
 	});
 });

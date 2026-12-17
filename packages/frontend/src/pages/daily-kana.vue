@@ -104,9 +104,9 @@ const keyGroups = [
 	['がぎぐげご', 'ざじずぜぞ', 'だぢづでど', 'ばびぶべぼ', 'ぱぴぷぺぽ', 'ぁぃぅぇぉ', 'ゃゅょっ '].join(''),
 ];
 const labels: Record<string, string> = { '◎': t.exact, '△': t.present, '×': t.absent };
-const directions: Record<string, { icon: string; label: string }> = {
-	'↔': { icon: 'ti ti-arrows-horizontal', label: t.sameVowel },
-	'↕': { icon: 'ti ti-arrows-vertical', label: t.sameColumn },
+const directions: Record<string, { icon: string; label: string; emoji: string }> = {
+	'↔': { icon: 'ti ti-arrows-horizontal', label: t.sameVowel, emoji: '↔️' },
+	'↕': { icon: 'ti ti-arrows-vertical', label: t.sameColumn, emoji: '↕️' },
 };
 const game = ref<Endpoints['daily-kana']['res']>();
 const puzzleLabel = computed(() => {
@@ -155,7 +155,11 @@ async function share() {
 
 	const score = `${state.won ? state.marks.length : 'X'}/${state.schedule.length}`;
 	const prize = state.reward && !state.pending ? ` ${state.reward}🐘` : '';
-	const grid = state.marks.map(row => [...row].map(mark => mark === '◎' ? '🟩' : mark === '△' ? '🟨' : '⬜').join('')).join('\n');
+	const grid = state.marks.map((row, rowIndex) => [...row].map((mark, column) => {
+		if (mark === '◎') return '🟩';
+		if (mark === '△') return '🟨';
+		return hints.value[rowIndex]?.[column]?.emoji ?? '⬜';
+	}).join('')).join('\n');
 	const initialText = `#${t.title} ${puzzleLabel.value} ${score}${prize}\n\n${grid}\n\n${window.location.origin}/daily-kana`;
 	sharing.value = true;
 	try {
