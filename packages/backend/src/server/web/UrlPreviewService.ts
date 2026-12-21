@@ -28,6 +28,9 @@ import { fetchVrchatSummary, getVrchatLink, vrchatWorldUrl } from './vrchat.js';
 import type { VrchatSummary } from './vrchat.js';
 import { getPolytofuResource, parsePolytofuSummary } from './polytofu.js';
 import type { PolytofuSummary } from './polytofu.js';
+import { getXPostId, parseXPost, type FxResponse } from './x-post-preview.js';
+
+type XPost = ReturnType<typeof parseXPost>;
 
 @Injectable()
 export class UrlPreviewService implements OnApplicationShutdown {
@@ -42,6 +45,8 @@ export class UrlPreviewService implements OnApplicationShutdown {
 	private vrchatRetryAt = 0;
 	private vrchatRequests: number[] = [];
 	private polytofuUserSummaryCache = new MemoryKVCache<PolytofuSummary>(5 * 60_000, 100);
+	private readonly xPosts = new MemoryKVCache<NonNullable<XPost>>(10 * 60_000, 256);
+	private readonly xRequests = new MemoryKVCache<Promise<XPost>>(60_000, 256);
 	private readonly summalyDefaultUserAgent: string;
 
 	constructor(
@@ -61,18 +66,19 @@ export class UrlPreviewService implements OnApplicationShutdown {
 	}
 
 	@bindThis
-	private wrap(url?: string | null, preview = true): string | null {
+	private wrap(url?: string | null, preview: boolean | 'static' = true): string | null {
 		return url != null
 			? `${this.config.mediaProxy}/preview.webp?${query({
 				url,
-				preview: preview ? '1' : undefined,
+				preview: preview === true ? '1' : undefined,
+				static: preview === 'static' ? '1' : undefined,
 			})}`
 			: null;
 	}
 
 	@bindThis
 	public async handle(
-		request: FastifyRequest<{ Querystring: { url: string; lang?: string; } }>,
+		request: FastifyRequest<{ Querystring: { url: string; lang?: string; xVideo?: string; } }>,
 		reply: FastifyReply,
 	): Promise<object | undefined> {
 		const url = request.query.url;
@@ -98,13 +104,53 @@ export class UrlPreviewService implements OnApplicationShutdown {
 			};
 		}
 
+		// Respect installations that route all preview requests through their own proxy.
+		const postId = this.meta.urlPreviewSummaryProxyUrl ? null : getXPostId(url);
+		const videoIndex = request.query.xVideo;
+		if (videoIndex != null && (!postId || typeof videoIndex !== 'string' || !/^[0-3]$/.test(videoIndex))) {
+			reply.code(400);
+			return;
+		}
 		const vrchatLink = getVrchatLink(url);
-		const logUrl = vrchatLink ? 'VRChat' : url;
+		const logUrl = vrchatLink ? 'VRChat' : postId ? 'X' : url;
 		this.logger.info(this.meta.urlPreviewSummaryProxyUrl
 			? `(Proxy) Getting preview of ${logUrl}@${lang} ...`
 			: `Getting preview of ${logUrl}@${lang} ...`);
 
 		try {
+			if (postId) {
+				const post = await this.fetchXPost(postId);
+				if (!post) throw new Error('Unavailable X post');
+				const sensitive = post.sensitive || [url, post.url].some(target =>
+					this.utilityService.isKeyWordIncluded(target, this.meta.urlPreviewSensitiveList));
+				if (videoIndex != null) {
+					// Only redirect to a validated video from this post. The CDN rejects cross-site referrers.
+					const video = post.xPost.media[Number(videoIndex)]?.video;
+					if (sensitive || !video) {
+						reply.code(404);
+						return;
+					}
+					reply.header('Referrer-Policy', 'no-referrer');
+					reply.header('Cache-Control', 'no-store');
+					return reply.redirect(video);
+				}
+				reply.header('Cache-Control', 'max-age=300');
+				return {
+					...post,
+					sensitive,
+					icon: this.wrap(post.icon),
+					thumbnail: sensitive ? null : this.wrap(post.thumbnail),
+					xPost: {
+						...post.xPost,
+						media: sensitive ? [] : post.xPost.media.map((item, index) => ({
+							...item,
+							image: this.wrap(item.image, 'static'),
+							video: item.video ? `/url?${query({ url: post.url, xVideo: String(index) })}` : null,
+						})),
+					},
+				};
+			}
+
 			let vrchat: VrchatSummary | null = null;
 			if (vrchatLink && (this.meta.urlPreviewAllowRedirect || !('shortName' in vrchatLink))) {
 				const key = JSON.stringify(vrchatLink);
@@ -177,6 +223,7 @@ export class UrlPreviewService implements OnApplicationShutdown {
 						: this.fetchSummary(summaryUrl, lang));
 					delete result.polytofuItem;
 					delete result.polytofuUser;
+					Reflect.deleteProperty(result, 'xPost');
 					Reflect.deleteProperty(result, 'vrchat');
 				}
 
@@ -228,10 +275,10 @@ export class UrlPreviewService implements OnApplicationShutdown {
 
 			return summary;
 		} catch (err) {
-			this.logger.warn(vrchatLink ? 'Failed to get VRChat preview' : `Failed to get preview of ${url}: ${err}`);
+			this.logger.warn(vrchatLink ? 'Failed to get VRChat preview' : `Failed to get preview of ${logUrl}: ${err}`);
 
 			reply.code(422);
-			reply.header('Cache-Control', vrchatLink ? 'max-age=60' : 'max-age=86400, immutable');
+			reply.header('Cache-Control', vrchatLink || postId ? 'max-age=60' : 'max-age=86400, immutable');
 			return {
 				error: new ApiError({
 					message: 'Failed to get preview',
@@ -319,6 +366,29 @@ export class UrlPreviewService implements OnApplicationShutdown {
 	}
 
 	@bindThis
+	private fetchXPost(id: string): Promise<XPost> {
+		const cached = this.xPosts.get(id);
+		if (cached) return Promise.resolve(cached);
+		const pending = this.xRequests.get(id);
+		if (pending) return pending;
+
+		// Share in-flight requests and keep failures briefly to avoid retry storms.
+		const request = this.httpRequestService.send(`https://api.fxtwitter.com/2/status/${id}`, {
+			headers: { Accept: 'application/json' },
+			redirect: 'error',
+			timeout: Math.min(6000, this.meta.urlPreviewTimeout),
+			size: Math.min(512 * 1024, this.meta.urlPreviewMaximumContentLength),
+		}).then(async response => {
+			if (this.meta.urlPreviewRequireContentLength && !response.headers.has('content-length')) return null;
+			const post = parseXPost(await response.json() as FxResponse, id);
+			if (post) this.xPosts.set(id, post);
+			return post;
+		});
+		this.xRequests.set(id, request);
+		return request;
+	}
+
+	@bindThis
 	private async fetchSummary(url: string, lang?: string): Promise<SummalyResult> {
 		const { summaly } = await import('@misskey-dev/summaly');
 
@@ -354,6 +424,8 @@ export class UrlPreviewService implements OnApplicationShutdown {
 
 	@bindThis
 	public dispose(): void {
+		this.xPosts.dispose();
+		this.xRequests.dispose();
 		this.summaryCache.dispose();
 		this.xriftSummaryCache.dispose();
 		this.resoniteSummaryCache.dispose();

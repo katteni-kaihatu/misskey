@@ -44,6 +44,49 @@ function setup(apiKey: string | null = 'xrift_sk_test') {
 	return { service, meta, getJson, send, logger, request, reply, load: () => service.handle(request as never, reply as never) };
 }
 
+describe('X post preview handling', () => {
+	const url = 'https://x.com/threejs/status/123';
+	const video = 'https://video.twimg.com/movie.mp4';
+
+	test('shares requests and keeps playback on demand', async () => {
+		const { service, meta, load, send, request, reply } = setup();
+		meta.urlPreviewSummaryProxyUrl = '';
+		request.query.url = url + '?s=20';
+		send.mockResolvedValueOnce({
+			ok: true, status: 200, headers: new Headers(), text: async () => '',
+			json: async () => ({ code: 200, status: {
+				id: '123', author: { screen_name: 'threejs' }, possibly_sensitive: false,
+				media: { all: [{ type: 'video', url: video, thumbnail_url: 'https://pbs.twimg.com/poster.jpg' }] },
+			} }),
+		});
+		const [first, second] = await Promise.all([load(), load()]);
+		expect(first).toEqual(second);
+		expect(first).toMatchObject({ xPost: { media: [{
+			image: expect.stringContaining('https://media.example/preview.webp?'),
+			video: '/url?url=' + encodeURIComponent(url) + '&xVideo=0',
+		}] } });
+		const redirect = vi.fn();
+		await service.handle({ query: { url, xVideo: '0' } } as never, { ...reply, redirect } as never);
+		expect(redirect).toHaveBeenCalledWith(video);
+		expect(reply.header).toHaveBeenCalledWith('Referrer-Policy', 'no-referrer');
+		expect(send).toHaveBeenCalledTimes(1);
+		expect(send.mock.calls[0][0]).toBe('https://api.fxtwitter.com/2/status/123');
+	});
+
+	test('caches API failures briefly and never redirects arbitrary URLs', async () => {
+		const { service, meta, load, send, request, reply } = setup();
+		meta.urlPreviewSummaryProxyUrl = '';
+		request.query.url = url;
+		send.mockRejectedValueOnce(new Error('unavailable'));
+		await load();
+		await load();
+		expect(send).toHaveBeenCalledTimes(1);
+		expect(reply.header).toHaveBeenCalledWith('Cache-Control', 'max-age=60');
+		await service.handle({ query: { url, xVideo: 'https://example.org/' } } as never, reply as never);
+		expect(reply.code).toHaveBeenCalledWith(400);
+	});
+});
+
 describe('XRift preview handling', () => {
 	test('uses the official API before the summary proxy, proxies images, and caches results', async () => {
 		const { load, getJson, send, reply } = setup();

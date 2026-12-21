@@ -46,7 +46,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		></iframe>
 	</div>
 	<div :class="$style.action">
-		<MkButton :small="true" inline @click="setTweetExpanded(false)">
+		<MkButton :small="true" inline @click="tweetExpanded = false">
 			<i class="ti ti-x"></i> {{ i18n.ts.close }}
 		</MkButton>
 	</div>
@@ -124,8 +124,18 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 </template>
 <div v-else>
+	<MkXPostPreview
+		v-if="tweetId && summalyResult?.xPost"
+		:url="url"
+		:summary="summalyResult"
+		:post="summalyResult.xPost"
+		:compact="!showActions"
+		:interactive="showActions"
+	/>
 	<component
-		:is="self ? 'MkA' : 'a'" :class="[$style.link, { [$style.compact]: compact }]" :[attr]="maybeRelativeUrl"
+		:is="self ? 'MkA' : 'a'"
+		v-else-if="!tweetId || (!unknownUrl && !fetching && (description || thumbnail))"
+		:class="[$style.link, { [$style.compact]: compact }]" :[attr]="maybeRelativeUrl"
 		rel="nofollow noopener" :target="target" :title="url"
 	>
 		<div
@@ -160,8 +170,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</component>
 	<template v-if="showActions">
 		<div v-if="tweetId" :class="$style.action">
-			<MkButton :small="true" inline @click="setTweetExpanded(true)">
+			<MkButton :small="true" inline @click="tweetExpanded = true">
 				<i class="ti ti-brand-x"></i> {{ i18n.ts.expandTweet }}
+			</MkButton>
+			<MkButton small inline type="a" :href="url" target="_blank" rel="nofollow noopener noreferrer">
+				<i class="ti ti-external-link"></i> {{ i18n.ts.openInNewTab }}
 			</MkButton>
 		</div>
 		<div v-if="!playerEnabled && player.url" :class="$style.action">
@@ -181,6 +194,8 @@ import { computed, defineAsyncComponent, onActivated, onDeactivated, onUnmounted
 import { url as local } from '@@/js/config.js';
 import { versatileLang } from '@@/js/intl-const.js';
 import { maybeMakeRelative } from '@@/js/url.js';
+import MkXPostPreview from './MkXPostPreview.vue';
+import type { XPost } from './MkXPostPreview.vue';
 import MkGridspaceNoteLinkPreview from '@/components/MkGridspaceNoteLinkPreview.vue';
 import { isGridspaceNoteLink, isConfiguredGridspaceNoteLink } from '@/utility/gridspace-note-link.js';
 import MkCatalystSensitiveImage from './MkCatalystSensitiveImage.vue';
@@ -222,7 +237,7 @@ const self = maybeRelativeUrl !== props.url;
 const attr = self ? 'to' : 'href';
 const target = self ? null : '_blank';
 const fetching = ref(true);
-type PreviewSummary = SummalyResult & { xrift?: XriftPreview; resonite?: ResonitePreview; vrchat?: VrchatPreview; polytofuItem?: PolytofuItemPreview; polytofuUser?: PolytofuUserPreview };
+type PreviewSummary = SummalyResult & { xPost?: XPost; xrift?: XriftPreview; resonite?: ResonitePreview; vrchat?: VrchatPreview; polytofuItem?: PolytofuItemPreview; polytofuUser?: PolytofuUserPreview };
 const summalyResult = ref<PreviewSummary | null>(null);
 const resoniteLink = computed(() => getResoniteLink(props.url));
 const xriftType = computed(() => {
@@ -243,8 +258,7 @@ const polytofuPreview = computed(() => {
 const player = computed(() => summalyResult.value?.player ?? { url: null, width: null, height: null });
 const playerEnabled = ref(false); // 初期値はsummaly取り終わったあとに設定
 const tweetId = ref<string | null>(null);
-const tweetExpanded = ref(false); // 初期値はsummaly取り終わったあとに設定
-let tweetExpandedByUser = false;
+const tweetExpanded = ref(false);
 const embedId = `embed${Math.random().toString().replace(/\D/, '')}`;
 const tweetHeight = ref(150);
 const unknownUrl = ref(false);
@@ -276,8 +290,8 @@ const catalystImageUrl = requestUrl.hostname === 'citlali.natsuneko.com'
 	? requestUrl.href
 	: null;
 
-if (requestUrl.hostname === 'twitter.com' || requestUrl.hostname === 'mobile.twitter.com' || requestUrl.hostname === 'x.com' || requestUrl.hostname === 'mobile.x.com') {
-	const m = requestUrl.pathname.match(/^\/.+\/status(?:es)?\/(\d+)/);
+if (/^(?:(?:mobile|www)\.)?(?:twitter|x)\.com$/.test(requestUrl.hostname)) {
+	const m = requestUrl.pathname.match(/^\/(?:\w+|i\/web)\/status(?:es)?\/(\d{1,20})(?:\/(?:photo|video)\/\d+)?\/?$/);
 	if (m) tweetId.value = m[1];
 }
 
@@ -306,7 +320,7 @@ const isVrchat = !requestUrl.username && !requestUrl.password && ['https://vrcha
 function fetchPreview() {
 	if (catalystImageUrl || lastFmTrack) return;
 	// Revalidate provider metadata; the server coalesces and caches requests.
-	window.fetch(`/url?url=${encodeURIComponent(requestUrl.href)}&lang=${versatileLang}`, xriftType.value || resoniteLink.value || isVrchat ? { cache: 'no-cache' } : undefined)
+	window.fetch(`/url?url=${encodeURIComponent(requestUrl.href)}&lang=${versatileLang}${tweetId.value ? '&xpost=2' : ''}`, xriftType.value || resoniteLink.value || isVrchat ? { cache: 'no-cache' } : undefined)
 		.then(res => {
 			if (!res.ok) {
 				if (_DEV_) console.warn(`[HTTP${res.status}] Failed to fetch url preview`);
@@ -322,13 +336,11 @@ function fetchPreview() {
 			fetching.value = false;
 			if (!info || info.url == null) {
 				unknownUrl.value = true;
-				autoExpandTweet();
 				return;
 			}
 			unknownUrl.value = false;
 			summalyResult.value = info;
 			if (!info.sensitive) {
-				autoExpandTweet();
 				if (!isDeactivated) {
 					playerEnabled.value = (props.showActions && prefer.s.expandUrlPreviewAutomatically);
 				}
@@ -338,15 +350,6 @@ function fetchPreview() {
 
 if (linkedNote.value) void isConfiguredGridspaceNoteLink(props.url).then(configured => { if (configured === false) { linkedNote.value = false; fetchPreview(); } });
 else fetchPreview();
-
-function setTweetExpanded(expanded: boolean) {
-	tweetExpandedByUser = true;
-	tweetExpanded.value = expanded;
-}
-
-function autoExpandTweet() {
-	if (props.detail && !tweetExpandedByUser) tweetExpanded.value = true;
-}
 
 function adjustTweetHeight(message: MessageEvent) {
 	if (message.origin !== 'https://platform.twitter.com') return;

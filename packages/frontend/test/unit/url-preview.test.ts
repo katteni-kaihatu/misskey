@@ -12,6 +12,7 @@ import { preferState } from '../setup.unit.js';
 import { components } from '@/components/index.js';
 import { directives } from '@/directives/index.js';
 import MkUrlPreview from '@/components/MkUrlPreview.vue';
+import type { XPost } from '@/components/MkXPostPreview.vue';
 import { openImageLightbox } from '@/components/MkImageLightboxController';
 import { i18n } from '@/i18n.js';
 
@@ -25,7 +26,7 @@ describe('MkUrlPreview', () => {
 		preferState.expandUrlPreviewAutomatically = false;
 	});
 
-	const renderPreviewBy = async (summary: Partial<SummalyResult> & { xrift?: XriftPreview; resonite?: ResonitePreview; polytofuItem?: PolytofuItemPreview; polytofuUser?: PolytofuUserPreview }, url = summary.url!): Promise<RenderResult> => {
+	const renderPreviewBy = async (summary: Partial<SummalyResult> & { xPost?: XPost; xrift?: XriftPreview; resonite?: ResonitePreview; polytofuItem?: PolytofuItemPreview; polytofuUser?: PolytofuUserPreview }, url = summary.url!): Promise<RenderResult> => {
 		if (!summary.player) {
 			summary.player = {
 				url: null,
@@ -50,13 +51,7 @@ describe('MkUrlPreview', () => {
 			global: { directives, components },
 		});
 
-		await new Promise<void>(resolve => {
-			const observer = new MutationObserver(() => {
-				resolve();
-				observer.disconnect();
-			});
-			observer.observe(result.container, { childList: true, subtree: true });
-		});
+		await new Promise(resolve => setTimeout(resolve, 0));
 
 		return result;
 	};
@@ -445,6 +440,44 @@ describe('MkUrlPreview', () => {
 		});
 		assert.exists(iframe, 'iframe should exist');
 		assert.strictEqual(iframe?.parentElement?.style.paddingTop, '200px');
+	});
+
+	const post = {
+		url: 'https://x.com/threejs/status/2134808917549154665',
+		title: 'Three.js',
+		xPost: {
+			handle: 'threejs',
+			createdAt: null,
+			media: [{ image: '/proxy/preview.webp', video: '/url?url=https%3A%2F%2Fx.com%2Fthreejs%2Fstatus%2F2134808917549154665&xVideo=0', duration: 23, alt: '' }],
+		},
+	};
+
+	test('shows a poster for a video-only post and loads video on demand', async () => {
+		const view = await renderPreviewBy(post);
+		view.getByText('@threejs');
+		view.getByText('0:23');
+		assert.isNull(view.container.querySelector('video'));
+		assert.strictEqual(view.container.querySelector('img')?.getAttribute('src'), '/proxy/preview.webp');
+		assert.exists(view.container.querySelector(`a[href="${post.url}"]`));
+		view.getAllByRole('button')[0].click();
+		await Promise.resolve();
+		assert.strictEqual(view.container.querySelector('video')?.getAttribute('src'), post.xPost.media[0].video);
+	});
+
+	test('offers a separate new-tab button even without a usable summary', async () => {
+		const view = await renderPreviewBy({ url: post.url, title: 'X' });
+		const link = view.getByRole('link');
+		assert.strictEqual(link.getAttribute('href'), post.url);
+		assert.strictEqual(link.getAttribute('target'), '_blank');
+		assert.include(link.getAttribute('rel'), 'noopener');
+		assert.isNull(view.queryByText('X'));
+		assert.exists(view.getByRole('button'));
+	});
+
+	test('keeps the text and suppresses sensitive media', async () => {
+		const view = await renderPreviewBy({ ...post, description: 'Post text', sensitive: true });
+		view.getByText('Post text');
+		assert.isNull(view.container.querySelector('img, video'));
 	});
 
 	test('Loading a tweet in iframe', async () => {
