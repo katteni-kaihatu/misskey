@@ -124,7 +124,7 @@ export class GridspaceSearchService {
 		return query.orderBy('user.id', 'DESC');
 	}
 
-	public noteQuery(viewer: { id: string } | null, options: SearchOptions, source: boolean, authenticated = viewer != null, channelId?: string, authorScoped = options.userId != null, includeSensitiveChannels = false, singleNoteId?: string) {
+	public noteQuery(viewer: { id: string } | null, options: SearchOptions, source: boolean, authenticated = viewer != null, channelId?: string, authorScoped = options.userId != null, includeSensitiveChannels = false, singleNoteId?: string, blockPolicy: 'both' | 'incoming' = 'both') {
 		const query = this.db.getRepository(MiNote).createQueryBuilder('note')
 			.innerJoinAndSelect('note.user', 'user')
 			.leftJoinAndSelect('note.channel', 'channel')
@@ -162,8 +162,12 @@ export class GridspaceSearchService {
 			}
 		}
 		if (viewer) {
-			query.andWhere(`NOT EXISTS (SELECT 1 FROM blocking b WHERE b."blockerId" = :viewer
-				AND b."blockeeId" IN (note."userId", note."replyUserId", note."renoteUserId", renote."userId", renote."replyUserId", renote."renoteUserId"))`, { viewer: viewer.id });
+			query.setParameter('viewer', viewer.id);
+			// generateBaseNoteFilteringQuery always applies incoming blocks and mutes.
+			if (blockPolicy === 'both') {
+				query.andWhere(`NOT EXISTS (SELECT 1 FROM blocking b WHERE b."blockerId" = :viewer
+					AND b."blockeeId" IN (note."userId", note."replyUserId", note."renoteUserId", renote."userId", renote."replyUserId", renote."renoteUserId"))`);
+			}
 			query.andWhere(`NOT EXISTS (SELECT 1 FROM channel_muting cm WHERE cm."userId" = :viewer
 				${channelId ? 'AND cm."channelId" != :openedChannel' : ''}
 				AND cm."channelId" IN (note."channelId", note."renoteChannelId")

@@ -9,14 +9,16 @@ import { loadConfig } from '@/config.js';
 import type { Packed } from '@/misc/json-schema.js';
 import type { MiNote } from '@/models/Note.js';
 import type { MiLocalUser } from '@/models/User.js';
-import type { QueryService } from '@/core/QueryService.js';
+import { QueryService } from '@/core/QueryService.js';
+import { entities } from '@/postgres.js';
+import { MiBlocking, MiFollowing, MiMuting, MiUserProfile } from '@/models/_.js';
 import type { RoleService } from '@/core/RoleService.js';
 import type { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import type { IdService } from '@/core/IdService.js';
 import type { Config } from '@/config.js';
 import { TimelineLocalSource, timelinePolicyDeadline } from './TimelineLocalSource.js';
 import type { GridspaceIdentityService } from '../GridspaceIdentityService.js';
-import type { GridspaceSearchService } from '../GridspaceSearchService.js';
+import { GridspaceSearchService } from '../GridspaceSearchService.js';
 import type { TimelineReference } from './timeline-protocol.js';
 
 const now = Date.UTC(2026, 10, 17, 1);
@@ -68,6 +70,25 @@ test.each([false, true])('a requested root nested in another note gets an indepe
 });
 
 describe('local timeline body authorization', () => {
+	test.each([
+		['social', 'hydrate'],
+		['social', 'hydrateSingle'],
+		['relay-social', 'hydrate'],
+		['relay-social', 'hydrateSingle'],
+	] as const)('%s %s respects social block rules when rechecking a renote', async (kind, method) => {
+		const { source, queryFactory, search } = fixture({
+			before: [{ ...row('a'), renoteId: 'b' }],
+			packed: [{ ...payload('a'), renoteId: 'b', renote: payload('b') }],
+			related: [row('b')],
+		});
+		vi.spyOn(source, 'buildQuery').mockImplementation(queryFactory);
+		const [result] = method === 'hydrate'
+			? await source.hydrate(viewer, { kind }, [reference('a')])
+			: await source.hydrateSingle(viewer, { kind }, reference('a'));
+		expect(search.noteQuery).toHaveBeenCalledWith(viewer, { query: '' }, false, true, undefined, false, true, undefined, 'incoming');
+		expect(result.payload.renote?.id).toBe('b');
+	});
+
 	test('single-note hydration selects only authorization fields after packing and skips absent nested targets', async () => {
 		const { source, queryFactory, notes, search } = fixture();
 		expect((await source.hydrateQuery(viewer, queryFactory, [reference('a')], true)).map(item => item.payload.id)).toEqual(['a']);
@@ -264,9 +285,13 @@ describe('bounded local source pages', () => {
 
 describe('local timeline subscription SQL', () => {
 	const config = loadConfig();
-	const db = new DataSource({ type: 'postgres', host: config.db.host, port: config.db.port, username: config.db.user, password: config.db.pass, database: config.db.db });
+	const db = new DataSource({ type: 'postgres', host: config.db.host, port: config.db.port, username: config.db.user, password: config.db.pass, database: config.db.db, entities });
 	let runner: QueryRunner;
 	let source: TimelineLocalSource;
+	const makeSource = (search: GridspaceSearchService) => new TimelineLocalSource(db, config, search,
+		{ generateMutedNoteThreadQuery: () => {}, generateMutedUserRenotesQueryForNotes: () => {} } as unknown as QueryService,
+		{ linkedUserId: async () => 'linked' } as unknown as GridspaceIdentityService,
+		{ getUserPolicies: async () => ({ ltlAvailable: true, gtlAvailable: true }) } as unknown as RoleService, {} as NoteEntityService, {} as IdService);
 	beforeAll(async () => {
 		await db.initialize();
 		runner = db.createQueryRunner();
@@ -313,10 +338,7 @@ describe('local timeline subscription SQL', () => {
 		await runner.query('ALTER TABLE note ADD COLUMN "localOnly" boolean DEFAULT false');
 		const search = { noteQuery: () => db.createQueryBuilder().setQueryRunner(runner).select('note.id', 'id').from('note', 'note')
 			.innerJoin('user', 'user', '"user".id = note."userId"').leftJoin('note', 'reply', 'reply.id = note."replyId"') };
-		source = new TimelineLocalSource(db, config, search as unknown as GridspaceSearchService,
-			{ generateMutedNoteThreadQuery: () => {}, generateMutedUserRenotesQueryForNotes: () => {} } as unknown as QueryService,
-			{ linkedUserId: async () => 'linked' } as unknown as GridspaceIdentityService,
-			{ getUserPolicies: async () => ({ ltlAvailable: true, gtlAvailable: true }) } as unknown as RoleService, {} as NoteEntityService, {} as IdService);
+		source = makeSource(search as unknown as GridspaceSearchService);
 	});
 	afterAll(async () => {
 		if (runner) { await runner.rollbackTransaction(); await runner.release(); }
@@ -343,6 +365,59 @@ describe('local timeline subscription SQL', () => {
 		expect(await read({ kind: 'social' })).toEqual(['channel', 'followed', 'linked', 'local', 'quote', 'renote', 'reply-enabled', 'reply-self', 'reply-viewer', 'self', 'shared']);
 		expect(await read({ kind: 'social', withReplies: true })).toContain('reply-default');
 		expect(await read({ kind: 'social', withReplies: true })).not.toContain('reply-private');
+	});
+	test.each(['social', 'relay-social'] as const)('%s shows authors the viewer blocked but respects incoming blocks and mutes', async kind => {
+		await runner.startTransaction();
+		try {
+			await runner.query('CREATE TEMP TABLE blocking ("blockerId" text, "blockeeId" text) ON COMMIT DROP');
+			await runner.query('CREATE TEMP TABLE muting ("muterId" text, "muteeId" text) ON COMMIT DROP');
+			await runner.query('CREATE TEMP TABLE user_profile ("userId" text, "mutedInstances" jsonb) ON COMMIT DROP');
+			await runner.query(`INSERT INTO user_profile VALUES ('viewer', '[]')`);
+			await runner.query('ALTER TABLE "user" ADD "makeNotesHiddenBefore" integer, ADD "makeNotesFollowersOnlyBefore" integer');
+			await runner.query('ALTER TABLE channel ADD "isSensitive" boolean DEFAULT false');
+			await runner.query('ALTER TABLE note ADD "replyUserHost" text, ADD "renoteChannelId" text, ADD "visibleUserIds" text[], ADD mentions text[]');
+			await runner.query(`UPDATE note SET "userHost" = 'misskey.resonite.love' WHERE id = 'outsider'`);
+			const queries = Object.assign(Object.create(QueryService.prototype), {
+				meta: { blockedHosts: [] },
+				userProfilesRepository: runner.manager.getRepository(MiUserProfile),
+				followingsRepository: runner.manager.getRepository(MiFollowing),
+				blockingsRepository: runner.manager.getRepository(MiBlocking),
+				mutingsRepository: runner.manager.getRepository(MiMuting),
+			}) as QueryService;
+			const search = Object.assign(Object.create(GridspaceSearchService.prototype), {
+				db: runner.manager, queries, noteTime: '0', ids: { parse: () => ({ date: new Date(now) }) },
+			}) as GridspaceSearchService;
+			const timeline = makeSource(search);
+			const ids = async (timelineKind: 'social' | 'home' | 'relay-social', single?: string) => {
+				const builder = await timeline.buildQuery(viewer, { kind: timelineKind }, single ? { id: single } : undefined);
+				return (await builder.select('note.id', 'id').getRawMany<{ id: string }>()).map(note => note.id);
+			};
+			const searchLocal = () => search.noteQuery(viewer, { query: 'local' }, false).select('note.id').getRawMany();
+			expect(await ids('home')).toContain('channel');
+			expect(await searchLocal()).toHaveLength(1);
+
+			await runner.query(`INSERT INTO blocking VALUES ('viewer', 'outsider')`);
+			const remote = kind === 'social' ? 'shared' : 'outsider';
+			expect(await ids(kind)).toEqual(expect.arrayContaining(['local', remote, 'reply-enabled']));
+			expect(await ids(kind, remote)).toEqual([remote]);
+			expect(await ids('home')).not.toContain('channel');
+			expect(await searchLocal()).toEqual([]);
+
+			await runner.query(`INSERT INTO muting VALUES ('viewer', 'outsider')`);
+			const muted = await ids(kind);
+			expect(muted).not.toContain('local');
+			expect(muted).not.toContain(remote);
+			await runner.query('DELETE FROM muting');
+
+			await runner.query(`INSERT INTO blocking VALUES ('outsider', 'viewer')`);
+			expect(await ids(kind, remote)).toEqual([]);
+			await runner.query(`DELETE FROM blocking WHERE "blockerId" = 'viewer'`);
+			const blocked = await ids(kind);
+			expect(blocked).not.toContain('local');
+			expect(blocked).not.toContain(remote);
+		} finally {
+			await runner.rollbackTransaction();
+		}
 	});
 	test('relay social keeps subscriptions and local posts while adding only the existing relay hosts', async () => {
 		try {

@@ -83,7 +83,7 @@ export class TimelineLocalSource {
 			if (!policies.ltlAvailable || (options.kind === 'relay-social' && !policies.gtlAvailable)) throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
 		}
 		const linkedId = singleNote ? null : await this.identity.linkedUserId(viewer.id);
-		const query = this.readableQuery(viewer, singleNote?.id).setParameters({ timelineViewer: viewer.id, timelineLinked: linkedId });
+		const query = this.readableQuery(viewer, singleNote?.id, options.kind).setParameters({ timelineViewer: viewer.id, timelineLinked: linkedId });
 		// Keep link resolution in the same statement as the current note ACL. This
 		// avoids loading the complete link and remote user before every check.
 		const linked = singleNote && this.config.gridspace?.enabled
@@ -194,16 +194,16 @@ export class TimelineLocalSource {
 	}
 
 	public async hydrate(viewer: MiLocalUser, options: TimelineLocalOptions, references: TimelineReference[]): Promise<HydratedTimelineNote[]> {
-		return this.hydrateQuery(viewer, () => this.buildQuery(viewer, options), references);
+		return this.hydrateQuery(viewer, () => this.buildQuery(viewer, options), references, true, options.kind);
 	}
 
 	/** Exact-ID stream path, with the same before/after and nested-body checks. */
 	public async hydrateSingle(viewer: MiLocalUser, options: TimelineLocalOptions, reference: TimelineReference): Promise<HydratedTimelineNote[]> {
-		return this.hydrateQuery(viewer, () => this.buildQuery(viewer, options, { id: reference.noteId }), [reference], true);
+		return this.hydrateQuery(viewer, () => this.buildQuery(viewer, options, { id: reference.noteId }), [reference], true, options.kind);
 	}
 
 	/** Shared packing/revalidation for the other indexed note-list adapters. */
-	public async hydrateQuery(viewer: MiLocalUser, buildQuery: () => Promise<SelectQueryBuilder<MiNote>>, references: TimelineReference[], compact = true): Promise<HydratedTimelineNote[]> {
+	public async hydrateQuery(viewer: MiLocalUser, buildQuery: () => Promise<SelectQueryBuilder<MiNote>>, references: TimelineReference[], compact = true, kind?: TimelineLocalOptions['kind']): Promise<HydratedTimelineNote[]> {
 		if (references.length === 0) return [];
 		if (references.length > 100) throw new GridspaceLinkError('INVALID_REQUEST');
 		const requested = [...new Set(references.map(reference => reference.noteId))];
@@ -234,7 +234,7 @@ export class TimelineLocalSource {
 		// initial authorization. Nested quotes/replies get independent visibility.
 		const [fresh, related, viewerDeadline] = await Promise.all([
 			freshQuery.getMany(),
-			relatedIds.length ? this.readableQuery(viewer).andWhere('note.id IN (:...timelineRelated)', { timelineRelated: relatedIds }).getMany() : Promise.resolve([]),
+			relatedIds.length ? this.readableQuery(viewer, undefined, kind).andWhere('note.id IN (:...timelineRelated)', { timelineRelated: relatedIds }).getMany() : Promise.resolve([]),
 			this.nextViewerPolicyCheck(viewer.id),
 		]);
 		const allowed = new Map(fresh.filter(note => versions.get(note.id) === bodyVersion(note)).map(note => [note.id, note]));
@@ -282,8 +282,10 @@ export class TimelineLocalSource {
 		return result;
 	}
 
-	public readableQuery(viewer: MiLocalUser, singleNoteId?: string): SelectQueryBuilder<MiNote> {
-		return this.search.noteQuery(viewer, { query: '' }, false, true, undefined, false, true, singleNoteId)
+	public readableQuery(viewer: MiLocalUser, singleNoteId?: string, kind?: TimelineLocalOptions['kind']): SelectQueryBuilder<MiNote> {
+		// Both social timelines follow Misskey: blocking someone does not mute them.
+		const blockPolicy = kind === 'social' || kind === 'relay-social' ? 'incoming' : 'both';
+		return this.search.noteQuery(viewer, { query: '' }, false, true, undefined, false, true, singleNoteId, blockPolicy)
 			.andWhere('"user"."isDeleted" = false')
 			.andWhere('EXISTS (SELECT 1 FROM "user" tv WHERE tv.id = :timelineViewer AND tv."isDeleted" = false AND tv."isSuspended" = false)', { timelineViewer: viewer.id });
 	}
