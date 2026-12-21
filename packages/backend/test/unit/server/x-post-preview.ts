@@ -36,7 +36,14 @@ describe('X post previews', () => {
 		expect(result?.description).toBe('hello');
 		expect(result?.xPost.media.map(m => m.image)).toEqual([photo.url, video.thumbnail_url]);
 		expect(result?.xPost.media[1].video).toBeNull();
-		expect(result?.sensitive).toBe(true);
+		expect(result?.sensitive).toBe(false);
+	});
+
+	test('only flags posts explicitly marked as sensitive by FxTwitter', () => {
+		const textPost = { id, author, text: 'Text only' };
+		expect(parseXPost({ code: 200, status: textPost }, id)?.sensitive).toBe(false);
+		expect(parseXPost({ code: 200, status: { ...textPost, possibly_sensitive: false } }, id)?.sensitive).toBe(false);
+		expect(parseXPost({ code: 200, status: { ...textPost, possibly_sensitive: true } }, id)?.sensitive).toBe(true);
 	});
 
 	test('rejects missing, mismatched and empty posts', () => {

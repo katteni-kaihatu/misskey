@@ -70,7 +70,7 @@ export function parseXPost(data: FxResponse, id: string) {
 		thumbnail: media[0]?.image ?? null,
 		thumbnailStyle: 'summary_large_image',
 		player: { url: null, width: null, height: null, allow: [] },
-		sensitive: post.possibly_sensitive !== false,
+		sensitive: post.possibly_sensitive === true,
 		activityPub: null,
 		fediverseCreator: null,
 	};
