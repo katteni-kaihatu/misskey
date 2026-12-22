@@ -42,6 +42,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<span v-else-if="displayItem.item.progress.value >= displayItem.item.progress.max">{{ i18n.ts._uploader.savingFile }}</span>
 					<span v-else>{{ i18n.tsx._uploader.sendingPart({ sent: bytes(displayItem.item.progress.value), total: bytes(displayItem.item.progress.max) }) }}</span>
 				</div>
+				<div v-if="displayItem.transfer" :class="[$style.itemInfo, $style.transfer]">
+					<span>{{ i18n.tsx._uploader.parallelParts({ count: displayItem.transfer.active }) }}</span>
+					<span v-if="displayItem.transfer.bytesPerSecond == null">{{ i18n.ts._uploader.measuringSpeed }}</span>
+					<span v-else>{{ i18n.tsx._uploader.transferSpeed({ speed: formatSpeed(displayItem.transfer.bytesPerSecond) }) }}</span>
+					<span v-if="displayItem.transfer.secondsRemaining != null">{{ i18n.tsx._uploader.remainingTime({ time: formatRemaining(displayItem.transfer.secondsRemaining) }) }}</span>
+				</div>
 			</div>
 			<div :class="$style.itemIconWrapper">
 				<MkSystemIcon v-if="displayItem.item.uploading" :class="$style.itemIcon" type="waiting"/>
@@ -73,12 +79,27 @@ const props = defineProps<{
 const displayItems = computed(() => props.items.map(item => ({
 	item,
 	nameParts: getUploadNameParts(item),
+	transfer: item.uploading && item.recovery !== 'offline' ? item.transfer : null,
 })));
 
 const emit = defineEmits<{
 	(ev: 'showMenu', item: UploaderItem, event: PointerEvent): void;
 	(ev: 'showMenuViaContextmenu', item: UploaderItem, event: PointerEvent): void;
 }>();
+
+function formatSpeed(rate: number): string {
+	return rate === 0 ? '0B' : bytes(Math.max(1, Math.round(rate)), 1);
+}
+
+function formatRemaining(seconds: number): string {
+	const { hour, minute, second } = i18n.ts._time;
+	const hours = Math.floor(seconds / 3600);
+	const minutes = Math.floor(seconds / 60) % 60;
+	const rest = seconds % 60;
+	if (hours) return `${hours}${hour}` + (minutes ? `${minutes}${minute}` : '');
+	if (minutes) return `${minutes}${minute}` + (rest ? `${rest}${second}` : '');
+	return `${rest}${second}`;
+}
 
 function getUploadNameParts(item: UploaderItem): {
 	baseName: string;
@@ -221,6 +242,13 @@ async function onThumbnailClick(item: UploaderItem, ev: PointerEvent) {
 	font-size: 90%;
 	display: flex;
 	gap: 8px;
+}
+
+.transfer {
+	flex-wrap: wrap;
+	gap: 2px 12px;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
 }
 
 .itemIcon {

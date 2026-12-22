@@ -17,14 +17,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 		:download="media.name"
 	>
 		<span style="font-size: 1.6em;"><i class="ti ti-download"></i></span>
-		<b>{{ media.name }}</b>
+		<b :class="$style.fileName">{{ media.name }}</b>
+		<span v-if="media.size > 0" :class="$style.fileSize">{{ bytes(media.size, 2) }}</span>
 	</a>
 </div>
 </template>
 
 <script lang="ts" setup>
 import { ref } from 'vue';
-import * as Misskey from 'misskey-js';
+import type * as Misskey from 'misskey-js';
+import bytes from '@/filters/bytes.js';
 import { i18n } from '@/i18n.js';
 import { shouldHideFileByDefault, canRevealFile } from '@/utility/sensitive-file.js';
 
@@ -61,6 +63,19 @@ async function reveal() {
 }
 
 .download {
+	gap: 6px;
+}
+
+.fileName {
+	min-width: 0;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.fileSize {
+	flex-shrink: 0;
+	opacity: 0.75;
+	font-variant-numeric: tabular-nums;
 }
 
 .sensitive {

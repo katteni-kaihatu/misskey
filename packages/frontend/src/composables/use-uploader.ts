@@ -10,6 +10,7 @@ import { EventEmitter } from 'eventemitter3';
 import { computed, markRaw, onMounted, onUnmounted, ref, triggerRef } from 'vue';
 import type { MenuItem } from '@/types/menu.js';
 import type { UploadRecovery } from '@/utility/drive-upload.js';
+import type { UploadTransfer } from '@/utility/drive-upload-meter.js';
 import type { WatermarkLayers, WatermarkPreset } from '@/utility/watermark/WatermarkRenderer.js';
 import type { ImageFrameParams, ImageFramePreset } from '@/utility/image-frame-renderer/ImageFrameRenderer.js';
 import type { Content } from '@/components/MkLightbox.item.vue';
@@ -68,6 +69,7 @@ export type UploaderItem = {
 	suffix: string;
 	progress: { max: number; value: number } | null;
 	recovery?: UploadRecovery;
+	transfer?: UploadTransfer | null;
 	thumbnail: string | null;
 	preprocessing: boolean;
 	preprocessProgress: number | null;
@@ -583,6 +585,9 @@ export function useUploader(options: {
 			onRecovery: state => {
 				item.recovery = state;
 			},
+			onTransfer: transfer => {
+				item.transfer = transfer;
+			},
 			onProgress: (progress) => {
 				if (item.progress == null) {
 					item.progress = { max: progress.total, value: progress.loaded };
@@ -613,6 +618,7 @@ export function useUploader(options: {
 			}
 		}).finally(() => {
 			item.recovery = null;
+			item.transfer = null;
 			item.uploading = false;
 		});
 	}

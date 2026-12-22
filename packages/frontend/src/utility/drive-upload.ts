@@ -4,6 +4,8 @@
  */
 
 import type { entities } from 'misskey-js';
+import { DriveUploadMeter } from '@/utility/drive-upload-meter.js';
+import type { UploadTransfer } from '@/utility/drive-upload-meter.js';
 
 export const uploadPartSize = 8 * 1024 * 1024;
 const defaultParallelParts = 3;
@@ -30,6 +32,7 @@ type UploadOptions = {
 	};
 	signal: AbortSignal;
 	onRecovery?: (state: UploadRecovery) => void;
+	onTransfer?: (transfer: UploadTransfer | null) => void;
 	onProgress?: (ctx: { total: number; loaded: number }) => void;
 };
 
@@ -65,7 +68,10 @@ function send<T>(url: string, body: FormData | string, signal: AbortSignal, prog
 				if (ev.lengthComputable && ev.total) progress?.(ev.loaded / ev.total);
 			};
 			// Once the body is sent, allow time for the server to respond.
-			xhr.upload.onload = () => armTimer(url.endsWith('/part') ? 30000 : 5 * 60 * 1000);
+			xhr.upload.onload = () => {
+				armTimer(url.endsWith('/part') ? 30000 : 5 * 60 * 1000);
+				progress?.(1);
+			};
 		}
 		const cleanup = () => {
 			window.clearTimeout(timer);
@@ -255,6 +261,7 @@ async function uploadParts(options: UploadOptions, uploadId: string, state: Uplo
 	}
 	const report = () => onProgress?.({ total: file.size, loaded });
 	report();
+	const meter = new DriveUploadMeter(file.size - loaded, options.onTransfer);
 
 	const stop = new AbortController();
 	const partSignal = AbortSignal.any([signal, stop.signal]);
@@ -280,10 +287,9 @@ async function uploadParts(options: UploadOptions, uploadId: string, state: Uplo
 			part.sent = bytes;
 			report();
 		};
-		const request = () => send<{ offset: number }>(url + '/drive/uploads/part', form, partSignal, progress);
 		try {
-			const result = await request();
-			progress(1);
+			const result = await meter.track(chunk.size, progress, update =>
+				send<{ offset: number }>(url + '/drive/uploads/part', form, partSignal, update));
 			return { part, offset: result.offset };
 		} catch (error) {
 			return { part, error };
@@ -343,7 +349,9 @@ export async function uploadDriveFile(options: UploadOptions, resumable: boolean
 		for (const [key, value] of Object.entries(metadata)) {
 			if (value != null) form.append(key, String(value));
 		}
-		return send(url + '/drive/files/create', form, signal, fraction => report(Math.floor(fraction * file.size)));
+		const meter = new DriveUploadMeter(file.size, options.onTransfer);
+		return meter.track(file.size, fraction => report(Math.floor(fraction * file.size)), update =>
+			send<entities.DriveFile>(url + '/drive/files/create', form, signal, update));
 	}
 
 	const key = await storageKey(options);

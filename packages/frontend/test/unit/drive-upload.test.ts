@@ -108,6 +108,37 @@ describe('Drive uploads', () => {
 		expect(requests.filter(r => r.path.endsWith('/complete'))).toHaveLength(1);
 	});
 
+	test('measures concurrent transfers without counting resumed bytes or pending responses', async () => {
+		vi.useFakeTimers();
+		const file = new Blob([new Uint8Array(5 * uploadPartSize)]);
+		const parts: RequestMock[] = [];
+		const started = Promise.withResolvers<void>();
+		const onTransfer = vi.fn();
+		respond = ({ path }, xhr) => {
+			if (path.endsWith('/init')) return { status: 200, response: { offset: uploadPartSize, receivedOffsets: [3 * uploadPartSize] } };
+			if (path.endsWith('/part')) {
+				parts.push(xhr);
+				if (parts.length === 3) started.resolve();
+				return;
+			}
+			return { status: 200, response: { id: 'saved' } };
+		};
+		const upload = uploadDriveFile({ ...options(), file, onTransfer }, true);
+		await started.promise;
+		expect(onTransfer).toHaveBeenLastCalledWith({ active: 3, bytesPerSecond: null, secondsRemaining: null });
+		for (const xhr of parts.slice(0, 2)) xhr.upload.onprogress!({ lengthComputable: true, loaded: 1, total: 4 });
+		await vi.advanceTimersByTimeAsync(500);
+		expect(onTransfer).toHaveBeenLastCalledWith({ active: 3, bytesPerSecond: uploadPartSize, secondsRemaining: 3 });
+		parts[0].upload.onload!();
+		expect(onTransfer).toHaveBeenLastCalledWith({ active: 2, bytesPerSecond: uploadPartSize, secondsRemaining: 2 });
+		parts[1].upload.onload!();
+		parts[2].upload.onload!();
+		expect(onTransfer).toHaveBeenLastCalledWith(null);
+		for (const xhr of parts) xhr.finish({ status: 200, response: { offset: file.size } });
+		expect(await upload).toEqual({ id: 'saved' });
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
 	test('stops other parts on failure without cancelling the resumable upload', async () => {
 		const parts: RequestMock[] = [];
 		respond = ({ path }, xhr) => {
@@ -179,6 +210,7 @@ describe('Drive uploads', () => {
 		let completions = 0;
 		const started = Promise.withResolvers<void>();
 		const onRecovery = vi.fn();
+		const onTransfer = vi.fn();
 		respond = ({ path }, xhr) => {
 			if (path.endsWith('/init')) return { status: 200, response: { offset: 0, receivedOffsets: [] } };
 			if (path.endsWith('/part')) {
@@ -189,17 +221,23 @@ describe('Drive uploads', () => {
 			}
 			return ++completions === 1 ? { status: 0 } : { status: 200, response: { id: 'saved' } };
 		};
-		const upload = uploadDriveFile({ ...options(), file: new Blob(['abc']), onRecovery }, true);
+		const upload = uploadDriveFile({ ...options(), file: new Blob(['abc']), onRecovery, onTransfer }, true);
 		await started.promise;
 		const stalled = vi.spyOn(parts[0], 'abort');
+		parts[0].upload.onprogress!({ lengthComputable: true, loaded: 2, total: 3 });
 		await vi.advanceTimersByTimeAsync(2999);
+		expect(onTransfer).toHaveBeenLastCalledWith({ active: 1, bytesPerSecond: 0, secondsRemaining: null });
 		expect(stalled).not.toHaveBeenCalled();
 		await vi.advanceTimersByTimeAsync(1);
 		expect(stalled).toHaveBeenCalledOnce();
+		expect(onTransfer).toHaveBeenLastCalledWith(null);
 		await vi.advanceTimersByTimeAsync(500);
 		expect(parts).toHaveLength(2);
-		await vi.advanceTimersByTimeAsync(2000);
+		expect(onTransfer).toHaveBeenLastCalledWith({ active: 1, bytesPerSecond: null, secondsRemaining: null });
+		await vi.advanceTimersByTimeAsync(1900);
 		parts[1].upload.onprogress!({ lengthComputable: true, loaded: 1, total: 3 });
+		await vi.advanceTimersByTimeAsync(100);
+		expect(onTransfer).toHaveBeenLastCalledWith({ active: 1, bytesPerSecond: 0.5, secondsRemaining: 4 });
 		await vi.advanceTimersByTimeAsync(2000);
 		expect(parts).toHaveLength(2);
 		parts[1].upload.onprogress!({ lengthComputable: true, loaded: 1, total: 3 });

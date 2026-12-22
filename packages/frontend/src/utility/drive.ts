@@ -18,6 +18,7 @@ import { globalEvents } from '@/events.js';
 import { getProxiedImageUrl } from '@/utility/media-proxy.js';
 import { DriveUploadError, uploadDriveFile } from '@/utility/drive-upload.js';
 import type { UploadRecovery } from '@/utility/drive-upload.js';
+import type { UploadTransfer } from '@/utility/drive-upload-meter.js';
 import { genId } from '@/utility/id.js';
 
 type UploadReturnType = {
@@ -38,6 +39,7 @@ export function uploadFile(file: File | Blob, options: {
 	isSensitive?: boolean;
 	caption?: string | null;
 	onRecovery?: (state: UploadRecovery) => void;
+	onTransfer?: (transfer: UploadTransfer | null) => void;
 	onProgress?: (ctx: { total: number; loaded: number; }) => void;
 } = {}): UploadReturnType {
 	const controller = new AbortController();
@@ -65,6 +67,7 @@ export function uploadFile(file: File | Blob, options: {
 				},
 				onProgress: options.onProgress,
 				onRecovery: options.onRecovery,
+				onTransfer: options.onTransfer,
 			}, resumable);
 			globalEvents.emit('driveFileCreated', driveFile);
 			return driveFile;

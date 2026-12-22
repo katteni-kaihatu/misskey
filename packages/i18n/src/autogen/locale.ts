@@ -14818,6 +14818,22 @@ export interface Locale extends ILocale {
          */
         "sendingPart": ParameterizedString<"sent" | "total">;
         /**
+         * {count}並列
+         */
+        "parallelParts": ParameterizedString<"count">;
+        /**
+         * 速度を計測中
+         */
+        "measuringSpeed": string;
+        /**
+         * {speed}/s
+         */
+        "transferSpeed": ParameterizedString<"speed">;
+        /**
+         * 残り約{time}
+         */
+        "remainingTime": ParameterizedString<"time">;
+        /**
          * ドライブに保存中
          */
         "savingFile": string;
