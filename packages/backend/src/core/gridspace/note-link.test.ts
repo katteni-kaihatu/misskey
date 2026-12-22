@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import type { MiAccessToken } from '@/models/AccessToken.js';
+import type { GridspaceLinkService } from './GridspaceLinkService.js';
 import type { GridspaceQuoteService } from './GridspaceQuoteService.js';
 import { describe, expect, test } from 'vitest';
 import { mockDeep } from 'vitest-mock-extended';
@@ -17,11 +19,32 @@ const config = { url: 'https://g.example', gridspace: { enabled: true, peerUrl: 
 const link = 'https://g.example/gridspace/private?noteId=abc&channelId=channel';
 
 describe('linked note URLs', () => {
+	const links = mockDeep<GridspaceLinkService>();
+	test('apps only receive previews with a matching active placement', async () => {
+		const quotes = mockDeep<GridspaceQuoteService>();
+		const endpoint = new Endpoint(config, mockDeep<GridspacePrivateService>(), mockDeep<GetterService>(), mockDeep<NoteEntityService>(), mockDeep<GridspacePublicNoteService>(), quotes, links);
+		const me = { id: 'viewer' } as MiLocalUser;
+		const token = { permission: ['read:gridspace-private'] } as MiAccessToken;
+		const canonicalUri = 'https://r.example/notes/abc', origin = 'https://r.example';
+		const url = canonicalUri + '?gridspaceChannelOrigin=https%3A%2F%2Fr.example&gridspaceChannelId=ch';
+		const placement = { canonicalUri, channelId: 'ch', origin, state: 'active' };
+		quotes.placementReference.mockReturnValueOnce(null).mockReturnValue({ canonicalUri, noteId: 'abc', sourceOrigin: origin, channelId: 'ch', url });
+		await expect(endpoint.exec({ url: link }, me, token)).rejects.toMatchObject({ code: 'GRIDSPACE_NOTE_LINK_UNAVAILABLE' });
+		expect(quotes.resolvePlacement).not.toHaveBeenCalled();
+		for (const change of [{ origin: 'https://other.example' }, { state: 'removed' }, { channelId: 'other' }, { canonicalUri: 'wrong' }]) {
+			quotes.resolvePlacement.mockResolvedValueOnce({ note: { channelPlacements: [{ ...placement, ...change }] } } as never);
+			await expect(endpoint.exec({ url }, me, token)).rejects.toMatchObject({ code: 'GRIDSPACE_NOTE_LINK_UNAVAILABLE' });
+		}
+		const result = { note: { id: 'abc', origin, channelPlacements: [placement] }, localNote: null };
+		quotes.resolvePlacement.mockResolvedValueOnce(result as never);
+		expect(await endpoint.exec({ url }, me, token)).toEqual(result);
+		expect(links.assertPrivateCaller).toHaveBeenCalledWith(token);
+	});
 	test('anonymous readers only use the public resolver, never an account grant', async () => {
 		expect(meta.requireCredential).toBe(false);
 		expect('secure' in meta && meta.secure).toBeFalsy();
 		const reader = mockDeep<GridspacePrivateService>(), publicNotes = mockDeep<GridspacePublicNoteService>();
-		const endpoint = new Endpoint(config, reader, mockDeep<GetterService>(), mockDeep<NoteEntityService>(), publicNotes, mockDeep<GridspaceQuoteService>());
+		const endpoint = new Endpoint(config, reader, mockDeep<GetterService>(), mockDeep<NoteEntityService>(), publicNotes, mockDeep<GridspaceQuoteService>(), links);
 		publicNotes.resolve.mockResolvedValue({ note: { id: 'abc' }, publicUrl: 'https://r.example/notes/abc' } as never);
 		expect(await endpoint.exec({ url: link }, null, null)).toMatchObject({ publicUrl: 'https://r.example/notes/abc', localNote: { id: 'abc' }, note: null });
 		expect(publicNotes.resolve).toHaveBeenCalledWith({ noteId: 'abc', channelId: 'channel' }, false);
@@ -31,7 +54,7 @@ describe('linked note URLs', () => {
 	});
 	test('keeps third-party tokens and suspended users out of the delegated reader', async () => {
 		const reader = mockDeep<GridspacePrivateService>();
-		const endpoint = new Endpoint(config, reader, mockDeep<GetterService>(), mockDeep<NoteEntityService>(), mockDeep<GridspacePublicNoteService>(), mockDeep<GridspaceQuoteService>());
+		const endpoint = new Endpoint(config, reader, mockDeep<GetterService>(), mockDeep<NoteEntityService>(), mockDeep<GridspacePublicNoteService>(), mockDeep<GridspaceQuoteService>(), links);
 		await expect(endpoint.exec({ url: link }, { id: 'viewer' }, { id: 'app' })).rejects.toMatchObject({ code: 'GRIDSPACE_NOTE_LINK_UNAVAILABLE' });
 		await expect(endpoint.exec({ url: link }, { id: 'viewer', isSuspended: true }, null)).rejects.toMatchObject({ code: 'GRIDSPACE_NOTE_LINK_UNAVAILABLE' });
 		expect(reader.notes).not.toHaveBeenCalled();
@@ -45,7 +68,7 @@ describe('linked note URLs', () => {
 	});
 	test('uses the authenticated reader and rejects a changed channel or denied note', async () => {
 		const reader = mockDeep<GridspacePrivateService>();
-		const endpoint = new Endpoint(config, reader, mockDeep<GetterService>(), mockDeep<NoteEntityService>(), mockDeep<GridspacePublicNoteService>(), mockDeep<GridspaceQuoteService>());
+		const endpoint = new Endpoint(config, reader, mockDeep<GetterService>(), mockDeep<NoteEntityService>(), mockDeep<GridspacePublicNoteService>(), mockDeep<GridspaceQuoteService>(), links);
 		reader.notes.mockResolvedValue({ notes: [{ id: 'abc', channelId: 'channel' }], cursor: null } as never);
 		const me = { id: 'viewer' } as MiLocalUser;
 		expect((await endpoint.exec({ url: link }, me, null)).note.id).toBe('abc');
@@ -57,7 +80,7 @@ describe('linked note URLs', () => {
 	});
 	test('the source uses the normal visibility check and refuses a mismatched channel', async () => {
 		const getter = mockDeep<GetterService>(), packer = mockDeep<NoteEntityService>();
-		const endpoint = new Endpoint({ ...config, url: 'https://r.example', gridspace: { ...config.gridspace!, peerUrl: 'https://g.example', channelRole: 'source' } }, mockDeep<GridspacePrivateService>(), getter, packer, mockDeep<GridspacePublicNoteService>(), mockDeep<GridspaceQuoteService>());
+		const endpoint = new Endpoint({ ...config, url: 'https://r.example', gridspace: { ...config.gridspace!, peerUrl: 'https://g.example', channelRole: 'source' } }, mockDeep<GridspacePrivateService>(), getter, packer, mockDeep<GridspacePublicNoteService>(), mockDeep<GridspaceQuoteService>(), links);
 		getter.getNote.mockResolvedValue({ id: 'abc', channelId: 'channel' } as never);
 		packer.pack.mockResolvedValue({ id: 'abc', isHidden: false } as never);
 		expect((await endpoint.exec({ url: link }, { id: 'viewer' } as MiLocalUser, null)).localNote.id).toBe('abc');

@@ -171,6 +171,10 @@ export class GridspaceActionService {
 			appActor = channel.peerUserId ? `${channel.peerOrigin}/users/${channel.peerUserId}` : `${this.config.url}/users/${viewer.id}`;
 			if (input.expectedActorUri && input.expectedActorUri !== appActor) throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
 			this.assertAppTarget(current, input, channel.peerOrigin);
+			if (input.action === 'vote' && (!current.poll || input.choice == null || !current.poll.choices[input.choice] ||
+				(input.channelId && current.channelId !== input.channelId) || (input.conversationUri && !current.localOnly))) {
+				throw new GridspaceLinkError('ACTION_REJECTED');
+			}
 			await channel.check();
 		}
 		const result = await this.links.json<Awaited<ReturnType<GridspaceActionService['peerAction']>>>('/gridspace/v1/private/action', {
@@ -258,31 +262,48 @@ export class GridspaceActionService {
 		} finally { cleanup(); }
 	}
 
-	public async upload(viewer: MiLocalUser, input: UploadOptions, path: string) {
+	public async upload(viewer: MiLocalUser, input: UploadOptions, path: string, fromApp = false) {
+		if (fromApp && (input.expectedActorUri !== `${this.config.url}/users/${viewer.id}` || !this.files.validateFileName(input.name))) throw new GridspaceLinkError('FILE_REJECTED');
 		// Use the same author as channel-post; the original stays in their G Drive.
 		const channel = input.conversationUri ? await this.placementActions!.destination(viewer, input.conversationUri, input.noteId) : input.channelId ? await this.channelAuth.destination(viewer, true) : null;
 		const link = channel ? null : await this.links.privateLink(viewer.id);
 		if (!input.noteId && !input.channelId) throw new GridspaceLinkError('ACTION_REJECTED');
-		if (input.noteId && !(await this.reader.notes(viewer, { mode: 'show', noteId: input.noteId, channelId: input.channelId, conversationUri: input.conversationUri }, 1)).notes.length) throw new GridspaceLinkError('ACTION_REJECTED');
+		if (input.noteId) {
+			const note = (await this.reader.notes(viewer, { mode: 'show', noteId: input.noteId, channelId: input.channelId, conversationUri: input.conversationUri }, 1)).notes[0];
+			if (!note || (fromApp && (!channel || note.id !== input.noteId || note.origin !== channel.peerOrigin ||
+				note.conversationUri !== input.conversationUri || !note.multiNoteKind || note.includeDefault !== false || !note.localOnly))) throw new GridspaceLinkError('ACTION_REJECTED');
+		}
 		const size = (await stat(path)).size;
 		if (!size || size > PRIVATE_FILE_LIMIT) throw new GridspaceLinkError('FILE_REJECTED');
+		const data = (await readFile(path)).toString('base64');
 		let sourceFileUrl: string | undefined;
-		if (channel && ('placementActorId' in channel.credential || ('channelActorId' in channel.credential && channel.credential.channelActorId))) {
+		const ownActor = channel && ('placementActorId' in channel.credential ? channel.credential.placementActorId : channel.credential.channelActorId);
+		if (fromApp && ownActor !== viewer.id) throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
+		if (channel && ownActor) {
 			if (input.expectedActorUri && input.expectedActorUri !== `${this.config.url}/users/${viewer.id}`) throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
-			// Keep the original in the signed-in author's Drive. The note origin stores a re-fetchable copy.
-			if ('placementActorId' in channel.credential) {
-				const prepared = await this.links.json<{ canAttach: boolean }>('/gridspace/v1/private/reply', {
-					action: 'prepare', conversationUri: input.conversationUri, noteId: input.noteId, ...channel.credential,
+			// Check the actual posting identity and destination before creating either Drive file.
+			if (fromApp || 'placementActorId' in channel.credential) {
+				const prepared = await this.links.json<{ canReply: boolean; canAttach: boolean; account: { uri: string } }>('/gridspace/v1/private/reply', {
+					action: 'prepare', channelId: input.channelId, conversationUri: input.conversationUri, noteId: input.noteId,
+					expectedActorUri: input.expectedActorUri, ...channel.credential,
 				});
-				if (!prepared.canAttach) throw new GridspaceLinkError('FILE_REJECTED');
+				if (!prepared.canAttach || (fromApp && (!prepared.canReply || prepared.account?.uri !== input.expectedActorUri))) throw new GridspaceLinkError('FILE_REJECTED');
+				await channel.check();
 			}
 			const original = await this.drive.addFile({ user: viewer, path, name: input.name, comment: input.comment ?? null, sensitive: input.isSensitive ?? false, force: true });
-			sourceFileUrl = input.conversationUri ? this.files.getPublicUrl(original) : original.url;
-			await channel.check();
+			try {
+				sourceFileUrl = input.conversationUri ? this.files.getPublicUrl(original) : original.url;
+				if (fromApp && !sourceFileUrl.startsWith('https://')) throw new GridspaceLinkError('FILE_REJECTED');
+				await channel.check();
+			} catch (error) {
+				// Only this forced, unsent copy is safe to remove. The peer may use it once dispatched.
+				if (fromApp) await this.drive.deleteFileSync(original);
+				throw error;
+			}
 		}
 		const result = await this.links.json<{ id: string; name: string }>('/gridspace/v1/private/upload', {
 			conversationUri: input.conversationUri, noteId: input.noteId, channelId: input.channelId, expectedActorUri: input.expectedActorUri, name: input.name, comment: input.comment, isSensitive: input.isSensitive,
-			data: (await readFile(path)).toString('base64'), sourceFileUrl, ...(channel ? channel.credential : this.links.privateCredential(link!)),
+			data, sourceFileUrl, ...(channel ? channel.credential : this.links.privateCredential(link!)),
 		});
 		if (channel) await channel.check(); else await this.links.checkPrivateUnchanged(link!);
 		return result;

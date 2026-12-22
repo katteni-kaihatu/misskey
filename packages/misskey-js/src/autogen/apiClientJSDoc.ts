@@ -3087,10 +3087,9 @@ declare module '../api.js' {
     ): Promise<SwitchCaseResponseType<E, P>>;
 
     /**
-     * No description provided.
+     * Apps also require read:gridspace-private and asCurrentAccount=true. Only direct channel posts by the signed-in account may be deleted.
      *
-     * **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
-     * **Credential required**: *Yes*
+     * **Credential required**: *Yes* / **Permission**: *write:gridspace-channel*
      */
     request<E extends 'gridspace/channel-delete', P extends Endpoints[E]['req']>(
       endpoint: E,
@@ -3374,9 +3373,9 @@ declare module '../api.js' {
     ): Promise<SwitchCaseResponseType<E, P>>;
 
     /**
-     * Resolve a paired-server note link with the current viewer permissions.
+     * Resolve a paired-server note link with the current viewer permissions. Apps can only resolve active placement links.
      *
-     * **Credential required**: *No*
+     * **Credential required**: *No* / **Permission**: *read:gridspace-private*
      */
     request<E extends 'gridspace/note-link', P extends Endpoints[E]['req']>(
       endpoint: E,
@@ -3469,7 +3468,7 @@ declare module '../api.js' {
     ): Promise<SwitchCaseResponseType<E, P>>;
 
     /**
-     * App tokens also require read:gridspace-private. Only channel or conversation reaction preparation and changes are available to apps. Changes require expectedActorUri.
+     * App tokens also require read:gridspace-private. Channel and conversation writes require expectedActorUri. Voting additionally requires write:votes and a choice.
      *
      * **Credential required**: *Yes* / **Permission**: *write:gridspace-actions*
      */
@@ -3525,10 +3524,9 @@ declare module '../api.js' {
     ): Promise<SwitchCaseResponseType<E, P>>;
 
     /**
-     * No description provided.
+     * Apps must also grant read:gridspace-private and either write:gridspace-channel for channelId or write:gridspace-reply for noteId with conversationUri. Supply expectedActorUri from the corresponding prepare response.
      *
-     * **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
-     * **Credential required**: *Yes*
+     * **Credential required**: *Yes* / **Permission**: *write:drive*
      */
     request<E extends 'gridspace/private-upload', P extends Endpoints[E]['req']>(
       endpoint: E,
@@ -3549,10 +3547,9 @@ declare module '../api.js' {
     ): Promise<SwitchCaseResponseType<E, P>>;
 
     /**
-     * No description provided.
+     * Apps also require read:gridspace-private and channelId. Only existing local copies of shareable notes with an active placement are returned.
      *
-     * **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
-     * **Credential required**: *Yes*
+     * **Credential required**: *Yes* / **Permission**: *write:notes*
      */
     request<E extends 'gridspace/renote-target', P extends Endpoints[E]['req']>(
       endpoint: E,

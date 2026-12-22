@@ -2532,10 +2532,9 @@ export type paths = {
     '/gridspace/channel-delete': {
         /**
          * gridspace/channel-delete
-         * @description No description provided.
+         * @description Apps also require read:gridspace-private and asCurrentAccount=true. Only direct channel posts by the signed-in account may be deleted.
          *
-         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
-         *     **Credential required**: *Yes*
+         *     **Credential required**: *Yes* / **Permission**: *write:gridspace-channel*
          */
         post: operations['gridspace___channel-delete'];
     };
@@ -2769,9 +2768,9 @@ export type paths = {
     '/gridspace/note-link': {
         /**
          * gridspace/note-link
-         * @description Resolve a paired-server note link with the current viewer permissions.
+         * @description Resolve a paired-server note link with the current viewer permissions. Apps can only resolve active placement links.
          *
-         *     **Credential required**: *No*
+         *     **Credential required**: *No* / **Permission**: *read:gridspace-private*
          */
         post: operations['gridspace___note-link'];
     };
@@ -2848,7 +2847,7 @@ export type paths = {
     '/gridspace/private-action': {
         /**
          * gridspace/private-action
-         * @description App tokens also require read:gridspace-private. Only channel or conversation reaction preparation and changes are available to apps. Changes require expectedActorUri.
+         * @description App tokens also require read:gridspace-private. Channel and conversation writes require expectedActorUri. Voting additionally requires write:votes and a choice.
          *
          *     **Credential required**: *Yes* / **Permission**: *write:gridspace-actions*
          */
@@ -2894,10 +2893,9 @@ export type paths = {
     '/gridspace/private-upload': {
         /**
          * gridspace/private-upload
-         * @description No description provided.
+         * @description Apps must also grant read:gridspace-private and either write:gridspace-channel for channelId or write:gridspace-reply for noteId with conversationUri. Supply expectedActorUri from the corresponding prepare response.
          *
-         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
-         *     **Credential required**: *Yes*
+         *     **Credential required**: *Yes* / **Permission**: *write:drive*
          */
         post: operations['gridspace___private-upload'];
     };
@@ -2914,10 +2912,9 @@ export type paths = {
     '/gridspace/renote-target': {
         /**
          * gridspace/renote-target
-         * @description No description provided.
+         * @description Apps also require read:gridspace-private and channelId. Only existing local copies of shareable notes with an active placement are returned.
          *
-         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
-         *     **Credential required**: *Yes*
+         *     **Credential required**: *Yes* / **Permission**: *write:notes*
          */
         post: operations['gridspace___renote-target'];
     };
@@ -32831,6 +32828,7 @@ export interface operations {
             content: {
                 'application/json': {
                     noteId: string;
+                    channelId?: string;
                 };
             };
         };

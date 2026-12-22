@@ -12,7 +12,7 @@ import { actionOptionsSchema, actionResultSchema } from '@/core/gridspace/action
 
 export const meta = {
 	tags: ['account'], requireCredential: true, kind: 'write:gridspace-actions', prohibitMoved: true,
-	description: 'App tokens also require read:gridspace-private. Only channel or conversation reaction preparation and changes are available to apps. Changes require expectedActorUri.',
+	description: 'App tokens also require read:gridspace-private. Channel and conversation writes require expectedActorUri. Voting additionally requires write:votes and a choice.',
 	limit: { duration: 60000, max: 60 },
 	errors: { unavailable: { message: 'Linked account operation is unavailable.', code: 'GRIDSPACE_ACTION_UNAVAILABLE', id: 'a3520246-54ca-482f-a9c6-abb4ceefb626' } },
 	res: actionResultSchema,
@@ -27,7 +27,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				this.links.assertPrivateCaller(token);
 				if (token) {
 					if (!token.permission.includes('read:gridspace-private') || !!ps.channelId === !!ps.conversationUri ||
-						!['prepare', 'react', 'add-reaction', 'remove-reaction'].includes(ps.action) ||
+						!['prepare', 'react', 'add-reaction', 'remove-reaction', 'vote'].includes(ps.action) ||
+						(ps.action === 'vote' && (!token.permission.includes('write:votes') || ps.choice == null)) ||
 						(ps.action !== 'prepare' && !ps.expectedActorUri)) {
 						throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
 					}

@@ -11,7 +11,7 @@ import { ApiError } from '@/server/api/error.js';
 import { GetterService } from '@/server/api/GetterService.js';
 import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { GridspacePrivateService } from '@/core/gridspace/GridspacePrivateService.js';
-import { GridspaceLinkError } from '@/core/gridspace/GridspaceLinkService.js';
+import { GridspaceLinkError, GridspaceLinkService } from '@/core/gridspace/GridspaceLinkService.js';
 import { privateNoteSchema } from '@/core/gridspace/private-protocol.js';
 import { GridspaceQuoteService } from '@/core/gridspace/GridspaceQuoteService.js';
 import { GridspacePublicNoteService } from '@/core/gridspace/GridspacePublicNoteService.js';
@@ -31,8 +31,8 @@ export function parseNoteLink(value: string, config: Pick<Config, 'url' | 'grids
 }
 
 export const meta = {
-	description: 'Resolve a paired-server note link with the current viewer permissions.',
-	tags: ['notes'], requireCredential: false,
+	description: 'Resolve a paired-server note link with the current viewer permissions. Apps can only resolve active placement links.',
+	tags: ['notes'], requireCredential: false, kind: 'read:gridspace-private',
 	limit: { duration: 60000, max: 120 },
 	errors: { unavailable: { message: 'This linked note is unavailable.', code: 'GRIDSPACE_NOTE_LINK_UNAVAILABLE', id: '893f773b-682d-44de-8cce-4076760e726e' } },
 	res: { type: 'object', optional: false, nullable: false, properties: {
@@ -45,13 +45,20 @@ export const paramDef = { type: 'object', properties: { url: { type: 'string', m
 
 @Injectable()
 export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
-	constructor(@Inject(DI.config) config: Config, reader: GridspacePrivateService, getter: GetterService, packer: NoteEntityService, publicNotes: GridspacePublicNoteService, quotes: GridspaceQuoteService) {
+	constructor(@Inject(DI.config) config: Config, reader: GridspacePrivateService, getter: GetterService, packer: NoteEntityService, publicNotes: GridspacePublicNoteService, quotes: GridspaceQuoteService, links: GridspaceLinkService) {
 		super(meta, paramDef, async (ps, me, token) => {
 			try {
-				// Preserve the internal-client restriction for authenticated reads.
-				// `secure: true` also denies anonymous requests in ApiCallService.
-				if (token != null || me?.isSuspended) throw new GridspaceLinkError('UNAVAILABLE');
+				if (me?.isSuspended) throw new GridspaceLinkError('UNAVAILABLE');
 				const placement = quotes.placementReference(ps.url);
+				if (token) {
+					links.assertPrivateCaller(token);
+					if (!me || !placement || !config.gridspace?.enabled || !token.permission.includes('read:gridspace-private')) throw new GridspaceLinkError('UNAVAILABLE');
+					const result = await quotes.resolvePlacement(me, placement);
+					const note = result.note ?? result.localNote;
+					if (!note?.channelPlacements?.some(p => p.canonicalUri === placement.canonicalUri && p.origin === placement.sourceOrigin &&
+						p.channelId === placement.channelId && p.state === 'active')) throw new GridspaceLinkError('UNAVAILABLE');
+					return result;
+				}
 				if (placement) return await quotes.resolvePlacement(me, placement);
 				const target = parseNoteLink(ps.url, config);
 				if (!me) {

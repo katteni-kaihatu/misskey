@@ -92,7 +92,26 @@ describe('API', () => {
 		});
 	});
 
-	test.each(['prepare', 'add-reaction', 'remove-reaction', 'react'] as const)('連携先の操作権限がないアプリは %s を実行できない', async action => {
+	test('アプリの連携先操作には各APIの権限が必要', async () => {
+		const token = await createAppToken(alice, ['read:gridspace-private']);
+		const denied = { status: 403, code: 'PERMISSION_DENIED', id: '1370e5b7-d4eb-4566-bb1d-7748ee6a1838' };
+		const parameters = { noteId: 'note', channelId: 'channel' };
+		await failedApiCall({ endpoint: 'gridspace/renote-target', parameters, user: { token } }, denied);
+		await failedApiCall({ endpoint: 'gridspace/channel-delete', parameters: { ...parameters, asCurrentAccount: true }, user: { token } }, denied);
+		await failedApiCall({ endpoint: 'gridspace/note-link', parameters: { url: 'https://r.example/notes/note' },
+			user: { token: await createAppToken(alice, ['write:notes']) } }, denied);
+		const body = new FormData();
+		body.append('file', new Blob(['test']), 'file.txt');
+		body.append('name', 'file.txt');
+		body.append('channelId', 'channel');
+		body.append('expectedActorUri', 'https://g.example/users/viewer');
+		body.append('i', await createAppToken(alice, ['read:gridspace-private', 'write:gridspace-channel']));
+		const result = await relativeFetch('/api/gridspace/private-upload', { method: 'POST', body });
+		assert.strictEqual(result.status, 403);
+		assert.strictEqual((await result.json()).error.code, denied.code);
+	});
+
+	test.each(['prepare', 'add-reaction', 'remove-reaction', 'react', 'vote'] as const)('連携先の操作権限がないアプリは %s を実行できない', async action => {
 		const token = await createAppToken(alice, action === 'prepare' ? ['read:gridspace-private', 'write:reactions'] : ['read:gridspace-private']);
 		await failedApiCall({
 			endpoint: 'gridspace/private-action',

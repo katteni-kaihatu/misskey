@@ -3,7 +3,16 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { describe, expect, test } from 'vitest';
+import { writeFile } from 'node:fs/promises';
+import { describe, expect, test, vi } from 'vitest';
+import { createTemp } from '@/misc/create-temp.js';
+import PrivateUpload from '@/server/api/endpoints/gridspace/private-upload.js';
+import ChannelPost from '@/server/api/endpoints/gridspace/channel-post.js';
+import PrivateReply from '@/server/api/endpoints/gridspace/private-reply.js';
+import ChannelDelete from '@/server/api/endpoints/gridspace/channel-delete.js';
+import type { GridspaceChannelService } from './GridspaceChannelService.js';
+import { GridspaceReplyService } from './GridspaceReplyService.js';
+import type { NoteCreateService } from '@/core/NoteCreateService.js';
 import { mockDeep } from 'vitest-mock-extended';
 import type { DataSource } from 'typeorm';
 import type { Config } from '@/config.js';
@@ -66,6 +75,20 @@ describe('private action app access', () => {
 		expect(actions.action).toHaveBeenCalledWith(user, expect.objectContaining({ action }), true);
 	});
 
+	test('votes need an extra grant, an explicit actor and a choice including zero', async () => {
+		const actions = mockDeep<GridspaceActionService>();
+		const endpoint = new PrivateAction(actions, mockDeep<GridspaceLinkService>());
+		const request = { ...target, action: 'vote', choice: 0, expectedActorUri: 'https://r.example/users/old' };
+		const voter = { permission: [...token.permission, 'write:votes'] } as MiAccessToken;
+		await expect(endpoint.exec(request, user, token)).rejects.toBeDefined();
+		await expect(endpoint.exec({ ...request, choice: undefined }, user, voter)).rejects.toBeDefined();
+		await expect(endpoint.exec({ ...request, expectedActorUri: undefined }, user, voter)).rejects.toBeDefined();
+		await expect(endpoint.exec({ ...request, action: 'reaction-list' }, user, voter)).rejects.toBeDefined();
+		expect(actions.action).not.toHaveBeenCalled();
+		await endpoint.exec(request, user, voter);
+		expect(actions.action).toHaveBeenCalledWith(user, expect.objectContaining(request), true);
+	});
+
 	test('rejects unrelated app actions, ambiguous routes and missing grants before contacting a peer', async () => {
 		const actions = mockDeep<GridspaceActionService>();
 		const endpoint = new PrivateAction(actions, mockDeep<GridspaceLinkService>());
@@ -106,8 +129,117 @@ function fixture() {
 	const placementActions = mockDeep<GridspacePlacementActionService>();
 	const service = new GridspaceActionService(db, { url: 'https://r.example', maxFileSize: 1024 } as Config, links, reader,
 		reactions, mockDeep<PollService>(), drive, files, mockDeep<UserEntityService>(), extended, paired, channelAuth, placementActions);
-	return { service, db, links, reader, drive, user, reactions, extended, channelAuth, placementActions };
+	return { service, db, links, reader, drive, files, user, reactions, extended, channelAuth, placementActions };
 }
+
+describe('app channel posting', () => {
+	const config = { url: 'https://g.example', gridspace: { enabled: true, channelRole: 'client', peerUrl: 'https://r.example' } } as Config;
+	const origin = 'https://r.example';
+	const expectedActorUri = config.url + '/users/old';
+	const channel = { channelId: 'channel' };
+	const conversation = { noteId: 'note', conversationUri: origin + '/notes/note' };
+	const grant = (...permission: string[]) => ({ permission: ['read:gridspace-private', 'write:drive', ...permission] }) as MiAccessToken;
+	const uploader = grant('write:gridspace-channel');
+	const prepared = { account: { uri: expectedActorUri }, canAttach: true, canReply: true };
+
+	function setup() {
+		const f = fixture();
+		Object.assign(f.service, { config });
+		const check = vi.fn(async () => {});
+		const route = { check, key: 'own', peerOrigin: origin, peerUserId: '' };
+		f.channelAuth.destination.mockResolvedValue({ ...route, credential: { channelActorId: f.user.id } });
+		f.placementActions.destination.mockResolvedValue({ ...route, credential: { placementActorId: f.user.id } });
+		f.reader.notes.mockResolvedValue({ notes: [{ id: 'note', ...conversation, origin, multiNoteKind: 'root', includeDefault: false, localOnly: true }] } as never);
+		const original = { id: 'original', url: 'https://g.example/files/original' } as MiDriveFile;
+		f.drive.addFile.mockResolvedValue(original);
+		f.files.getPublicUrl.mockReturnValue(original.url);
+		const upload = new PrivateUpload(f.service, f.links);
+		const send = async (params: object, token = uploader) => {
+			const [path, cleanup] = await createTemp();
+			try {
+				await writeFile(path, 'test');
+				return await upload.exec({ name: 'x.txt', expectedActorUri, ...params }, f.user, token, { path, name: 'x.txt' });
+			} finally { cleanup(); }
+		};
+		return { ...f, original, check, send };
+	}
+
+	test.each([true, false])('preflights the same actor and forwards the returned peer file id to the posting endpoint (channel=%s)', async direct => {
+		const f = setup();
+		const token = direct ? uploader : grant('write:gridspace-reply');
+		const params = direct ? channel : conversation;
+		const identity = direct ? { channelActorId: f.user.id } : { placementActorId: f.user.id };
+		f.links.json.mockResolvedValueOnce(prepared).mockResolvedValueOnce({ id: 'peerfile', name: 'x.txt' }).mockResolvedValueOnce({ ...prepared, createdNoteId: 'created' });
+		const file = await f.send(params, token);
+		expect(file).toEqual({ id: 'peerfile', name: 'x.txt' });
+		expect(f.links.json).toHaveBeenNthCalledWith(1, '/gridspace/v1/private/reply', expect.objectContaining({ ...params, ...identity, action: 'prepare', expectedActorUri }));
+		expect(f.links.json).toHaveBeenNthCalledWith(2, '/gridspace/v1/private/upload', expect.objectContaining({ ...params, ...identity, expectedActorUri, sourceFileUrl: f.original.url }));
+		expect(f.check).toHaveBeenCalledTimes(3);
+		const replies = new GridspaceReplyService(f.db, config, f.links, f.reader, mockDeep<NoteCreateService>(), mockDeep<UserEntityService>(), f.channelAuth, f.placementActions);
+		const endpoint = direct ? new ChannelPost(replies, f.links) : new PrivateReply(replies, f.links);
+		const body = { ...params, action: 'send', requestId: '00000000-0000-4000-8000-000000000123', fileIds: [file.id], expectedActorUri };
+		expect(await endpoint.exec(body, f.user, token)).toMatchObject({ createdNoteId: 'created' });
+		expect(f.links.json).toHaveBeenLastCalledWith('/gridspace/v1/private/reply', expect.objectContaining({ ...body, ...identity }));
+		expect(f.links.privateLink).not.toHaveBeenCalled();
+	});
+	test.each([GRIDSPACE_CLIENT_PATH, GRIDSPACE_PRIVATE_CLIENT_PATH])('rejects a server credential before resolving an upload or deletion (%s)', async path => {
+		const f = setup();
+		const links = Object.assign(Object.create(GridspaceLinkService.prototype), { peer: { peerOrigin: origin } });
+		f.links.assertPrivateCaller.mockImplementation(links.assertPrivateCaller.bind(links));
+		const token = { ...uploader, name: origin + path } as MiAccessToken;
+		await expect(f.send(channel, token)).rejects.toMatchObject({ info: { reason: 'AUTHORIZATION_REVOKED' } });
+		const channels = mockDeep<GridspaceChannelService>();
+		const endpoint = new ChannelDelete(channels, f.links, f.reader, config);
+		await expect(endpoint.exec({ ...channel, noteId: 'note', asCurrentAccount: true }, f.user, token)).rejects.toMatchObject({ info: { reason: 'AUTHORIZATION_REVOKED' } });
+		expect(f.reader.notes).not.toHaveBeenCalled();
+		expect(f.channelAuth.destination).not.toHaveBeenCalled();
+		expect(channels.delete).not.toHaveBeenCalled();
+	});
+	test('rejects ambiguous targets, switched actors, missing scopes and unrelated notes without writing', async () => {
+		const f = setup();
+		for (const input of [{ ...channel, expectedActorUri: undefined }, { ...channel, expectedActorUri: 'other' },
+			{ ...channel, ...conversation }, { ...channel, noteId: 'other' }, { noteId: 'note' }, conversation]) {
+			await expect(f.send(input)).rejects.toBeDefined();
+		}
+		await expect(f.send(channel, grant('write:gridspace-reply'))).rejects.toBeDefined();
+		await expect(f.send(channel, { permission: ['write:drive', 'write:gridspace-channel'] } as MiAccessToken)).rejects.toBeDefined();
+		f.reader.notes.mockResolvedValueOnce({ notes: [] } as never);
+		await expect(f.send(conversation, grant('write:gridspace-reply'))).rejects.toBeDefined();
+		expect(f.links.json).not.toHaveBeenCalled();
+		expect(f.drive.addFile).not.toHaveBeenCalled();
+	});
+	test('refuses revoked or archived destinations before saving and removes only the unsent original on revocation', async () => {
+		const f = setup();
+		for (const patch of [{ canReply: false }, { canAttach: false }, { account: { uri: 'other' } }]) {
+			f.links.json.mockResolvedValueOnce({ ...prepared, ...patch });
+			await expect(f.send(channel)).rejects.toBeDefined();
+		}
+		expect(f.drive.addFile).not.toHaveBeenCalled();
+		f.links.json.mockResolvedValueOnce(prepared);
+		f.check.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('revoked'));
+		await expect(f.send(channel)).rejects.toThrow('revoked');
+		expect(f.drive.deleteFileSync).toHaveBeenCalledWith(f.original);
+		expect(f.links.json).toHaveBeenCalledTimes(4);
+	});
+	test('only deletes direct posts by the current actor and keeps the web identity option', async () => {
+		const f = setup(), channels = mockDeep<GridspaceChannelService>();
+		const endpoint = new ChannelDelete(channels, f.links, f.reader, config);
+		const body = { ...channel, noteId: 'note', asCurrentAccount: true };
+		const note = { ...channel, id: 'note', origin, author: { uri: expectedActorUri } };
+		await expect(endpoint.exec({ ...body, asCurrentAccount: false }, f.user, uploader)).rejects.toBeDefined();
+		await expect(endpoint.exec(body, f.user, { permission: ['write:gridspace-channel'] } as MiAccessToken)).rejects.toBeDefined();
+		for (const change of [{ author: { uri: 'other' } }, { channelId: 'other' }, { origin: 'https://other.example' }, { multiNoteKind: 'root' }]) {
+			f.reader.notes.mockResolvedValueOnce({ notes: [{ ...note, ...change }] } as never);
+			await expect(endpoint.exec(body, f.user, uploader)).rejects.toBeDefined();
+		}
+		expect(channels.delete).not.toHaveBeenCalled();
+		f.reader.notes.mockResolvedValueOnce({ notes: [note] } as never);
+		channels.delete.mockResolvedValue({ deleted: true });
+		expect(await endpoint.exec(body, f.user, uploader)).toEqual({ deleted: true });
+		await endpoint.exec({ ...body, asCurrentAccount: false }, f.user, null);
+		expect(channels.delete).toHaveBeenCalledTimes(2);
+	});
+});
 
 describe('app action destinations', () => {
 	const origin = 'https://r.example';
@@ -126,6 +258,25 @@ describe('app action destinations', () => {
 		f.links.json.mockResolvedValue({ account: { uri: actor }, canInteract: true, note: mirror });
 		return f;
 	}
+
+	test.each([false, true])('votes only on an available choice for the prepared actor (conversation=%s)', async dedicated => {
+		const f = setup();
+		const uri = origin + '/notes/note';
+		const request = { action: 'vote' as const, noteId: 'note', choice: 0, ...(dedicated ?
+			{ conversationUri: uri, expectedActorUri: 'https://g.example/users/old' } : { channelId: 'channel', expectedActorUri: actor }) };
+		const poll = { choices: [{ text: 'a', votes: 1, isVoted: true }] };
+		const note = { id: 'note', origin, uri, localOnly: true, poll, ...(dedicated ?
+			{ conversationUri: uri, multiNoteKind: 'root', includeDefault: false } : { channelId: 'channel' }) };
+		f.reader.notes.mockResolvedValue({ notes: [note] } as never);
+		f.links.json.mockResolvedValue({ account: { uri: request.expectedActorUri }, note });
+		await expect(f.service.action(f.user, { ...request, choice: 1 }, true)).rejects.toMatchObject({ code: 'ACTION_REJECTED' });
+		await expect(f.service.action(f.user, { ...request, expectedActorUri: 'other' }, true)).rejects.toMatchObject({ code: 'AUTHORIZATION_REVOKED' });
+		f.reader.notes.mockResolvedValueOnce({ notes: [{ ...mirror, poll }] } as never);
+		await expect(f.service.action(f.user, request, true)).rejects.toMatchObject({ code: 'ACTION_REJECTED' });
+		expect(f.links.json).not.toHaveBeenCalled();
+		expect(await f.service.action(f.user, request, true)).toMatchObject({ note: { poll } });
+		expect(f.links.json).toHaveBeenCalledWith('/gridspace/v1/private/action', expect.objectContaining(request));
+	});
 
 	test('keeps the source ID, origin and active channel even when the mirror URI belongs to the client', async () => {
 		const f = setup();
