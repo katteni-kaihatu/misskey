@@ -10,7 +10,7 @@ import { offsetResponse, uploadError, uploadId, uploadMeta } from '@/server/api/
 
 export const meta = {
 	...uploadMeta,
-	description: 'Append an 8 MiB part at a byte offset. Only the final part may be smaller.',
+	description: 'Store an 8 MiB part at an aligned byte offset in any order. Only the final part may be smaller. Returns the first missing byte or the file size.',
 	limit: { duration: 60000, max: 600 },
 	requireFile: true,
 	maxUploadBytes: UPLOAD_PART_SIZE,

@@ -3937,6 +3937,8 @@ _serverSetupWizard:
     text3: "支援者向け特典もあります！"
 
 _uploader:
+  waitingForNetwork: "通信が戻ると自動で再開します"
+  retryingUpload: "通信が不安定です。再試行中（{attempt}/{max}）"
   resumeHint: "通信が途切れました。24時間以内に同じファイルを同じ設定で再試行すると、続きから送信できます。"
   checkingFile: "再開できるか確認中"
   sendingPart: "{sent} / {total} を送信中"

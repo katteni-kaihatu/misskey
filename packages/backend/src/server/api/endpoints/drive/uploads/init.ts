@@ -10,9 +10,18 @@ import { offsetResponse, uploadError, uploadId, uploadMeta } from '@/server/api/
 
 export const meta = {
 	...uploadMeta,
-	description: 'Start or resume an upload by client UUID. Returns the next byte offset.',
+	description: 'Start or resume an upload by client UUID. Returns the first missing byte and the offsets of parts received beyond it.',
 	limit: { duration: 3600000, max: 240 },
-	res: offsetResponse,
+	res: {
+		...offsetResponse,
+		properties: {
+			...offsetResponse.properties,
+			receivedOffsets: {
+				type: 'array', optional: false, nullable: false,
+				items: { type: 'integer', optional: false, nullable: false },
+			},
+		},
+	},
 } as const;
 
 export const paramDef = {

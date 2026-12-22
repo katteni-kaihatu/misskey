@@ -16,7 +16,8 @@ import { $i } from '@/i.js';
 import { instance } from '@/instance.js';
 import { globalEvents } from '@/events.js';
 import { getProxiedImageUrl } from '@/utility/media-proxy.js';
-import { DriveUploadError, uploadDriveFile, uploadPartSize } from '@/utility/drive-upload.js';
+import { DriveUploadError, uploadDriveFile } from '@/utility/drive-upload.js';
+import type { UploadRecovery } from '@/utility/drive-upload.js';
 import { genId } from '@/utility/id.js';
 
 type UploadReturnType = {
@@ -36,14 +37,15 @@ export function uploadFile(file: File | Blob, options: {
 	folderId?: string | null;
 	isSensitive?: boolean;
 	caption?: string | null;
+	onRecovery?: (state: UploadRecovery) => void;
 	onProgress?: (ctx: { total: number; loaded: number; }) => void;
 } = {}): UploadReturnType {
 	const controller = new AbortController();
 	const { signal } = controller;
 	const filePromise = (async () => {
 		if ($i == null) throw new Error('Not signed in');
-		const resumable = instance.maxDriveUploadSize != null && crypto.subtle != null &&
-			file.size > Math.min(uploadPartSize, instance.maxFileSize);
+		// A single part also needs an idempotent completion if the response is lost.
+		const resumable = instance.maxDriveUploadSize != null && crypto.subtle != null && file.size > 0;
 		const limit = resumable ? (instance.maxDriveUploadSize ?? instance.maxFileSize) : instance.maxFileSize;
 		try {
 			if (file.size > Math.min(limit, $i.policies.maxFileSizeMb * 1024 * 1024)) throw new DriveUploadError(413);
@@ -62,6 +64,7 @@ export function uploadFile(file: File | Blob, options: {
 					force: true,
 				},
 				onProgress: options.onProgress,
+				onRecovery: options.onRecovery,
 			}, resumable);
 			globalEvents.emit('driveFileCreated', driveFile);
 			return driveFile;

@@ -41,12 +41,12 @@ describe('Resumable Drive uploads', () => {
 		assert.equal((await api('drive/uploads/init', init)).status, 401);
 		const first = data.subarray(0, partSize);
 		const last = data.subarray(partSize);
-		assert.deepEqual((await api('drive/uploads/init', init, alice)).body, { offset: 0 });
-		assert.equal((await part(uploadId, partSize, last)).status, 400);
+		assert.deepEqual((await api('drive/uploads/init', init, alice)).body, { offset: 0, receivedOffsets: [] });
+		assert.equal((await part(uploadId, partSize + 1, last)).status, 400);
 		assert.equal((await part(uploadId, 0, last)).status, 400);
 		assert.equal((await part(uploadId, 0, data)).status, 413);
 		assert.equal((await part(uploadId, 0, first)).status, 200);
-		assert.deepEqual((await api('drive/uploads/init', init, alice)).body, { offset: partSize });
+		assert.deepEqual((await api('drive/uploads/init', init, alice)).body, { offset: partSize, receivedOffsets: [] });
 		assert.equal((await api('drive/uploads/init', { uploadId, size: 1 }, alice)).status, 400);
 		assert.equal((await api('drive/uploads/complete', { uploadId }, alice)).status, 400);
 		assert.equal((await part(uploadId, 0, first)).status, 200);
@@ -67,6 +67,39 @@ describe('Resumable Drive uploads', () => {
 		assert.equal((await api('drive/uploads/complete', complete, alice)).body.id, file.id);
 		assert.equal((await post(alice, { fileIds: [file.id] })).fileIds?.[0], file.id);
 	}, 60000);
+
+	test('accepts parts in parallel, reports gaps and resumes only the missing part', async () => {
+		const uploadId = randomUUID();
+		const data = new Uint8Array(3 * partSize + 7).fill(65);
+		data.fill(66, partSize, 2 * partSize);
+		data.fill(67, 2 * partSize, 3 * partSize);
+		data.fill(68, 3 * partSize);
+		const init = { uploadId, size: data.length };
+		assert.equal((await api('drive/uploads/init', init, alice)).status, 200);
+		const responses = await Promise.all([3, 2, 0].map(i => part(uploadId, i * partSize, data.subarray(i * partSize, (i + 1) * partSize))));
+		for (const response of responses) assert.equal(response.status, 200, await response.text());
+		assert.equal((await api('drive/uploads/complete', { uploadId }, alice)).status, 400);
+		assert.deepEqual((await api('drive/uploads/init', init, alice)).body, {
+			offset: partSize, receivedOffsets: [2 * partSize, 3 * partSize],
+		});
+		assert.equal((await part(uploadId, 3 * partSize, new Uint8Array(7))).status, 200);
+		assert.deepEqual(await (await part(uploadId, partSize, data.subarray(partSize, 2 * partSize))).json(), { offset: data.length });
+		const file = await api('drive/uploads/complete', { uploadId, name: 'parallel.txt', force: true }, alice);
+		assert.equal(file.status, 200, JSON.stringify(file.body));
+		assert.equal(file.body.md5, createHash('md5').update(data).digest('hex'));
+	}, 60000);
+
+	test('returns the same Drive file after losing the response for a one-part upload', async () => {
+		const uploadId = randomUUID();
+		const init = { uploadId, size: 3 };
+		const complete = { uploadId, name: 'small.txt', force: true };
+		assert.equal((await api('drive/uploads/init', init, alice)).status, 200);
+		assert.equal((await part(uploadId, 0, new Uint8Array([65, 66, 67]))).status, 200);
+		const file = await api('drive/uploads/complete', complete, alice);
+		assert.equal(file.status, 200);
+		assert.deepEqual((await api('drive/uploads/init', init, alice)).body, { offset: 3, receivedOffsets: [] });
+		assert.equal((await api('drive/uploads/complete', complete, alice)).body.id, file.body.id);
+	});
 
 	test('rejects oversized files and discards a cancelled upload', async () => {
 		const uploadId = randomUUID();
@@ -91,14 +124,17 @@ describe('Resumable Drive uploads', () => {
 		assert.equal((await api('drive/uploads/init', { uploadId, size: size + 1 }, user)).status, 413);
 		const result = await api('drive/uploads/init', init, user);
 		assert.equal(result.status, 200, JSON.stringify(result.body));
-		const bytes = new Uint8Array(partSize);
 		const hash = createHash('md5');
-		for (let offset = 0; offset < size; offset += partSize) {
-			if (offset === size / 2) assert.deepEqual((await api('drive/uploads/init', init, user)).body, { offset });
-			bytes.fill(65 + (offset / partSize) % 26);
-			hash.update(bytes);
-			const response = await part(uploadId, offset, bytes, user);
-			assert.equal(response.status, 200, await response.text());
+		for (let offset = 0; offset < size;) {
+			const batch = [];
+			do {
+				const bytes = new Uint8Array(partSize).fill(65 + (offset / partSize) % 26);
+				hash.update(bytes);
+				batch.push(part(uploadId, offset, bytes, user));
+				offset += partSize;
+			} while (batch.length < 6 && offset < size && offset !== size / 2);
+			for (const response of await Promise.all(batch)) assert.equal(response.status, 200, await response.text());
+			if (offset === size / 2) assert.deepEqual((await api('drive/uploads/init', init, user)).body, { offset, receivedOffsets: [] });
 		}
 		const file = await api('drive/uploads/complete', { uploadId, name: 'large.txt', force: true }, user);
 		assert.equal(file.status, 200, JSON.stringify(file.body));

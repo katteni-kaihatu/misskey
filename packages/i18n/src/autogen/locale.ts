@@ -14798,6 +14798,14 @@ export interface Locale extends ILocale {
     };
     "_uploader": {
         /**
+         * 通信が戻ると自動で再開します
+         */
+        "waitingForNetwork": string;
+        /**
+         * 通信が不安定です。再試行中（{attempt}/{max}）
+         */
+        "retryingUpload": ParameterizedString<"attempt" | "max">;
+        /**
          * 通信が途切れました。24時間以内に同じファイルを同じ設定で再試行すると、続きから送信できます。
          */
         "resumeHint": string;

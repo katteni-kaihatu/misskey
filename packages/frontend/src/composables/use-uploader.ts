@@ -9,6 +9,7 @@ import isAnimated from 'is-file-animated';
 import { EventEmitter } from 'eventemitter3';
 import { computed, markRaw, onMounted, onUnmounted, ref, triggerRef } from 'vue';
 import type { MenuItem } from '@/types/menu.js';
+import type { UploadRecovery } from '@/utility/drive-upload.js';
 import type { WatermarkLayers, WatermarkPreset } from '@/utility/watermark/WatermarkRenderer.js';
 import type { ImageFrameParams, ImageFramePreset } from '@/utility/image-frame-renderer/ImageFrameRenderer.js';
 import type { Content } from '@/components/MkLightbox.item.vue';
@@ -66,6 +67,7 @@ export type UploaderItem = {
 	autoName?: boolean;
 	suffix: string;
 	progress: { max: number; value: number } | null;
+	recovery?: UploadRecovery;
 	thumbnail: string | null;
 	preprocessing: boolean;
 	preprocessProgress: number | null;
@@ -569,6 +571,7 @@ export function useUploader(options: {
 	async function uploadOne(item: UploaderItem): Promise<void> {
 		item.uploadFailed = false;
 		item.progress = null;
+		item.recovery = null;
 		item.uploading = true;
 
 		const { filePromise, abort } = uploadFile(item.preprocessedFile ?? item.file, {
@@ -577,6 +580,9 @@ export function useUploader(options: {
 			folderId: options.folderId === undefined ? prefer.s.uploadFolder : options.folderId,
 			isSensitive: isSensitiveForced() || (item.isSensitive ?? false),
 			caption: item.caption ?? null,
+			onRecovery: state => {
+				item.recovery = state;
+			},
 			onProgress: (progress) => {
 				if (item.progress == null) {
 					item.progress = { max: progress.total, value: progress.loaded };
@@ -606,6 +612,7 @@ export function useUploader(options: {
 				throw err;
 			}
 		}).finally(() => {
+			item.recovery = null;
 			item.uploading = false;
 		});
 	}

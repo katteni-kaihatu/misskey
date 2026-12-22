@@ -9,10 +9,10 @@ import { uploadDriveFile, uploadPartSize } from '@/utility/drive-upload.js';
 type Request = { path: string; body: FormData | string };
 type Reply = { status: number; response?: unknown };
 let requests: Request[];
-let respond: (request: Request) => Reply;
+let respond: (request: Request, xhr: RequestMock) => Reply | void;
 
 class RequestMock {
-	public upload = {};
+	public upload: { onload?: () => void; onprogress?: (event: { lengthComputable: boolean; loaded: number; total: number }) => void } = {};
 	public path = '';
 	public status = 0;
 	public response: unknown;
@@ -33,7 +33,11 @@ class RequestMock {
 	public send(body: FormData | string) {
 		const request = { path: this.path, body };
 		requests.push(request);
-		const reply = respond(request);
+		const reply = respond(request, this);
+		if (reply) this.finish(reply);
+	}
+
+	public finish(reply: Reply) {
 		this.status = reply.status;
 		this.response = reply.response;
 		this.onload();
@@ -63,15 +67,61 @@ describe('Drive uploads', () => {
 	});
 
 	afterEach(() => {
+		vi.restoreAllMocks();
 		vi.useRealTimers();
 		vi.unstubAllGlobals();
 	});
 
-	test('keeps the original single request for small uploads', async () => {
+	test('keeps the original single request on servers without upload sessions', async () => {
 		respond = () => ({ status: 200, response: { id: 'small' } });
 		await uploadDriveFile({ ...options(), file: new Blob(['small']) }, false);
 		expect(requests.map(r => r.path)).toEqual(['/api/drive/files/create']);
 		expect((requests[0].body as FormData).get('comment')).toBe('caption');
+	});
+
+	test('sends at most three parts at once, skips received ranges and waits for every reply', async () => {
+		const size = 4 * uploadPartSize + 7;
+		const input = { ...options(), file: new Blob([new Uint8Array(size)]) };
+		const parts = new Map<number, RequestMock>();
+		respond = ({ path, body }, xhr) => {
+			if (path.endsWith('/init')) return { status: 200, response: { offset: 0, receivedOffsets: [uploadPartSize] } };
+			if (path.endsWith('/part')) {
+				parts.set(Number((body as FormData).get('offset')) / uploadPartSize, xhr);
+				return;
+			}
+			return { status: 200, response: { id: 'parallel' } };
+		};
+		const upload = uploadDriveFile(input, true);
+		await vi.waitFor(() => expect([...parts.keys()]).toEqual([0, 2, 3]));
+		expect(input.onProgress).toHaveBeenCalledWith({ loaded: uploadPartSize, total: size });
+		for (const index of [0, 2]) parts.get(index)!.upload.onprogress!({ lengthComputable: true, loaded: 1, total: 2 });
+		expect(input.onProgress).toHaveBeenLastCalledWith({ loaded: 2 * uploadPartSize, total: size });
+		parts.get(3)!.finish({ status: 200, response: { offset: 0 } });
+		await vi.waitFor(() => expect(parts.has(4)).toBe(true));
+		parts.get(0)!.finish({ status: 200, response: { offset: size } });
+		parts.get(4)!.finish({ status: 200, response: { offset: 0 } });
+		await vi.waitFor(() => expect(input.onProgress).toHaveBeenLastCalledWith({ loaded: size - uploadPartSize / 2, total: size }));
+		expect(requests.filter(r => r.path.endsWith('/complete'))).toHaveLength(0);
+		parts.get(2)!.finish({ status: 200, response: { offset: 0 } });
+		expect(await upload).toEqual({ id: 'parallel' });
+		expect(input.onProgress).toHaveBeenLastCalledWith({ loaded: size, total: size });
+		expect(requests.filter(r => r.path.endsWith('/complete'))).toHaveLength(1);
+	});
+
+	test('stops other parts on failure without cancelling the resumable upload', async () => {
+		const parts: RequestMock[] = [];
+		respond = ({ path }, xhr) => {
+			if (path.endsWith('/init')) return { status: 200, response: { offset: 0, receivedOffsets: [] } };
+			parts.push(xhr);
+			return;
+		};
+		const upload = uploadDriveFile(options(), true);
+		await vi.waitFor(() => expect(parts).toHaveLength(2));
+		const aborted = vi.spyOn(parts[1], 'abort');
+		parts[0].finish({ status: 429 });
+		await expect(upload).rejects.toMatchObject({ status: 429 });
+		expect(aborted).toHaveBeenCalledTimes(1);
+		expect(requests.map(r => r.path.split('/').at(-1))).toEqual(['init', 'part', 'part']);
 	});
 
 	test('resumes after reselecting the same content and forgets completed uploads', async () => {
@@ -118,7 +168,176 @@ describe('Drive uploads', () => {
 		};
 		await uploadDriveFile(options(), true);
 		expect(attempts).toBe(2);
-		expect(requests[1].body).toBe(requests[2].body);
+		for (const field of ['uploadId', 'offset']) {
+			expect((requests[1].body as FormData).get(field)).toBe((requests[2].body as FormData).get(field));
+		}
+	});
+
+	test('retries a stalled small file and a lost completion response with the same ID', async () => {
+		vi.useFakeTimers();
+		const parts: RequestMock[] = [];
+		let completions = 0;
+		const started = Promise.withResolvers<void>();
+		const onRecovery = vi.fn();
+		respond = ({ path }, xhr) => {
+			if (path.endsWith('/init')) return { status: 200, response: { offset: 0, receivedOffsets: [] } };
+			if (path.endsWith('/part')) {
+				parts.push(xhr);
+				started.resolve();
+				if (parts.length < 3) return;
+				return { status: 200, response: { offset: 3 } };
+			}
+			return ++completions === 1 ? { status: 0 } : { status: 200, response: { id: 'saved' } };
+		};
+		const upload = uploadDriveFile({ ...options(), file: new Blob(['abc']), onRecovery }, true);
+		await started.promise;
+		const stalled = vi.spyOn(parts[0], 'abort');
+		await vi.advanceTimersByTimeAsync(2999);
+		expect(stalled).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(stalled).toHaveBeenCalledOnce();
+		await vi.advanceTimersByTimeAsync(500);
+		expect(parts).toHaveLength(2);
+		await vi.advanceTimersByTimeAsync(2000);
+		parts[1].upload.onprogress!({ lengthComputable: true, loaded: 1, total: 3 });
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(parts).toHaveLength(2);
+		parts[1].upload.onprogress!({ lengthComputable: true, loaded: 1, total: 3 });
+		await vi.advanceTimersByTimeAsync(2500);
+		expect(await upload).toEqual({ id: 'saved' });
+		expect(parts).toHaveLength(3);
+		expect(completions).toBe(2);
+		expect(onRecovery).toHaveBeenCalledWith(2);
+		const ids = requests.map(({ body }) => typeof body === 'string' ? JSON.parse(body).uploadId : body.get('uploadId'));
+		expect(new Set(ids).size).toBe(1);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	test('waits for connectivity and allows cancellation while offline', async () => {
+		const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+		const onRecovery = vi.fn();
+		const input = { ...options(), file: new Blob(['abc']), onRecovery };
+		respond = ({ path }) => {
+			if (path.endsWith('/init')) return { status: 200, response: { offset: 0 } };
+			if (path.endsWith('/part')) return { status: 200, response: { offset: 3 } };
+			return { status: 200, response: { id: 'saved' } };
+		};
+		const upload = uploadDriveFile(input, true);
+		await vi.waitFor(() => expect(onRecovery).toHaveBeenCalledWith('offline'));
+		expect(requests).toHaveLength(0);
+		online.mockReturnValue(true);
+		window.dispatchEvent(new Event('online'));
+		expect(await upload).toEqual({ id: 'saved' });
+		onRecovery.mockClear();
+		online.mockReturnValue(false);
+		const controller = new AbortController();
+		const cancelled = uploadDriveFile({ ...input, signal: controller.signal }, true);
+		await vi.waitFor(() => expect(onRecovery).toHaveBeenCalledWith('offline'));
+		controller.abort();
+		await expect(cancelled).rejects.toBe(controller.signal.reason);
+		expect(requests.at(-1)?.path).toMatch(/abort$/);
+	});
+
+	test('stops after five retries and keeps the session for manual resume', async () => {
+		vi.useFakeTimers();
+		respond = () => ({ status: 503 });
+		const upload = uploadDriveFile({ ...options(), file: new Blob(['abc']) }, true);
+		const rejected = expect(upload).rejects.toMatchObject({ status: 503 });
+		await vi.waitFor(() => expect(requests).toHaveLength(1));
+		await vi.runAllTimersAsync();
+		await rejected;
+		expect(requests).toHaveLength(6);
+		expect(requests.every(r => r.path.endsWith('/init'))).toBe(true);
+	});
+
+	test('pauses even the final retry on disconnect and waits separately for the server reply', async () => {
+		vi.useFakeTimers();
+		const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+		const onRecovery = vi.fn();
+		const parts: RequestMock[] = [];
+		respond = ({ path }, xhr) => {
+			if (path.endsWith('/init')) return { status: 200, response: { offset: 0, receivedOffsets: [] } };
+			if (path.endsWith('/part')) {
+				parts.push(xhr);
+				if (parts.length <= 5) return { status: 503 };
+				return;
+			}
+			return { status: 200, response: { id: 'saved' } };
+		};
+		const upload = uploadDriveFile({ ...options(), file: new Blob(['abc']), onRecovery }, true);
+		await vi.waitFor(() => expect(parts).toHaveLength(1));
+		await vi.advanceTimersByTimeAsync(15500);
+		expect(parts).toHaveLength(6);
+		online.mockReturnValue(false);
+		window.dispatchEvent(new Event('offline'));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(onRecovery).toHaveBeenLastCalledWith('offline');
+		await vi.advanceTimersByTimeAsync(60000);
+		expect(parts).toHaveLength(6);
+		expect(onRecovery).toHaveBeenLastCalledWith('offline');
+		online.mockReturnValue(true);
+		window.dispatchEvent(new Event('online'));
+		await vi.advanceTimersByTimeAsync(1);
+		parts[6].upload.onload!();
+		await vi.advanceTimersByTimeAsync(20000);
+		parts[6].finish({ status: 200, response: { offset: 3 } });
+		expect(await upload).toEqual({ id: 'saved' });
+	});
+
+	test.each<[number, boolean]>([[7, false], [8, false], [16, true], [24, false]])('adapts concurrency only from 64 MiB up (%i parts, plateau %s)', async (count, plateau) => {
+		const file = new Blob([new Uint8Array(count * uploadPartSize)]);
+		let clock = 0;
+		vi.spyOn(performance, 'now').mockImplementation(() => clock);
+		const active: RequestMock[] = [];
+		respond = ({ path }, xhr) => {
+			if (path.endsWith('/init')) return { status: 200, response: { offset: 0, receivedOffsets: [] } };
+			if (path.endsWith('/part')) {
+				active.push(xhr);
+				return;
+			}
+			return { status: 200, response: { id: 'saved' } };
+		};
+		const upload = uploadDriveFile({ ...options(), file }, true);
+		await vi.waitFor(() => expect(active).toHaveLength(3), { timeout: 5000 });
+		for (let i = 0; i < count; i++) {
+			const limit = count < 8 || i < 3 || (plateau && i >= 7) ? 3 : i < 7 ? 4 : i < 12 ? 5 : 6;
+			expect(active.length).toBe(Math.min(limit, count - i));
+			clock += plateau ? 1000 : 3000 / limit;
+			active.shift()!.finish({ status: 200, response: { offset: (i + 1) * uploadPartSize } });
+			await new Promise(resolve => window.setTimeout(resolve, 0));
+		}
+		expect(await upload).toEqual({ id: 'saved' });
+	});
+
+	test('drains healthy transfers after a stall, retries only the missing part and continues serially', async () => {
+		vi.useFakeTimers();
+		const file = new Blob([new Uint8Array(5 * uploadPartSize)]);
+		const parts: RequestMock[] = [];
+		const offsets: number[] = [];
+		respond = ({ path, body }, xhr) => {
+			if (path.endsWith('/init')) return { status: 200, response: { offset: 0, receivedOffsets: [] } };
+			if (path.endsWith('/part')) {
+				parts.push(xhr);
+				offsets.push(Number((body as FormData).get('offset')) / uploadPartSize);
+				return;
+			}
+			return { status: 200, response: { id: 'saved' } };
+		};
+		const upload = uploadDriveFile({ ...options(), file }, true);
+		await vi.waitFor(() => expect(parts).toHaveLength(3));
+		parts[0].finish({ status: 0 });
+		await vi.advanceTimersByTimeAsync(1);
+		parts[1].finish({ status: 200, response: { offset: 0 } });
+		parts[2].finish({ status: 200, response: { offset: 0 } });
+		await vi.advanceTimersByTimeAsync(500);
+		expect(offsets).toEqual([0, 1, 2, 0]);
+		for (let i = 3; i <= 5; i++) {
+			expect(parts).toHaveLength(i + 1);
+			parts[i].finish({ status: 200, response: { offset: i * uploadPartSize } });
+			await vi.advanceTimersByTimeAsync(1);
+		}
+		expect(await upload).toEqual({ id: 'saved' });
+		expect(offsets).toEqual([0, 1, 2, 0, 3, 4]);
 	});
 
 	test('retains the same upload in memory without local storage or a stable generated filename', async () => {

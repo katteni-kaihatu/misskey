@@ -23,7 +23,9 @@ const maxSessions = 3;
 
 type Session = {
 	size: number;
+	// First missing byte, followed by sorted part offsets beyond that gap.
 	offset: number;
+	receivedOffsets?: number[];
 	updated: number;
 	fileId?: string;
 };
@@ -92,12 +94,14 @@ export class DriveUploadService implements OnModuleInit, OnApplicationShutdown {
 				return null;
 			}
 			// Never extend missing bytes with zeros after a crash or temp directory cleanup.
-			if (!state.fileId && state.offset > 0) {
+			const last = state.receivedOffsets?.at(-1);
+			const end = last == null ? state.offset : Math.min(last + UPLOAD_PART_SIZE, state.size);
+			if (!state.fileId && end > 0) {
 				const data = await fs.stat(path + '.data').catch(err => {
 					if (err.code !== 'ENOENT') throw err;
 					return null;
 				});
-				if (!data || data.size < state.offset) {
+				if (!data || data.size < end) {
 					await this.remove(path);
 					return null;
 				}
@@ -161,7 +165,7 @@ export class DriveUploadService implements OnModuleInit, OnApplicationShutdown {
 			const capacity = await this.checkSize(user, size);
 			if (current) {
 				await this.save(path, current);
-				return { offset: current.offset };
+				return { offset: current.offset, receivedOffsets: current.receivedOffsets ?? [] };
 			}
 			let reserved = 0;
 			let active = 0;
@@ -177,7 +181,7 @@ export class DriveUploadService implements OnModuleInit, OnApplicationShutdown {
 				throw new UploadError('NO_SPACE');
 			}
 			await this.save(path, { size, offset: 0, updated: Date.now() });
-			return { offset: 0 };
+			return { offset: 0, receivedOffsets: [] };
 		});
 	}
 
@@ -185,21 +189,35 @@ export class DriveUploadService implements OnModuleInit, OnApplicationShutdown {
 		return this.locked(hash(user.id), async dir => {
 			const path = this.path(dir, tokenId, id);
 			const state = await this.read(path);
-			if (!state || state.fileId || offset > state.offset || offset >= state.size || offset % UPLOAD_PART_SIZE !== 0) {
+			if (!state || state.fileId || offset < 0 || offset >= state.size || offset % UPLOAD_PART_SIZE !== 0) {
 				throw new UploadError('INVALID_UPLOAD');
 			}
 			const length = Math.min(UPLOAD_PART_SIZE, state.size - offset);
 			if ((await fs.stat(source)).size !== length) throw new UploadError('INVALID_UPLOAD');
-			// A lost response can cause the last acknowledged part to be sent twice.
-			if (offset < state.offset) return { offset: state.offset };
+			const received = state.receivedOffsets ??= [];
+			// A retry must never overwrite a part that has already been acknowledged.
+			if (offset < state.offset || received.includes(offset)) return { offset: state.offset };
 			const disk = await fs.statfs(dir);
 			if (disk.bavail * disk.bsize < length + 256 * 1024 * 1024) throw new UploadError('NO_SPACE');
-			// Discard any unacknowledged tail left behind by a failed write.
-			if (offset > 0 && (await fs.stat(path + '.data')).size > offset) {
-				await fs.truncate(path + '.data', offset);
+			// The multipart bodies arrive concurrently. Only commit their ranges under the owner lock.
+			const data = await fs.open(path + '.data', state.offset || received.length ? 'r+' : 'w+', 0o600);
+			try {
+				const bytes = await fs.readFile(source);
+				let written = 0;
+				while (written < length) {
+					const { bytesWritten } = await data.write(bytes, written, length - written, offset + written);
+					if (!bytesWritten) throw new Error('Failed to write Drive upload part');
+					written += bytesWritten;
+				}
+			} finally {
+				await data.close();
 			}
-			await fs.writeFile(path + '.data', await fs.readFile(source), { flag: offset ? 'a' : 'w', mode: 0o600 });
-			state.offset += length;
+			received.push(offset);
+			received.sort((a, b) => a - b);
+			while (received[0] === state.offset) {
+				received.shift();
+				state.offset = Math.min(state.offset + UPLOAD_PART_SIZE, state.size);
+			}
 			await this.save(path, state);
 			return { offset: state.offset };
 		});

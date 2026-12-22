@@ -2523,7 +2523,7 @@ declare module '../api.js' {
     ): Promise<SwitchCaseResponseType<E, P>>;
 
     /**
-     * Start or resume an upload by client UUID. Returns the next byte offset.
+     * Start or resume an upload by client UUID. Returns the first missing byte and the offsets of parts received beyond it.
      *
      * **Credential required**: *Yes* / **Permission**: *write:drive*
      */
@@ -2534,7 +2534,7 @@ declare module '../api.js' {
     ): Promise<SwitchCaseResponseType<E, P>>;
 
     /**
-     * Append an 8 MiB part at a byte offset. Only the final part may be smaller.
+     * Store an 8 MiB part at an aligned byte offset in any order. Only the final part may be smaller. Returns the first missing byte or the file size.
      *
      * **Credential required**: *Yes* / **Permission**: *write:drive*
      */

@@ -71,6 +71,17 @@ describe('DriveUploadService', () => {
 		const dir = join(root, 'uploads', owners[0]);
 		const data = (await fs.readdir(dir)).find(name => name.endsWith('.data'))!;
 		await fs.truncate(join(dir, data), 1);
-		expect(await service.init(user, undefined, 'broken', 3)).toEqual({ offset: 0 });
+		expect(await service.init(user, undefined, 'broken', 3)).toEqual({ offset: 0, receivedOffsets: [] });
+	});
+
+	test('invalidates a truncated out-of-order part even when the prefix is empty', async () => {
+		const size = 8 * mb + 3;
+		await service.init(user, undefined, 'gap', size);
+		expect(await service.part(user, undefined, 'gap', 8 * mb, source)).toEqual({ offset: 0 });
+		expect(await service.init(user, undefined, 'gap', size)).toEqual({ offset: 0, receivedOffsets: [8 * mb] });
+		const dir = join(root, 'uploads', (await fs.readdir(join(root, 'uploads')))[0]);
+		const data = (await fs.readdir(dir)).find(name => name.endsWith('.data'))!;
+		await fs.truncate(join(dir, data), size - 1);
+		expect(await service.init(user, undefined, 'gap', size)).toEqual({ offset: 0, receivedOffsets: [] });
 	});
 });

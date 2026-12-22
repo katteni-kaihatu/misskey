@@ -2070,7 +2070,7 @@ export type paths = {
     '/drive/uploads/init': {
         /**
          * drive/uploads/init
-         * @description Start or resume an upload by client UUID. Returns the next byte offset.
+         * @description Start or resume an upload by client UUID. Returns the first missing byte and the offsets of parts received beyond it.
          *
          *     **Credential required**: *Yes* / **Permission**: *write:drive*
          */
@@ -2079,7 +2079,7 @@ export type paths = {
     '/drive/uploads/part': {
         /**
          * drive/uploads/part
-         * @description Append an 8 MiB part at a byte offset. Only the final part may be smaller.
+         * @description Store an 8 MiB part at an aligned byte offset in any order. Only the final part may be smaller. Returns the first missing byte or the file size.
          *
          *     **Credential required**: *Yes* / **Permission**: *write:drive*
          */
@@ -23689,6 +23689,7 @@ export interface operations {
                 content: {
                     'application/json': {
                         offset: number;
+                        receivedOffsets: number[];
                     };
                 };
             };

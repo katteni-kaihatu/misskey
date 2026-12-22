@@ -6,6 +6,12 @@
 import type { entities } from 'misskey-js';
 
 export const uploadPartSize = 8 * 1024 * 1024;
+const defaultParallelParts = 3;
+const adaptiveThreshold = 64 * 1024 * 1024;
+const maxParallelParts = 6;
+export const maxUploadRetries = 5;
+const stallTimeout = 3000;
+export type UploadRecovery = 'offline' | number | null;
 const lifetime = 24 * 60 * 60 * 1000;
 const storagePrefix = 'drive-upload:';
 
@@ -23,6 +29,7 @@ type UploadOptions = {
 		force: boolean;
 	};
 	signal: AbortSignal;
+	onRecovery?: (state: UploadRecovery) => void;
 	onProgress?: (ctx: { total: number; loaded: number }) => void;
 };
 
@@ -38,15 +45,36 @@ function send<T>(url: string, body: FormData | string, signal: AbortSignal, prog
 		const xhr = new XMLHttpRequest();
 		xhr.open('POST', url);
 		xhr.responseType = 'json';
-		if (url.endsWith('/drive/uploads/part')) xhr.timeout = 5 * 60 * 1000;
-		else if (typeof body === 'string') xhr.timeout = url.endsWith('/complete') ? 5 * 60 * 1000 : 30000;
-		if (typeof body === 'string') xhr.setRequestHeader('Content-Type', 'application/json');
-		if (progress) xhr.upload.onprogress = ev => {
-			if (ev.lengthComputable && ev.total) progress(ev.loaded / ev.total);
-		};
+		let timer: number | undefined;
 		const abort = () => xhr.abort();
+		const armTimer = (ms: number) => {
+			window.clearTimeout(timer);
+			timer = window.setTimeout(abort, ms);
+		};
+		if (typeof body === 'string') {
+			xhr.timeout = url.endsWith('/complete') ? 5 * 60 * 1000 : 30000;
+			xhr.setRequestHeader('Content-Type', 'application/json');
+		} else {
+			// Measure inactivity per request, including the wait for the first byte.
+			let last = 0;
+			armTimer(stallTimeout);
+			xhr.upload.onprogress = ev => {
+				if (ev.loaded <= last) return;
+				last = ev.loaded;
+				armTimer(stallTimeout);
+				if (ev.lengthComputable && ev.total) progress?.(ev.loaded / ev.total);
+			};
+			// Once the body is sent, allow time for the server to respond.
+			xhr.upload.onload = () => armTimer(url.endsWith('/part') ? 30000 : 5 * 60 * 1000);
+		}
+		const cleanup = () => {
+			window.clearTimeout(timer);
+			window.removeEventListener('offline', abort);
+			signal.removeEventListener('abort', abort);
+		};
 		signal.addEventListener('abort', abort, { once: true });
-		xhr.onloadend = () => signal.removeEventListener('abort', abort);
+		window.addEventListener('offline', abort, { once: true });
+		xhr.onloadend = cleanup;
 		xhr.onload = () => {
 			if (xhr.status === 204 || (xhr.status === 200 && xhr.response != null)) {
 				resolve(xhr.response);
@@ -54,21 +82,113 @@ function send<T>(url: string, body: FormData | string, signal: AbortSignal, prog
 				reject(new DriveUploadError(xhr.status, xhr.response?.error?.code, xhr.response?.error?.message));
 			}
 		};
-		xhr.onabort = () => reject(signal.reason);
+		xhr.onabort = () => reject(signal.aborted ? signal.reason : new DriveUploadError(0));
 		xhr.onerror = xhr.ontimeout = () => reject(new DriveUploadError(0));
-		xhr.send(body);
+		try {
+			xhr.send(body);
+		} catch (err) {
+			cleanup();
+			reject(err);
+		}
 	});
 }
 
-async function retry<T>(signal: AbortSignal, request: () => Promise<T>): Promise<T> {
-	for (let attempt = 0; ; attempt++) {
+function retryable(err: unknown): boolean {
+	return err instanceof DriveUploadError && (err.status === 0 || err.status >= 500 || err.code === 'UPLOAD_BUSY');
+}
+
+function isOffline(): boolean {
+	return navigator.onLine === false;
+}
+
+function waitForRetry(signal: AbortSignal, delay?: number): Promise<void> {
+	return new Promise((resolve, reject) => {
 		signal.throwIfAborted();
-		try {
-			return await request();
-		} catch (err) {
-			if (attempt >= 3 || !(err instanceof DriveUploadError) ||
-				(err.status !== 0 && err.status < 500 && err.code !== 'UPLOAD_BUSY')) throw err;
-			await new Promise(resolve => window.setTimeout(resolve, 500 * 2 ** attempt));
+		let timer: number | undefined;
+		const done = () => {
+			window.clearTimeout(timer);
+			window.removeEventListener('online', done);
+			window.removeEventListener('offline', done);
+			signal.removeEventListener('abort', done);
+			if (signal.aborted) reject(signal.reason);
+			else resolve();
+		};
+		signal.addEventListener('abort', done, { once: true });
+		if (delay == null) window.addEventListener('online', done, { once: true });
+		else {
+			window.addEventListener('offline', done, { once: true });
+			timer = window.setTimeout(done, delay);
+		}
+	});
+}
+
+class UploadConnection {
+	public limit = defaultParallelParts;
+	private completed = 0;
+	private started = performance.now();
+	private previousRate = 0;
+	private probing = true;
+
+	constructor(private options: UploadOptions) {}
+
+	public slowDown(): void {
+		this.limit = 1;
+		this.completed = 0;
+		this.previousRate = 0;
+		this.probing = true;
+	}
+
+	public recordSuccess(): void {
+		if (this.options.file.size < adaptiveThreshold || !this.probing) return;
+		if (++this.completed < Math.max(3, this.limit)) return;
+		const now = performance.now();
+		const rate = this.completed / Math.max(1, now - this.started);
+		// Compare aggregate throughput across windows of full-size parts. Undo an
+		// extra connection if it did not improve throughput by at least 10%.
+		if (this.previousRate && rate < this.previousRate * 1.1) {
+			this.limit = Math.max(1, this.limit - 1);
+			this.probing = false;
+		} else if (this.limit < maxParallelParts) {
+			this.limit++;
+		} else {
+			this.probing = false;
+		}
+		this.previousRate = rate;
+		this.completed = 0;
+		this.started = now;
+	}
+
+	public startWindow(): void {
+		this.started = performance.now();
+		this.completed = 0;
+	}
+
+	public async retry<T>(request: () => Promise<T>, attempt = 0): Promise<T> {
+		const { signal, onRecovery } = this.options;
+		for (;;) {
+			signal.throwIfAborted();
+			if (attempt && !isOffline()) {
+				onRecovery?.(attempt);
+				await waitForRetry(signal, 500 * 2 ** (attempt - 1));
+			}
+			while (isOffline()) {
+				this.slowDown();
+				onRecovery?.('offline');
+				await waitForRetry(signal);
+				onRecovery?.(attempt || null);
+			}
+			try {
+				const result = await request();
+				onRecovery?.(null);
+				return result;
+			} catch (err) {
+				if (!retryable(err)) throw err;
+				this.slowDown();
+				if (!isOffline()) {
+					if (attempt >= maxUploadRetries) throw err;
+					attempt++;
+				}
+			}
 		}
 	}
 }
@@ -118,6 +238,101 @@ function forget(key: string): void {
 	}
 }
 
+type UploadState = { offset: number; receivedOffsets?: number[] };
+
+type Part = { offset: number; sent: number; retry: boolean };
+type PartResult = { part: Part; offset: number } | { part: Part; error: unknown };
+
+async function uploadParts(options: UploadOptions, uploadId: string, state: UploadState, connection: UploadConnection): Promise<void> {
+	const { file, token, url, signal, onProgress, onRecovery } = options;
+	const validOffset = (n: number) => Number.isSafeInteger(n) && n >= 0 && n < file.size && n % uploadPartSize === 0;
+	if (state.offset !== file.size && !validOffset(state.offset)) throw new DriveUploadError(400);
+	const received = new Set(state.receivedOffsets);
+	let loaded = state.offset;
+	for (const offset of received) {
+		if (!validOffset(offset) || offset <= state.offset) throw new DriveUploadError(400);
+		loaded += Math.min(uploadPartSize, file.size - offset);
+	}
+	const report = () => onProgress?.({ total: file.size, loaded });
+	report();
+
+	const stop = new AbortController();
+	const partSignal = AbortSignal.any([signal, stop.signal]);
+	const queue: Part[] = [];
+	for (let offset = state.offset; offset < file.size; offset += uploadPartSize) {
+		if (!received.has(offset)) queue.push({ offset, sent: 0, retry: false });
+	}
+	const active = new Map<number, Promise<PartResult>>();
+	let acknowledged = state.offset;
+
+	async function sendPart(part: Part): Promise<PartResult> {
+		const chunk = file.slice(part.offset, part.offset + uploadPartSize);
+		const form = new FormData();
+		form.append('i', token);
+		form.append('uploadId', uploadId);
+		form.append('offset', String(part.offset));
+		form.append('file', chunk, 'part');
+		const progress = (fraction: number) => {
+			// Retries start from byte zero. Do not count the same bytes twice.
+			const bytes = Math.floor(chunk.size * fraction);
+			if (bytes <= part.sent || partSignal.aborted) return;
+			loaded += bytes - part.sent;
+			part.sent = bytes;
+			report();
+		};
+		const request = () => send<{ offset: number }>(url + '/drive/uploads/part', form, partSignal, progress);
+		try {
+			const result = await request();
+			progress(1);
+			return { part, offset: result.offset };
+		} catch (error) {
+			return { part, error };
+		}
+	}
+
+	connection.startWindow();
+	try {
+		while (queue.length || active.size) {
+			partSignal.throwIfAborted();
+			// A failed part goes first once healthy in-flight transfers have finished.
+			if (!active.size && (queue[0].retry || isOffline())) {
+				const part = queue.shift()!;
+				const offset = await connection.retry(async () => {
+					const result = await sendPart(part);
+					if ('error' in result) throw result.error;
+					return result.offset;
+				}, part.retry ? 1 : 0);
+				if (offset !== file.size && !validOffset(offset)) throw new DriveUploadError(400);
+				acknowledged = Math.max(acknowledged, offset);
+				connection.startWindow();
+				continue;
+			}
+			// Older servers omit receivedOffsets and require contiguous writes.
+			const limit = state.receivedOffsets == null ? 1 : connection.limit;
+			while (queue.length && active.size < limit && !queue[0].retry) {
+				const part = queue.shift()!;
+				active.set(part.offset, sendPart(part));
+			}
+			const result = await Promise.race(active.values());
+			active.delete(result.part.offset);
+			if ('error' in result) {
+				if (!retryable(result.error)) throw result.error;
+				connection.slowDown();
+				result.part.retry = true;
+				queue.unshift(result.part);
+				onRecovery?.(isOffline() ? 'offline' : 1);
+				continue;
+			}
+			if (result.offset !== file.size && !validOffset(result.offset)) throw new DriveUploadError(400);
+			acknowledged = Math.max(acknowledged, result.offset);
+			if (!queue[0]?.retry) connection.recordSuccess();
+		}
+	} finally {
+		stop.abort();
+	}
+	if (acknowledged !== file.size) throw new DriveUploadError(400);
+}
+
 export async function uploadDriveFile(options: UploadOptions, resumable: boolean): Promise<entities.DriveFile> {
 	const { url, file, token, metadata, signal, onProgress } = options;
 	const report = (loaded: number) => onProgress?.({ total: file.size, loaded });
@@ -144,25 +359,10 @@ export async function uploadDriveFile(options: UploadOptions, resumable: boolean
 	};
 	signal.addEventListener('abort', cancel, { once: true });
 	try {
-		let { offset } = await retry(signal, () => send<{ offset: number }>(base + 'init', json({ size: file.size }), signal));
-		if (!Number.isSafeInteger(offset) || offset < 0 || offset > file.size) throw new DriveUploadError(400);
-		report(offset);
-		while (offset < file.size) {
-			const chunk = file.slice(offset, offset + uploadPartSize);
-			const form = new FormData();
-			form.append('i', token);
-			form.append('uploadId', uploadId);
-			form.append('offset', String(offset));
-			form.append('file', chunk, 'part');
-			const result = await retry(signal, () => send<{ offset: number }>(base + 'part', form, signal,
-				fraction => report(offset + Math.floor(chunk.size * fraction))));
-			if (!Number.isSafeInteger(result.offset) || result.offset < offset + chunk.size || result.offset > file.size) {
-				throw new DriveUploadError(400);
-			}
-			offset = result.offset;
-			report(offset);
-		}
-		const result = await retry(signal, () => send<entities.DriveFile>(base + 'complete', json(metadata), signal));
+		const connection = new UploadConnection(options);
+		const state = await connection.retry(() => send<UploadState>(base + 'init', json({ size: file.size }), signal));
+		await uploadParts(options, uploadId, state, connection);
+		const result = await connection.retry(() => send<entities.DriveFile>(base + 'complete', json(metadata), signal));
 		forget(key);
 		return result;
 	} catch (err) {
