@@ -4,6 +4,7 @@
  */
 
 import { Injectable } from '@nestjs/common';
+import { MAX_DRIVE_UPLOAD_SIZE } from '@/const.js';
 import { DriveUploadService, UPLOAD_PART_SIZE } from '@/core/DriveUploadService.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { offsetResponse, uploadError, uploadId, uploadMeta } from '@/server/api/drive-upload.js';
@@ -11,7 +12,8 @@ import { offsetResponse, uploadError, uploadId, uploadMeta } from '@/server/api/
 export const meta = {
 	...uploadMeta,
 	description: 'Store an 8 MiB part at an aligned byte offset in any order. Only the final part may be smaller. Returns the first missing byte or the file size.',
-	limit: { duration: 60000, max: 600 },
+	// A 5 GiB file contains 640 parts. Leave room for retries on fast connections.
+	limit: { duration: 60000, max: 768 },
 	requireFile: true,
 	maxUploadBytes: UPLOAD_PART_SIZE,
 	res: offsetResponse,
@@ -19,7 +21,7 @@ export const meta = {
 
 export const paramDef = {
 	type: 'object',
-	properties: { uploadId, offset: { type: 'integer', minimum: 0, maximum: 2147483647 } },
+	properties: { uploadId, offset: { type: 'integer', minimum: 0, maximum: MAX_DRIVE_UPLOAD_SIZE - 1 } },
 	required: ['uploadId', 'offset'],
 } as const;
 

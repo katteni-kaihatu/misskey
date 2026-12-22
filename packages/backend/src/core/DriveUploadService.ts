@@ -11,6 +11,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import * as Redis from 'ioredis';
 import type { Config } from '@/config.js';
 import { DI } from '@/di-symbols.js';
+import { MAX_DRIVE_UPLOAD_SIZE } from '@/const.js';
 import { acquireDistributedLock } from '@/misc/distributed-lock.js';
 import type { MiLocalUser } from '@/models/User.js';
 import { DriveFileEntityService } from './entities/DriveFileEntityService.js';
@@ -74,7 +75,9 @@ export class DriveUploadService implements OnModuleInit, OnApplicationShutdown {
 
 	// Serialize quota reservations, writes and finalization across web workers.
 	private async locked<T>(owner: string, run: (dir: string) => Promise<T>): Promise<T> {
-		const unlock = await acquireDistributedLock(this.redis, 'drive-upload:' + owner, 30 * 60 * 1000, 10, 100)
+		// Six parallel parts can finish at once. Allow up to five seconds for the
+		// preceding writes, with staggered retries to avoid lockstep contention.
+		const unlock = await acquireDistributedLock(this.redis, 'drive-upload:' + owner, 30 * 60 * 1000, 100, 30 + Math.floor(Math.random() * 21))
 			.catch(() => { throw new UploadError('BUSY'); });
 		try {
 			await this.ensureDirectory(this.root);
@@ -146,7 +149,7 @@ export class DriveUploadService implements OnModuleInit, OnApplicationShutdown {
 
 	private async checkSize(user: MiLocalUser, size: number): Promise<number> {
 		const policies = await this.roles.getUserPolicies(user.id);
-		if (size > Math.min(this.config.maxDriveUploadSize ?? this.config.maxFileSize, policies.maxFileSizeMb * 1024 * 1024)) {
+		if (size > Math.min(MAX_DRIVE_UPLOAD_SIZE, this.config.maxDriveUploadSize ?? this.config.maxFileSize, policies.maxFileSizeMb * 1024 * 1024)) {
 			throw new UploadError('TOO_LARGE');
 		}
 		return policies.driveCapacityMb * 1024 * 1024;

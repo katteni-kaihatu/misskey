@@ -468,8 +468,11 @@ proxyBypassHosts:
 # Upload or download file size limits (bytes)
 #maxFileSize: 262144000
 
-# Resumable Drive uploads only (bytes). Also set the base role's maxFileSizeMb to 1024 for 1 GiB.
-#maxDriveUploadSize: 1073741824
+# Resumable Drive uploads only (bytes).
+#maxDriveUploadSize: 5368709120
+# Opt in to set only the base role's maxFileSizeMb from maxDriveUploadSize
+# on every startup with --migrate. Requires a whole number of MiB.
+#syncDriveUploadPolicy: true
 # Private staging directory shared by all web workers. Defaults to a subdirectory of the OS temp directory.
 #driveUploadDir: /var/lib/misskey/drive-uploads
 

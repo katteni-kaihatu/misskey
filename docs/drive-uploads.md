@@ -4,20 +4,25 @@
 
 64 MiB以上では、送信速度を測りながら並列数を1つずつ最大6まで増やす。並列数を増やしても合計速度が10%以上伸びなければ、1つ戻して増加を止める。通信エラーが起きたら送信中の他のパートを待って1並列に切り替え、64 MiB以上なら回復後に再び並列数を調整する。
 
-## 1ファイルの上限を1 GiBにする
+## 1ファイルの上限を5 GiBにする
+
+事前にDBをバックアップし、マイグレーション `1797939256909` で `drive_file.size` を `bigint` に変更する。テーブルの書き換え中は排他ロックがかかるため、メンテナンス時間とディスクの空きを確保する。
 
 1. Webサーバーの設定ファイルに次の値を指定する。既存の `maxFileSize` は一括送信と外部URLの取得に使うので、現在の値を維持する。
 
    ```yaml
-   maxDriveUploadSize: 1073741824
+   maxDriveUploadSize: 5368709120
+   syncDriveUploadPolicy: true
    # driveUploadDir: /var/lib/misskey/drive-uploads
    ```
 
 2. 複数のWebコンテナを使う場合、全コンテナで同じ非公開の書き込み可能な領域を `driveUploadDir` にマウントする。実行ユーザーを所有者にし、権限は700を推奨する。未指定時はOSの一時ディレクトリを使う。永続化しない場合、コンテナの再作成で未完了データを失う。ローカル保存では、完成したファイルをコピーするまで一時ファイルと保存先の両方に空きが必要になる。
-3. 設定を反映してWebサーバーを再起動した後、管理画面の「ロール」→「ベースロール」→「アップロード可能な最大ファイルサイズ」を **1024** に変更する。他のポリシーは維持する。ロールごとの上書きとドライブの空き容量も確認する。
-4. `POST /api/meta` で `maxDriveUploadSize` が `1073741824`、`policies.maxFileSizeMb` が `1024` であることを確認する。ログイン中の利用者の上限は `POST /api/i` の `policies.maxFileSizeMb` で確認できる。
+3. Webサーバーを `node scripts/start.mjs --migrate` で起動する。ぐりすぺでは `syncDriveUploadPolicy: true` を指定しているので、起動時にマイグレーションが終わると、サーバー上限をMiBに換算した値（5120）がベースロールの `maxFileSizeMb` に反映される。ほかのポリシーと個別ロールは変更しない。すでに同じ値なら書き込まない。
+4. `POST /api/meta` で `maxDriveUploadSize` が `5368709120`、`policies.maxFileSizeMb` が `5120` であることを確認する。ログイン中の利用者の上限は `POST /api/i` の `policies.maxFileSizeMb` で確認できる。
 
-元の設定に戻す場合はベースロールを元の値（変更前は99）に戻し、`maxDriveUploadSize` を外してサーバーを再起動する。設定を省略すると分割時にも `maxFileSize` が上限になる。
+上限を1 GiBに戻す場合は、`maxDriveUploadSize` を1073741824に変更し、同じ起動コマンドで再起動する。既存の大きなファイルを保持するため、列の型は `bigint` のままにする。2 GiB以上のファイルがある場合、マイグレーションの切り戻しはエラーになる。
+
+同期を有効にしている間は、管理画面でベースロールの上限を変更しても次回の `--migrate` 起動時に設定ファイルの値に戻る。管理画面で上限を管理する場合は `syncDriveUploadPolicy` を省略するか `false` にする。
 
 ## 切断と再開
 
@@ -32,4 +37,4 @@
 
 サーバーはパートを任意の順序で受け付け、受信済みのパートが再送されても上書きしない。`part` が返す `offset` は先頭から連続して受信したバイト数を表す。全パートの送信が成功したら `drive/uploads/complete` でドライブへ登録する。完了応答が届かなかった場合、同じIDで完了を再要求できる。`drive/uploads/abort` は未完了の送信を取り消す。
 
-大容量のE2Eテストには専用のテスト用DBとRedisを使う。`.config/test.yml` に上記の `maxDriveUploadSize` を指定して環境変数 `MISSKEY_TEST_LARGE_UPLOAD=1` を設定し、`pnpm --filter backend test:e2e test/e2e/drive-uploads.ts --run` を実行する。テストは専用DBのベースロールを更新し、1 GiBのデータを送信して保存後のサイズ、ハッシュ、ノート添付を確認する。
+大容量のE2Eテストには専用のテスト用DBとRedisを使う。`.config/test.yml` に上記の `maxDriveUploadSize` を指定して環境変数 `MISSKEY_TEST_LARGE_UPLOAD=1` を設定し、`pnpm --filter backend test:e2e test/e2e/drive-uploads.ts --run` を実行する。テストは専用DBのベースロールを更新し、5 GiBのデータを640パートに分けて送信する。途中再開、保存後のサイズとハッシュ、ドライブ使用量、ノート添付を確認する。

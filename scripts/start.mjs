@@ -174,6 +174,7 @@ async function runStep(args) {
 
 if (process.argv.includes('--migrate')) {
 	await runStep([require.resolve('typeorm/cli.js'), 'migration:run', '-d', 'ormconfig.js']);
+	await runStep(['./scripts/sync-drive-upload-policy.mjs']);
 }
 
 await runStep(['./scripts/check_connect.js']);

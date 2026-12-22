@@ -57,7 +57,7 @@ export class MiDriveFile {
 	})
 	public type: string;
 
-	@Column('integer', {
+	@Column('bigint', {
 		comment: 'The file size (bytes) of the DriveFile.',
 	})
 	public size: number;

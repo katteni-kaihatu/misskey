@@ -26,7 +26,8 @@ export const meta = {
 
 export const paramDef = {
 	type: 'object',
-	properties: { uploadId, size: { type: 'integer', minimum: 1, maximum: 2147483647 } },
+	// Let the service report oversized files as 413, including one byte above the configured maximum.
+	properties: { uploadId, size: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER } },
 	required: ['uploadId', 'size'],
 } as const;
 

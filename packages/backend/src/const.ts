@@ -12,6 +12,8 @@ export const PER_NOTE_REACTION_USER_PAIR_CACHE_MAX = 16;
 
 export const MAX_USER_EMOJIS = 128;
 
+export const MAX_DRIVE_UPLOAD_SIZE = 5 * 1024 * 1024 * 1024;
+
 export const MAX_PAGE_BLOCKS = 1024; // 入れ子を含む
 export const MAX_PAGE_BLOCK_DEPTH = 6; // 最上位のセクションの見出しはh2のため、h6のセクションの中身まで
 

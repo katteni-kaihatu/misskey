@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { load as loadYaml } from 'js-yaml';
 import { type FastifyServerOptions } from 'fastify';
+import { MAX_DRIVE_UPLOAD_SIZE } from './const.js';
 import type * as Sentry from '@sentry/node';
 import type * as SentryVue from '@sentry/vue';
 import type { RedisOptions as IoRedisRedisOptions } from 'ioredis';
@@ -101,6 +102,7 @@ type Source = {
 
 	maxFileSize?: number;
 	maxDriveUploadSize?: number;
+	syncDriveUploadPolicy?: boolean;
 	driveUploadDir?: string;
 
 	clusterLimit?: number;
@@ -186,6 +188,7 @@ export type Config = {
 	allowedPrivateNetworks: string[] | undefined;
 	maxFileSize: number;
 	maxDriveUploadSize?: number;
+	syncDriveUploadPolicy?: boolean;
 	driveUploadDir?: string;
 	clusterLimit: number | undefined;
 	threadPoolSize: number;
@@ -302,8 +305,11 @@ export function loadConfig(): Config {
 	const internalMediaProxy = `${scheme}://${host}/proxy`;
 	const redis = convertRedisOptions(config.redis, host);
 	if (config.maxDriveUploadSize != null && (!Number.isSafeInteger(config.maxDriveUploadSize) ||
-		config.maxDriveUploadSize < (config.maxFileSize ?? 262144000) || config.maxDriveUploadSize > 2147483647)) {
-		throw new Error('maxDriveUploadSize must be between maxFileSize and 2147483647 bytes.');
+		config.maxDriveUploadSize < (config.maxFileSize ?? 262144000) || config.maxDriveUploadSize > MAX_DRIVE_UPLOAD_SIZE)) {
+		throw new Error(`maxDriveUploadSize must be between maxFileSize and ${MAX_DRIVE_UPLOAD_SIZE} bytes.`);
+	}
+	if (config.syncDriveUploadPolicy === true && (config.maxDriveUploadSize == null || config.maxDriveUploadSize % (1024 * 1024) !== 0)) {
+		throw new Error('syncDriveUploadPolicy requires maxDriveUploadSize in whole MiB.');
 	}
 
 	return {
@@ -355,6 +361,7 @@ export function loadConfig(): Config {
 		allowedPrivateNetworks: config.allowedPrivateNetworks,
 		maxFileSize: config.maxFileSize ?? 262144000,
 		maxDriveUploadSize: config.maxDriveUploadSize,
+		syncDriveUploadPolicy: config.syncDriveUploadPolicy === true,
 		driveUploadDir: config.driveUploadDir,
 		clusterLimit: config.clusterLimit,
 		threadPoolSize: config.threadPoolSize ?? 1,

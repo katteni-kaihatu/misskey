@@ -109,14 +109,14 @@ describe('Resumable Drive uploads', () => {
 		assert.equal((await api('drive/uploads/abort', { uploadId }, alice)).status, 204);
 		assert.equal((await api('drive/uploads/complete', { uploadId }, alice)).status, 400);
 	});
-	// Opt in with maxDriveUploadSize: 1073741824 in .config/test.yml and 2 GiB free disk.
-	test.runIf(process.env.MISSKEY_TEST_LARGE_UPLOAD === '1')('uploads exactly 1 GiB under the 1024 MiB base policy', async () => {
-		const size = 1024 * 1024 * 1024;
+	// Opt in with maxDriveUploadSize: 5368709120 in .config/test.yml and at least 11 GiB free disk.
+	test.runIf(process.env.MISSKEY_TEST_LARGE_UPLOAD === '1')('uploads exactly 5 GiB under the 5120 MiB base policy', async () => {
+		const size = 5 * 1024 * 1024 * 1024;
 		const meta = await api('meta', { detail: true });
 		assert.equal(meta.body.maxDriveUploadSize, size);
 		assert.equal((await api('admin/roles/update-default-policies', {
 			// The admin endpoint currently generates an empty object type for policies.
-			policies: { ...meta.body.policies, maxFileSizeMb: 1024, driveCapacityMb: 2048 } as never,
+			policies: { ...meta.body.policies, maxFileSizeMb: 5120, driveCapacityMb: 10240 } as never,
 		}, admin)).status, 204);
 		const user = await signup({ username: 'largeupload' });
 		const uploadId = randomUUID();
@@ -140,7 +140,9 @@ describe('Resumable Drive uploads', () => {
 		assert.equal(file.status, 200, JSON.stringify(file.body));
 		assert.equal(file.body.size, size);
 		assert.equal(file.body.md5, hash.digest('hex'));
+		assert.equal((await api('drive/files/show', { fileId: file.body.id }, user)).body.size, size);
+		assert.equal((await api('drive', {}, user)).body.usage, size);
 		assert.equal((await post(user, { fileIds: [file.body.id] })).fileIds?.[0], file.body.id);
 		await api('drive/files/delete', { fileId: file.body.id }, user);
-	}, 240000);
+	}, 900000);
 });
