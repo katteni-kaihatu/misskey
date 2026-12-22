@@ -92,6 +92,19 @@ describe('API', () => {
 		});
 	});
 
+	test.each(['prepare', 'add-reaction', 'remove-reaction', 'react'] as const)('連携先の操作権限がないアプリは %s を実行できない', async action => {
+		const token = await createAppToken(alice, action === 'prepare' ? ['read:gridspace-private', 'write:reactions'] : ['read:gridspace-private']);
+		await failedApiCall({
+			endpoint: 'gridspace/private-action',
+			parameters: { action, channelId: 'channel', noteId: 'note', reaction: '👍', expectedActorUri: 'https://example.com/users/a' },
+			user: { token },
+		}, {
+			status: 403,
+			code: 'PERMISSION_DENIED',
+			id: '1370e5b7-d4eb-4566-bb1d-7748ee6a1838',
+		});
+	});
+
 	test('管理者専用のAPIのアクセス制限', async () => {
 		const application = await createAppToken(alice, ['read:account']);
 		const application2 = await createAppToken(alice, ['read:admin:index-stats']);

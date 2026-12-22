@@ -28,7 +28,7 @@ import { GridspaceLinkError, GridspaceLinkService, type GridspacePeerLinkRequest
 import { GridspacePrivateService } from './GridspacePrivateService.js';
 import { GridspaceReactionService } from './GridspaceReactionService.js';
 import { GRIDSPACE_ACTION_SCOPE } from './link-crypto.js';
-import { PRIVATE_FILE_LIMIT } from './private-protocol.js';
+import { PRIVATE_FILE_LIMIT, type PrivateNote } from './private-protocol.js';
 import type { ActionOptions, ActionPeerRequest, UploadOptions, UploadPeerRequest } from './action-protocol.js';
 
 @Injectable()
@@ -149,16 +149,41 @@ export class GridspaceActionService {
 		};
 	}
 
-	public async action(viewer: MiLocalUser, input: ActionOptions) {
+	private assertAppTarget(note: PrivateNote, input: ActionOptions, origin: string) {
+		if (note.id !== input.noteId || note.origin !== origin) throw new GridspaceLinkError('ACTION_REJECTED');
+		if (input.conversationUri) {
+			if (note.conversationUri !== input.conversationUri || !note.multiNoteKind || note.includeDefault !== false) throw new GridspaceLinkError('ACTION_REJECTED');
+		} else if (!input.channelId || (note.multiNoteKind && !note.includeDefault) ||
+			(note.channelId !== input.channelId && note.channel?.id !== input.channelId &&
+				!note.channelPlacements?.some(p => p.origin === origin && p.channelId === input.channelId && p.state === 'active'))) {
+			throw new GridspaceLinkError('ACTION_REJECTED');
+		}
+	}
+
+	public async action(viewer: MiLocalUser, input: ActionOptions, fromApp = false) {
 		const channel = input.conversationUri ? await this.placementActions!.destination(viewer, input.conversationUri, input.noteId) : input.channelId ? await this.channelAuth.destination(viewer) : null;
 		const link = channel ? null : await this.links.privateLink(viewer.id);
-		if (!(await this.reader.notes(viewer, { mode: 'show', noteId: input.noteId, channelId: input.channelId, conversationUri: input.conversationUri }, 1)).notes.length) throw new GridspaceLinkError('ACTION_REJECTED');
+		const current = (await this.reader.notes(viewer, { mode: 'show', noteId: input.noteId, channelId: input.channelId, conversationUri: input.conversationUri }, 1)).notes[0];
+		if (!current) throw new GridspaceLinkError('ACTION_REJECTED');
+		let appActor: string | undefined;
+		if (fromApp) {
+			if (!channel) throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
+			appActor = channel.peerUserId ? `${channel.peerOrigin}/users/${channel.peerUserId}` : `${this.config.url}/users/${viewer.id}`;
+			if (input.expectedActorUri && input.expectedActorUri !== appActor) throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
+			this.assertAppTarget(current, input, channel.peerOrigin);
+			await channel.check();
+		}
 		const result = await this.links.json<Awaited<ReturnType<GridspaceActionService['peerAction']>>>('/gridspace/v1/private/action', {
 			action: input.action, conversationUri: input.conversationUri, noteId: input.noteId, channelId: input.channelId, expectedActorUri: input.expectedActorUri, reaction: input.reaction, choice: input.choice, untilId: input.untilId, limit: input.limit, ...(channel ? channel.credential : this.links.privateCredential(link!)),
 		});
+		if (fromApp) {
+			this.assertAppTarget(result.note, input, channel!.peerOrigin);
+			if (result.account.uri !== appActor) throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
+		}
 		if (input.conversationUri) {
 			const latest = (await this.reader.notes(viewer, { mode: 'show', noteId: input.noteId, conversationUri: input.conversationUri }, 1)).notes[0];
 			if (!latest) throw new GridspaceLinkError('ACTION_REJECTED');
+			if (fromApp) this.assertAppTarget(latest, input, channel!.peerOrigin);
 			await channel!.check();
 			return { ...result, note: latest };
 		}

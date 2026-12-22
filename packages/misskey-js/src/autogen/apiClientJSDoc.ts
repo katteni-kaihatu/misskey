@@ -3469,10 +3469,9 @@ declare module '../api.js' {
     ): Promise<SwitchCaseResponseType<E, P>>;
 
     /**
-     * No description provided.
+     * App tokens also require read:gridspace-private. Only channel or conversation reaction preparation and changes are available to apps. Changes require expectedActorUri.
      *
-     * **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
-     * **Credential required**: *Yes*
+     * **Credential required**: *Yes* / **Permission**: *write:gridspace-actions*
      */
     request<E extends 'gridspace/private-action', P extends Endpoints[E]['req']>(
       endpoint: E,

@@ -7,11 +7,12 @@ import { Injectable } from '@nestjs/common';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
 import { GridspaceActionService } from '@/core/gridspace/GridspaceActionService.js';
-import { GridspaceLinkError } from '@/core/gridspace/GridspaceLinkService.js';
+import { GridspaceLinkError, GridspaceLinkService } from '@/core/gridspace/GridspaceLinkService.js';
 import { actionOptionsSchema, actionResultSchema } from '@/core/gridspace/action-protocol.js';
 
 export const meta = {
-	tags: ['account'], requireCredential: true, secure: true, prohibitMoved: true,
+	tags: ['account'], requireCredential: true, kind: 'write:gridspace-actions', prohibitMoved: true,
+	description: 'App tokens also require read:gridspace-private. Only channel or conversation reaction preparation and changes are available to apps. Changes require expectedActorUri.',
 	limit: { duration: 60000, max: 60 },
 	errors: { unavailable: { message: 'Linked account operation is unavailable.', code: 'GRIDSPACE_ACTION_UNAVAILABLE', id: 'a3520246-54ca-482f-a9c6-abb4ceefb626' } },
 	res: actionResultSchema,
@@ -20,9 +21,19 @@ export const paramDef = { type: 'object', properties: actionOptionsSchema, requi
 
 @Injectable()
 export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
-	constructor(private actions: GridspaceActionService) {
-		super(meta, paramDef, async (ps, me) => {
-			try { return await this.actions.action(me, ps); } catch (error) {
+	constructor(private actions: GridspaceActionService, private links: GridspaceLinkService) {
+		super(meta, paramDef, async (ps, me, token) => {
+			try {
+				this.links.assertPrivateCaller(token);
+				if (token) {
+					if (!token.permission.includes('read:gridspace-private') || !!ps.channelId === !!ps.conversationUri ||
+						!['prepare', 'react', 'add-reaction', 'remove-reaction'].includes(ps.action) ||
+						(ps.action !== 'prepare' && !ps.expectedActorUri)) {
+						throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
+					}
+				}
+				return await this.actions.action(me, ps, token != null);
+			} catch (error) {
 				if (error instanceof GridspaceLinkError) throw new ApiError(meta.errors.unavailable, { reason: error.code });
 				throw error;
 			}

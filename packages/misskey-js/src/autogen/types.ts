@@ -2848,10 +2848,9 @@ export type paths = {
     '/gridspace/private-action': {
         /**
          * gridspace/private-action
-         * @description No description provided.
+         * @description App tokens also require read:gridspace-private. Only channel or conversation reaction preparation and changes are available to apps. Changes require expectedActorUri.
          *
-         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
-         *     **Credential required**: *Yes*
+         *     **Credential required**: *Yes* / **Permission**: *write:gridspace-actions*
          */
         post: operations['gridspace___private-action'];
     };
