@@ -304,12 +304,15 @@ export class NotePlacementService {
 		return result;
 	}
 
-	public async removeLocal(viewer: MiLocalUser, channelId: string, canonicalUri: string) {
+	public async removeLocal(viewer: MiLocalUser, channelId: string, canonicalUri: string, authorOnly = false) {
 		await this.db.transaction(async manager => {
 			await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', ['gridspace-note:' + canonicalUri]);
 			const channel = await manager.findOne(MiChannel, { where: { id: channelId }, lock: { mode: 'for_no_key_update' } });
 			const row = await manager.findOne(MiNoteChannelPlacement, { where: { channelId, canonicalUri }, relations: { note: true } });
 			if (!channel || !row || row.note?.multiNoteKind !== 'root') throw new PlacementError('no-such-placement');
+			if (authorOnly && (row.note.userId !== viewer.id || row.note.userHost || row.note.uri || canonicalUri !== this.origin + '/notes/' + row.note.id)) {
+				throw new PlacementError('cannot-remove-placement');
+			}
 			if (viewer.id !== channel.userId && viewer.id !== row.note.userId && !await this.moduleRef.get<RoleService>('RoleService', { strict: false }).isModerator(viewer)) {
 				throw new PlacementError('cannot-remove-placement');
 			}

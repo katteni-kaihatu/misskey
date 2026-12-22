@@ -2739,20 +2739,18 @@ export type paths = {
     '/gridspace/multi-note/remove': {
         /**
          * gridspace/multi-note/remove
-         * @description Removes one channel placement.
+         * @description Removes one channel placement. Apps require read:gridspace-private and must own the local original. Peer channels also require write:gridspace-channel.
          *
-         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
-         *     **Credential required**: *Yes*
+         *     **Credential required**: *Yes* / **Permission**: *write:notes*
          */
         post: operations['gridspace___multi-note___remove'];
     };
     '/gridspace/multi-note/retry': {
         /**
          * gridspace/multi-note/retry
-         * @description Retries outstanding deliveries for this actor's original note.
+         * @description Retries outstanding deliveries for this actor's original note. Apps require read:gridspace-private and write:gridspace-channel. Only the original author may retry via an app.
          *
-         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
-         *     **Credential required**: *Yes*
+         *     **Credential required**: *Yes* / **Permission**: *write:notes*
          */
         post: operations['gridspace___multi-note___retry'];
     };
@@ -2777,10 +2775,9 @@ export type paths = {
     '/gridspace/note-menu': {
         /**
          * gridspace/note-menu
-         * @description No description provided.
+         * @description Apps require read:gridspace-private, read:account, channelId and expectedActorUri from private-action prepare. Favorites require write:favorites, thread and clip changes write:account, and reports write:report-abuse. Apps cannot pin, delete or create public clips.
          *
-         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
-         *     **Credential required**: *Yes*
+         *     **Credential required**: *Yes* / **Permission**: *write:gridspace-actions*
          */
         post: operations['gridspace___note-menu'];
     };

@@ -3338,10 +3338,9 @@ declare module '../api.js' {
     ): Promise<SwitchCaseResponseType<E, P>>;
 
     /**
-     * Removes one channel placement.
+     * Removes one channel placement. Apps require read:gridspace-private and must own the local original. Peer channels also require write:gridspace-channel.
      *
-     * **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
-     * **Credential required**: *Yes*
+     * **Credential required**: *Yes* / **Permission**: *write:notes*
      */
     request<E extends 'gridspace/multi-note/remove', P extends Endpoints[E]['req']>(
       endpoint: E,
@@ -3350,10 +3349,9 @@ declare module '../api.js' {
     ): Promise<SwitchCaseResponseType<E, P>>;
 
     /**
-     * Retries outstanding deliveries for this actor's original note.
+     * Retries outstanding deliveries for this actor's original note. Apps require read:gridspace-private and write:gridspace-channel. Only the original author may retry via an app.
      *
-     * **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
-     * **Credential required**: *Yes*
+     * **Credential required**: *Yes* / **Permission**: *write:notes*
      */
     request<E extends 'gridspace/multi-note/retry', P extends Endpoints[E]['req']>(
       endpoint: E,
@@ -3384,10 +3382,9 @@ declare module '../api.js' {
     ): Promise<SwitchCaseResponseType<E, P>>;
 
     /**
-     * No description provided.
+     * Apps require read:gridspace-private, read:account, channelId and expectedActorUri from private-action prepare. Favorites require write:favorites, thread and clip changes write:account, and reports write:report-abuse. Apps cannot pin, delete or create public clips.
      *
-     * **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
-     * **Credential required**: *Yes*
+     * **Credential required**: *Yes* / **Permission**: *write:gridspace-actions*
      */
     request<E extends 'gridspace/note-menu', P extends Endpoints[E]['req']>(
       endpoint: E,

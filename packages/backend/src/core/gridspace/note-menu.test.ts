@@ -11,12 +11,14 @@ import type { Config } from '@/config.js';
 import type { MiLocalUser } from '@/models/User.js';
 import type { MiNote } from '@/models/Note.js';
 import NoteState from '@/server/api/endpoints/notes/state.js';
-import { GridspaceLinkError } from './GridspaceLinkService.js';
+import { GridspaceLinkError, GridspaceLinkService } from './GridspaceLinkService.js';
 import type { MiGridspaceLink } from '@/models/Gridspace.js';
 import { MiClip } from '@/models/Clip.js';
 import { GridspaceNoteMenuService } from './GridspaceNoteMenuService.js';
 import type { GridspacePrivateService } from './GridspacePrivateService.js';
-import type { GridspaceLinkService } from './GridspaceLinkService.js';
+import type { MiAccessToken } from '@/models/AccessToken.js';
+import NoteMenu from '@/server/api/endpoints/gridspace/note-menu.js';
+import { GRIDSPACE_CLIENT_PATH, GRIDSPACE_PRIVATE_CLIENT_PATH } from './link-crypto.js';
 import type { NoteMenuPeerRequest } from './note-menu-protocol.js';
 
 function fixture() {
@@ -39,6 +41,114 @@ function fixture() {
  const input = { action: 'favorite', noteId: 'note', expectedActorUri: 'https://r.example/users/old' } as NoteMenuPeerRequest;
  return { service, db, repo, links, reader, modules, native, execute, user, input };
 }
+
+function appFixture() {
+ const f = fixture();
+ const origin = 'https://r.example';
+ const actorUri = origin + '/users/old';
+ const link = { peerOrigin: origin, peerUserId: 'old', initiator: true, privateMutualGrantId: 'pair', privateMutualReady: true };
+ const post = { origin, id: 'note', uri: origin + '/notes/note', channelId: 'ch', author: { uri: origin + '/users/author' }, canQuoteOutside: true };
+ const clip = { id: 'clip', userId: 'old', isPublic: false };
+ const result = { actorUri, canWrite: true, isOwn: false, isPinned: false, isFavorited: false, isMutedThread: false, deleted: false,
+  clips: [{ id: 'clip', name: 'Clip', extra: true }], translation: { sourceLang: 'JA', text: 'test' }, gridspaceDeleteTarget: { noteId: 'unexpected' } };
+ const config = { url: 'https://g.example', gridspace: { enabled: true, channelRole: 'client', peerUrl: origin } } as Config;
+ const endpoint = new NoteMenu(new GridspaceNoteMenuService(f.db, config, f.links, f.reader, f.modules), f.links);
+ f.links.privateLink.mockResolvedValue(link as MiGridspaceLink);
+ const guard = Object.assign(Object.create(GridspaceLinkService.prototype), { peer: { peerOrigin: origin } });
+ f.links.assertPrivateCaller.mockImplementation(guard.assertPrivateCaller.bind(guard));
+ f.reader.notes.mockResolvedValue({ notes: [post] } as never);
+ f.reader.collections.mockResolvedValue({ origin, clipsList: [clip] } as never);
+ f.links.json.mockImplementation(async path => path === '/gridspace/v1/private/check' ? { canInteract: true } : result);
+ const scopes = ['read:gridspace-private', 'read:account', 'write:gridspace-actions'];
+ const invoke = (params: object, permission = scopes, name = 'app') => endpoint.exec({ noteId: 'note', channelId: 'ch', expectedActorUri: actorUri, ...params }, f.user, { name, permission } as MiAccessToken);
+ return { ...f, origin, link, post, clip, result, scopes, invoke, endpoint };
+}
+
+test.each([
+ ['state', '', {}], ['clips', '', {}], ['translate', '', { targetLang: 'en' }],
+ ['favorite', 'write:favorites', {}], ['unfavorite', 'write:favorites', {}],
+ ['mute-thread', 'write:account', {}], ['unmute-thread', 'write:account', {}],
+ ['clip-create', 'write:account', { name: 'New' }], ['clip-add', 'write:account', { clipId: 'clip' }],
+ ['clip-remove', 'write:account', { clipId: 'clip' }], ['report', 'write:report-abuse', { comment: 'test' }],
+] as const)('binds app %s to a channel, grant, actor and both visibility checks', async (action, scope, params) => {
+ const f = appFixture();
+ const args = { action, ...params };
+ const permissions = scope ? [...f.scopes, scope] : f.scopes;
+ for (const missing of ['read:gridspace-private', 'read:account', ...(scope ? [scope] : [])]) {
+  await expect(f.invoke(args, permissions.filter(s => s !== missing))).rejects.toMatchObject({ code: 'GRIDSPACE_ACTION_UNAVAILABLE' });
+ }
+ expect(f.links.privateLink).not.toHaveBeenCalled();
+ const result = await f.invoke({ ...args, accessToken: 'injected', localUserId: 'other' }, permissions);
+ const verb = action === 'clip-add' || action === 'clip-create' ? action + '-private' : action;
+ expect(f.links.json).toHaveBeenLastCalledWith('/gridspace/v1/private/note-menu', expect.objectContaining({
+  action: verb, ...params, noteId: 'note', channelId: 'ch', expectedActorUri: f.result.actorUri, accessToken: 'secret',
+ }));
+ expect(f.reader.notes).toHaveBeenCalledTimes(2);
+ expect(f.links.checkPrivateUnchanged).toHaveBeenCalledTimes(2);
+ expect(result).not.toHaveProperty('gridspaceDeleteTarget');
+ expect(result.clips).toEqual(action === 'clips' ? [{ id: 'clip', name: 'Clip' }] : []);
+ expect(result.translation).toEqual(action === 'translate' ? f.result.translation : undefined);
+});
+
+test('apps cannot use Web-only operations, peer tokens, ambiguous routes or mismatched accounts', async () => {
+ const f = appFixture();
+ const scope = [...f.scopes, 'write:account', 'write:notes', 'write:favorites', 'write:report-abuse'];
+ for (const patch of [{ channelId: undefined }, { conversationUri: 'other' }, { expectedActorUri: undefined }, { expectedActorUri: 'other' },
+  { action: 'delete' }, { action: 'pin' }, { action: 'unpin' }, { action: 'clip-create', name: 'new', isPublic: true },
+  { action: 'clip-add' }, { action: 'translate' }, { action: 'report', comment: ' ' }]) {
+  await expect(f.invoke(patch, scope)).rejects.toMatchObject({ code: 'GRIDSPACE_ACTION_UNAVAILABLE' });
+ }
+ for (const path of [GRIDSPACE_CLIENT_PATH, GRIDSPACE_PRIVATE_CLIENT_PATH]) {
+  await expect(f.invoke({}, scope, f.origin + path)).rejects.toMatchObject({ info: { reason: 'AUTHORIZATION_REVOKED' } });
+ }
+ for (const patch of [{ initiator: false }, { privateMutualReady: false }, { privateMutualGrantId: null }, { peerOrigin: 'https://other.example' }]) {
+  f.links.privateLink.mockResolvedValueOnce({ ...f.link, ...patch } as MiGridspaceLink);
+  await expect(f.invoke({})).rejects.toBeDefined();
+ }
+ expect(f.links.json).not.toHaveBeenCalled();
+ await f.endpoint.exec({ action: 'pin', noteId: 'note', expectedActorUri: f.result.actorUri }, f.user, null);
+ expect(f.links.json).toHaveBeenCalledOnce();
+});
+
+test.each([{ id: 'other' }, { origin: 'other' }, { uri: 'https://g.example/notes/note' }, { channelId: 'other' },
+ { channel: { id: 'other' } }, { multiNoteKind: 'root' }, { conversationUri: 'other' }])('rejects a substituted target before dispatch and after the response %j', async change => {
+ const f = appFixture();
+ const changed = { notes: [{ ...f.post, ...change }] };
+ f.reader.notes.mockResolvedValueOnce(changed as never);
+ await expect(f.invoke({})).rejects.toBeDefined();
+ expect(f.links.json).not.toHaveBeenCalled();
+ f.reader.notes.mockResolvedValueOnce({ notes: [f.post] } as never).mockResolvedValueOnce(changed as never);
+ await expect(f.invoke({})).rejects.toBeDefined();
+ expect(f.links.json).toHaveBeenCalledOnce();
+});
+
+test('rejects changed grants and wrong actors, and never dispatches reports against either identity', async () => {
+ const f = appFixture();
+ for (const uri of [f.result.actorUri, 'https://g.example/users/old']) {
+  f.reader.notes.mockResolvedValueOnce({ notes: [{ ...f.post, author: { uri } }] } as never);
+  await expect(f.invoke({ action: 'report', comment: 'test' }, [...f.scopes, 'write:report-abuse'])).rejects.toBeDefined();
+ }
+ f.links.checkPrivateUnchanged.mockRejectedValueOnce(new GridspaceLinkError('AUTHORIZATION_REVOKED'));
+ await expect(f.invoke({})).rejects.toBeDefined();
+ expect(f.links.json).not.toHaveBeenCalled();
+ f.links.json.mockResolvedValueOnce({ ...f.result, actorUri: 'other' });
+ await expect(f.invoke({})).rejects.toBeDefined();
+ f.links.checkPrivateUnchanged.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new GridspaceLinkError('AUTHORIZATION_REVOKED'));
+ await expect(f.invoke({})).rejects.toBeDefined();
+});
+
+test('rejects foreign or public clips and non-exportable posts before adding or creating a clip', async () => {
+ const f = appFixture();
+ const access = [...f.scopes, 'write:account'];
+ for (const patch of [{ id: 'other' }, { userId: 'other' }, { isPublic: true }]) {
+  f.reader.collections.mockResolvedValueOnce({ origin: f.origin, clipsList: [{ ...f.clip, ...patch }] } as never);
+  await expect(f.invoke({ action: 'clip-add', clipId: 'clip' }, access)).rejects.toBeDefined();
+ }
+ f.reader.notes.mockResolvedValue({ notes: [{ ...f.post, canQuoteOutside: false }] } as never);
+ await expect(f.invoke({ action: 'clip-add', clipId: 'clip' }, access)).rejects.toBeDefined();
+ await expect(f.invoke({ action: 'clip-create', name: 'new' }, access)).rejects.toBeDefined();
+ expect(f.links.json).not.toHaveBeenCalled();
+});
 
 test('uses the source identity and checks authorization under a lock before mutating', async () => {
  const f = fixture();

@@ -597,10 +597,19 @@ export class GridspacePlacementService implements OnModuleInit, OnApplicationShu
 		});
 	}
 
-	public async remove(user: MiLocalUser, input: { canonicalUri: string; channelId: string; channelOrigin: string }): Promise<void> {
+	private async lockAppOriginal(manager: EntityManager, user: MiLocalUser, noteId: string) {
+		const original = await manager.findOne(MiNote, {
+			select: { id: true }, where: { id: noteId, userId: user.id, multiNoteKind: 'root', uri: IsNull(), userHost: IsNull() },
+			lock: { mode: 'pessimistic_read' },
+		});
+		if (!original) throw revoked();
+	}
+
+	public async remove(user: MiLocalUser, input: { canonicalUri: string; channelId: string; channelOrigin: string }, authorOnly = false): Promise<void> {
+		if (authorOnly) ownedId(input.canonicalUri, this.config.url, 'notes');
 		if (input.channelOrigin === this.config.url) {
 			if (input.canonicalUri.startsWith(this.config.url + '/notes/')) {
-				await this.modules.get(NotePlacementService, { strict: false }).removeLocal(user, input.channelId, input.canonicalUri);
+				await this.modules.get(NotePlacementService, { strict: false }).removeLocal(user, input.channelId, input.canonicalUri, authorOnly);
 				return;
 			}
 			if (!this.peer) throw unavailable();
@@ -620,8 +629,9 @@ export class GridspacePlacementService implements OnModuleInit, OnApplicationShu
 		if (!this.peer || input.channelOrigin !== this.peer.peerOrigin) throw unavailable();
 		const noteId = ownedId(input.canonicalUri, this.config.url, 'notes');
 		await this.db.transaction(async manager => {
+			if (authorOnly) await this.lockAppOriginal(manager, user, noteId);
 			const repo = manager.getRepository(MiGridspacePlacementTarget);
-			const row = await repo.findOne({ where: { noteId, authorId: user.id, channelId: input.channelId, peerOrigin: input.channelOrigin }, lock: { mode: 'pessimistic_write' } });
+			const row = await repo.findOne({ where: { noteId, authorId: user.id, channelId: input.channelId, peerOrigin: input.channelOrigin, canonicalUri: input.canonicalUri }, lock: { mode: 'pessimistic_write' } });
 			if (!row) throw revoked();
 			if (row.state === 'removed' || row.state === 'origin-deleted') return;
 			await repo.update(row.id, { state: 'removed', sourceRevision: row.sourceRevision + 1, ...enqueue() });
@@ -629,10 +639,19 @@ export class GridspacePlacementService implements OnModuleInit, OnApplicationShu
 		});
 	}
 
-	public async retry(user: MiLocalUser, canonicalUri: string): Promise<void> {
+	public async retry(user: MiLocalUser, canonicalUri: string, authorOnly = false): Promise<void> {
 		const noteId = ownedId(canonicalUri, this.config.url, 'notes');
 		await this.currentActorCredential(user);
 		if (!await this.peerEnabled()) throw unavailable();
+		if (authorOnly) {
+			const peerOrigin = this.peer!.peerOrigin;
+			await this.db.transaction(async manager => {
+				await this.lockAppOriginal(manager, user, noteId);
+				await manager.getRepository(MiGridspacePlacementTarget).update({ canonicalUri, noteId, peerOrigin, authorId: user.id,
+					state: In(['failed', 'pending']), permanentFailure: false }, { state: 'pending', ...enqueue() });
+			});
+			return;
+		}
 		const original = await this.db.getRepository(MiNote).findOneBy({ id: noteId, multiNoteKind: 'root', uri: IsNull(), userHost: IsNull() });
 		if (!original || (original.userId !== user.id && !await this.roles.isModerator(user))) throw revoked();
 		await this.db.getRepository(MiGridspacePlacementTarget).update({ canonicalUri, noteId, authorId: original.userId,

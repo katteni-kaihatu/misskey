@@ -10,11 +10,14 @@ import type { EntityManager, Repository } from 'typeorm';
 import type { MiGridspacePlacement } from '@/models/GridspacePlacement.js';
 import type { MiLocalUser } from '@/models/User.js';
 import { MiGridspaceNoteTombstone } from '@/models/Gridspace.js';
-import { PlacementError } from '@/core/NotePlacementService.js';
+import type { Config } from '@/config.js';
+import type { MiAccessToken } from '@/models/AccessToken.js';
+import { GRIDSPACE_CLIENT_PATH, GRIDSPACE_PRIVATE_CLIENT_PATH } from './link-crypto.js';
+import { NotePlacementService, PlacementError } from '@/core/NotePlacementService.js';
 import RemoveEndpoint, { meta as removeMeta } from '@/server/api/endpoints/gridspace/multi-note/remove.js';
-import { meta as retryMeta } from '@/server/api/endpoints/gridspace/multi-note/retry.js';
+import RetryEndpoint, { meta as retryMeta } from '@/server/api/endpoints/gridspace/multi-note/retry.js';
 import { GridspacePlacementService } from './GridspacePlacementService.js';
-import { GridspaceLinkError } from './GridspaceLinkService.js';
+import { GridspaceLinkError, GridspaceLinkService } from './GridspaceLinkService.js';
 import { previewHash, signPlacementProof, verifyPlacementProof, type PlacementProof } from './placement-protocol.js';
 
 const peer = { origin: 'https://a.example', peerOrigin: 'https://b.example', secret: randomBytes(32), communityId: 'pair', keyId: 'key' };
@@ -99,11 +102,56 @@ test('incoming placement policy errors remain typed and unknown transport errors
 	await expect(service['call']('prepare', input)).rejects.toMatchObject({ code: 'PEER_UNAVAILABLE', message: 'PEER_UNAVAILABLE' });
 });
 
+test('app cleanup binds the author and requires permission for peer destinations', async () => {
+	const placements = mockDeep<GridspacePlacementService>();
+	const links = Object.assign(Object.create(GridspaceLinkService.prototype), { peer });
+	const remove = new RemoveEndpoint(placements, links, { url: peer.origin } as Config);
+	const retry = new RetryEndpoint(placements, links);
+	const local = { canonicalUri: peer.origin + '/notes/original', channelOrigin: peer.origin, channelId: 'ch' };
+	const remote = { ...local, channelOrigin: peer.peerOrigin };
+	const me = { id: 'viewer' } as MiLocalUser;
+	const basic = { name: 'app', permission: ['write:notes', 'read:gridspace-private'] } as MiAccessToken;
+	const full = { ...basic, permission: [...basic.permission, 'write:gridspace-channel'] } as MiAccessToken;
+	expect(removeMeta.kind).toBe('write:notes');
+	expect(retryMeta.kind).toBe('write:notes');
+	for (const token of [basic, { ...full, permission: ['write:notes', 'write:gridspace-channel'] },
+		...[GRIDSPACE_CLIENT_PATH, GRIDSPACE_PRIVATE_CLIENT_PATH].map(path => ({ ...full, name: peer.peerOrigin + path }))]) {
+		await expect(remove.exec(remote, me, token)).rejects.toMatchObject({ code: 'PLACEMENT_UNAVAILABLE' });
+		await expect(retry.exec({ canonicalUri: local.canonicalUri }, me, token)).rejects.toMatchObject({ code: 'PLACEMENT_UNAVAILABLE' });
+	}
+	expect(placements.remove).not.toHaveBeenCalled();
+	expect(placements.retry).not.toHaveBeenCalled();
+	await remove.exec(local, me, basic);
+	await remove.exec(remote, me, full);
+	await retry.exec({ canonicalUri: local.canonicalUri }, me, full);
+	expect(placements.remove).toHaveBeenCalledWith(me, local, true);
+	expect(placements.remove).toHaveBeenCalledWith(me, remote, true);
+	expect(placements.retry).toHaveBeenCalledWith(me, local.canonicalUri, true);
+	await retry.exec({ canonicalUri: local.canonicalUri }, me, null);
+	expect(placements.retry).toHaveBeenLastCalledWith(me, local.canonicalUri, false);
+});
+
+test('an app cannot remove another author’s placement as channel owner or moderator', async () => {
+	const manager = mockDeep<EntityManager>();
+	const isModerator = vi.fn(async () => true);
+	const service = Object.assign(Object.create(NotePlacementService.prototype), {
+		db: { transaction: (work: (m: EntityManager) => unknown) => work(manager) },
+		moduleRef: { get: () => ({ isModerator }) }, config: { url: peer.origin },
+	}) as NotePlacementService;
+	const note = { id: 'root', userId: 'author', multiNoteKind: 'root' };
+	for (const id of ['owner', 'moderator']) {
+		manager.findOne.mockResolvedValueOnce({ userId: 'owner' }).mockResolvedValueOnce({ note, state: 'active' });
+		await expect(service.removeLocal({ id } as MiLocalUser, 'ch', peer.origin + '/notes/root', true)).rejects.toThrow('cannot-remove-placement');
+	}
+	expect(isModerator).not.toHaveBeenCalled();
+	expect(manager.update).not.toHaveBeenCalled();
+});
+
 test('placement cleanup after a move is restricted and local removal errors become API errors', async () => {
 	expect(removeMeta.prohibitMoved).toBe(true);
 	expect(retryMeta.prohibitMoved).toBe(true);
 	const placements = mockDeep<GridspacePlacementService>();
-	const endpoint = new RemoveEndpoint(placements);
+	const endpoint = new RemoveEndpoint(placements, mockDeep<GridspaceLinkService>(), { url: peer.origin } as Config);
 	for (const code of ['cannot-remove-placement', 'no-such-placement']) {
 		placements.remove.mockRejectedValueOnce(new PlacementError(code));
 		await expect(endpoint.exec({ canonicalUri, channelOrigin: peer.peerOrigin, channelId: 'channel' }, { id: 'viewer' } as MiLocalUser, null))

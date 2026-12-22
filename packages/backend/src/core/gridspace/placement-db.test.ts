@@ -321,6 +321,42 @@ test('publishing the same source note to six channels consumes one receiver post
 	expect(await db.getRepository(MiGridspacePlacement).countBy({ canonicalUri, state: 'active' })).toBe(6);
 });
 
+test('apps operate only on their own live original and eligible peer deliveries', async () => {
+	const isModerator = vi.fn(async () => true);
+	const app = Object.assign(Object.create(GridspacePlacementService.prototype), { db, config: { url: origin },
+		peer: { origin, peerOrigin }, roles: { isModerator }, currentActorCredential: async () => true, peerEnabled: async () => true,
+	}) as GridspacePlacementService;
+	const author = { id: 'appAuthor' } as MiLocalUser, admin = { id: 'admin' } as MiLocalUser;
+	const canonicalUri = origin + '/notes/appRoot';
+	const target = { canonicalUri, channelId: 'appChannel', channelOrigin: peerOrigin };
+	await db.query("INSERT INTO note (id, \"userId\", \"multiNoteKind\") VALUES ('appRoot', 'appAuthor', 'root')");
+	const rows = db.getRepository(MiGridspacePlacementTarget);
+	const entry = { canonicalUri, noteId: 'appRoot', authorId: author.id, peerOrigin, sourceRevision: 1, targetRevision: 0, sortAt: new Date(),
+		name: 'channel', color: '#112233', includeDefault: true, state: 'failed' as const, retryAt: null, version: randomUUID(), attempts: 5 };
+	await rows.insert([{ ...entry, channelId: target.channelId }, { ...entry, channelId: 'denied', permanentFailure: true },
+		{ ...entry, channelId: 'unpaired', peerOrigin: 'https://unpaired.example' }, { ...entry, channelId: 'live', state: 'active' }]);
+	const status = async (channelId: string) => (await rows.findOneByOrFail({ canonicalUri, channelId })).state;
+	await expect(app.retry(admin, canonicalUri, true)).rejects.toThrow('AUTHORIZATION_REVOKED');
+	await expect(app.remove(admin, target, true)).rejects.toThrow('AUTHORIZATION_REVOKED');
+	await expect(app.remove(author, { ...target, canonicalUri: peerOrigin + '/notes/appRoot', channelOrigin: origin }, true)).rejects.toThrow();
+	await expect(app.remove(author, { ...target, channelId: 'other' }, true)).rejects.toThrow();
+	expect(await status(target.channelId)).toBe('failed');
+	await app.retry(author, canonicalUri, true);
+	expect(await status(target.channelId)).toBe('pending');
+	expect(await status('denied')).toBe('failed');
+	expect(await status('unpaired')).toBe('failed');
+	expect(await status('live')).toBe('active');
+	await app.remove(author, target, true);
+	await app.remove(author, target, true);
+	await app.retry(author, canonicalUri, true);
+	expect(await status(target.channelId)).toBe('removed');
+	expect(await db.query('SELECT kind FROM gridspace_timeline_outbox WHERE "canonicalUri"=$1', [canonicalUri])).toEqual([{ kind: 'place-remove' }]);
+	await db.query("DELETE FROM note WHERE id='appRoot'");
+	await expect(app.retry(author, canonicalUri, true)).rejects.toThrow('AUTHORIZATION_REVOKED');
+	await expect(app.remove(author, target, true)).rejects.toThrow('AUTHORIZATION_REVOKED');
+	expect(isModerator).not.toHaveBeenCalled();
+});
+
 test('the worker parks transient failures after five attempts and never reactivates a permanent rejection', async () => {
 	const canonicalUri = origin + '/notes/exhausted';
 	const row = await db.getRepository(MiGridspacePlacementTarget).save({ canonicalUri, channelId: 'retryChannel', sourceRevision: 1,

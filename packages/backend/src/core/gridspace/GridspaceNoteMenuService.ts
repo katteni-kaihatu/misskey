@@ -116,15 +116,58 @@ export class GridspaceNoteMenuService {
   });
   return finish();
  }
- public async menu(viewer: MiLocalUser, input: NoteMenuOptions) {
+ public async menu(viewer: MiLocalUser, input: NoteMenuOptions, fromApp = false) {
   const link = await this.links.privateLink(viewer.id);
-  if (!(await this.reader.notes(viewer, { mode: 'show', noteId: input.noteId, channelId: input.channelId }, 1)).notes.length) throw new GridspaceLinkError('ACTION_REJECTED');
   const { action, noteId, channelId, expectedActorUri, clipId, name, description, isPublic, targetLang, comment } = input;
+  const actorUri = new URL('/users/' + link.peerUserId, link.peerOrigin).href;
+  if (fromApp && (!this.config.gridspace?.enabled || this.config.gridspace.channelRole !== 'client' ||
+   link.peerOrigin !== new URL(this.config.gridspace.peerUrl).origin || !link.initiator || !link.privateMutualGrantId || !link.privateMutualReady ||
+   !channelId || expectedActorUri !== actorUri)) throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
+
+  const read = async () => {
+   const note = (await this.reader.notes(viewer, { mode: 'show', noteId, channelId }, 1)).notes[0];
+   // The peer menu accepts only direct channel posts. Never substitute a mirror or a shared conversation.
+   if (!note || (fromApp && (note.id !== noteId || note.origin !== link.peerOrigin || note.uri !== link.peerOrigin + '/notes/' + noteId ||
+    note.channelId !== channelId || (note.channel && note.channel.id !== channelId) || note.conversationUri || note.multiNoteKind))) {
+    throw new GridspaceLinkError('ACTION_REJECTED');
+   }
+   return note;
+  };
+  const note = await read();
+  if (fromApp) {
+   if (action === 'report' && [actorUri, this.config.url + '/users/' + viewer.id].includes(note.author.uri)) throw new GridspaceLinkError('ACTION_REJECTED');
+   if ((action === 'clip-add' || action === 'clip-create') && !note.canQuoteOutside) throw new GridspaceLinkError('ACTION_REJECTED');
+   if (action === 'clip-add') {
+    // Preflight the selected clip. The peer also locks it during insertion.
+    if (!clipId) throw new GridspaceLinkError('ACTION_REJECTED');
+    const page = await this.reader.collections(viewer, 'clips', clipId, undefined, 1);
+    if (page.origin !== link.peerOrigin || !page.clipsList.some(c => c.id === clipId && c.userId === link.peerUserId && c.isPublic === false)) throw new GridspaceLinkError('ACTION_REJECTED');
+   }
+   if (action === 'translate') {
+    const grant = await this.links.json<{ canInteract: boolean }>('/gridspace/v1/private/check', this.links.privateCredential(link));
+    if (!grant.canInteract) throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
+   }
+   await this.links.checkPrivateUnchanged(link);
+  }
   const result = await this.links.json<Awaited<ReturnType<GridspaceNoteMenuService['peer']>>>('/gridspace/v1/private/note-menu', {
-   action, noteId, channelId, expectedActorUri, clipId, name, description, isPublic, targetLang, comment, ...this.links.privateCredential(link),
+   // Older peers reject these actions rather than falling back to an unchecked clip insert.
+   action: fromApp && (action === 'clip-add' || action === 'clip-create') ? action + '-private' : action,
+   noteId, channelId, expectedActorUri, clipId, name, description, isPublic, targetLang, comment, ...this.links.privateCredential(link),
   });
+  if (result.actorUri !== actorUri) throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
+  if (fromApp) {
+   if (result.deleted || (action !== 'state' && !result.canWrite)) throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
+   await read();
+  }
   await this.links.checkPrivateUnchanged(link);
-  if (result.actorUri !== new URL('/users/' + link.peerUserId, link.peerOrigin).href) throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
-  return result;
+  if (!fromApp) return result;
+  // notes/state may also include a Web-only deletion hint. Expose only the menu schema.
+  return {
+   actorUri, canWrite: result.canWrite, isOwn: result.isOwn, isPinned: result.isPinned, isFavorited: result.isFavorited,
+   isMutedThread: result.isMutedThread, deleted: false,
+   clips: action === 'clips' ? result.clips.map(c => ({ id: c.id, name: c.name })) : [],
+   translation: action === 'translate' && result.translation ? { text: result.translation.text, sourceLang: result.translation.sourceLang } : undefined,
+   clipError: action === 'clip-add' ? result.clipError : undefined,
+  };
  }
 }

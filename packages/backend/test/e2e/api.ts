@@ -92,6 +92,16 @@ describe('API', () => {
 		});
 	});
 
+	test('ノートメニューと掲載先の変更は通常の権限だけでは実行できない', async () => {
+		const denied = { status: 403, code: 'PERMISSION_DENIED', id: '1370e5b7-d4eb-4566-bb1d-7748ee6a1838' };
+		const note = { noteId: 'note', channelId: 'channel', expectedActorUri: 'https://r.example/users/actor' };
+		const user = { token: await createAppToken(alice, ['read:gridspace-private', 'read:account', 'write:favorites', 'write:gridspace-channel']) };
+		await failedApiCall({ endpoint: 'gridspace/note-menu', parameters: { ...note, action: 'favorite' }, user }, denied);
+		const target = { canonicalUri: 'https://g.example/notes/note', channelOrigin: 'https://r.example', channelId: 'channel' };
+		await failedApiCall({ endpoint: 'gridspace/multi-note/remove', parameters: target, user }, denied);
+		await failedApiCall({ endpoint: 'gridspace/multi-note/retry', parameters: { canonicalUri: target.canonicalUri }, user }, denied);
+	});
+
 	test('アプリの連携先操作には各APIの権限が必要', async () => {
 		const token = await createAppToken(alice, ['read:gridspace-private']);
 		const denied = { status: 403, code: 'PERMISSION_DENIED', id: '1370e5b7-d4eb-4566-bb1d-7748ee6a1838' };
