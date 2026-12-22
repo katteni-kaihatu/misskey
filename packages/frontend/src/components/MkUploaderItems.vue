@@ -35,7 +35,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<span v-else>{{ bytes(displayItem.item.file.size) }}</span>
 					<span v-if="displayItem.item.preprocessing">{{ i18n.ts.preprocessing }}<MkLoading inline em style="margin-left: 0.5em;"/></span>
 				</div>
-				<div>
+				<div v-if="displayItem.item.uploading && (displayItem.item.preprocessedFile ?? displayItem.item.file).size > uploadPartSize" :class="$style.itemInfo">
+					<span v-if="!displayItem.item.progress">{{ i18n.ts._uploader.checkingFile }}</span>
+					<span v-else-if="displayItem.item.progress.value >= displayItem.item.progress.max">{{ i18n.ts._uploader.savingFile }}</span>
+					<span v-else>{{ i18n.tsx._uploader.sendingPart({ sent: bytes(displayItem.item.progress.value), total: bytes(displayItem.item.progress.max) }) }}</span>
 				</div>
 			</div>
 			<div :class="$style.itemIconWrapper">
@@ -52,6 +55,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { computed } from 'vue';
 import { isLink } from '@@/js/is-link.js';
 import type { UploaderItem } from '@/composables/use-uploader.js';
+import { uploadPartSize } from '@/utility/drive-upload.js';
 import { getUploadName } from '@/composables/use-uploader.js';
 import { i18n } from '@/i18n.js';
 import MkButton from '@/components/MkButton.vue';

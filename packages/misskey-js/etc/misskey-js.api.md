@@ -1684,6 +1684,27 @@ type DriveStreamRequest = operations['drive___stream']['requestBody']['content']
 type DriveStreamResponse = operations['drive___stream']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
+type DriveUploadsAbortRequest = operations['drive___uploads___abort']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type DriveUploadsCompleteRequest = operations['drive___uploads___complete']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type DriveUploadsCompleteResponse = operations['drive___uploads___complete']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type DriveUploadsInitRequest = operations['drive___uploads___init']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type DriveUploadsInitResponse = operations['drive___uploads___init']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type DriveUploadsPartRequest = operations['drive___uploads___part']['requestBody']['content']['multipart/form-data'];
+
+// @public (undocumented)
+type DriveUploadsPartResponse = operations['drive___uploads___part']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
 type EmailAddressAvailableRequest = operations['email-address___available']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
@@ -2180,6 +2201,13 @@ declare namespace entities {
         DriveFoldersUpdateResponse,
         DriveStreamRequest,
         DriveStreamResponse,
+        DriveUploadsAbortRequest,
+        DriveUploadsCompleteRequest,
+        DriveUploadsCompleteResponse,
+        DriveUploadsInitRequest,
+        DriveUploadsInitResponse,
+        DriveUploadsPartRequest,
+        DriveUploadsPartResponse,
         EmailAddressAvailableRequest,
         EmailAddressAvailableResponse,
         EmojiRequest,

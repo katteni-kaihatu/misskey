@@ -1,0 +1,31 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { Injectable } from '@nestjs/common';
+import { DriveUploadService } from '@/core/DriveUploadService.js';
+import { Endpoint } from '@/server/api/endpoint-base.js';
+import { offsetResponse, uploadError, uploadId, uploadMeta } from '@/server/api/drive-upload.js';
+
+export const meta = {
+	...uploadMeta,
+	description: 'Start or resume an upload by client UUID. Returns the next byte offset.',
+	limit: { duration: 3600000, max: 240 },
+	res: offsetResponse,
+} as const;
+
+export const paramDef = {
+	type: 'object',
+	properties: { uploadId, size: { type: 'integer', minimum: 1, maximum: 2147483647 } },
+	required: ['uploadId', 'size'],
+} as const;
+
+@Injectable()
+export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
+	constructor(private uploads: DriveUploadService) {
+		super(meta, paramDef, async (ps, me, token) => {
+			return this.uploads.init(me, token?.id, ps.uploadId, ps.size).catch(uploadError);
+		});
+	}
+}

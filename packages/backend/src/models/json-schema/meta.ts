@@ -300,6 +300,10 @@ export const packedMetaLiteSchema = {
 			optional: false, nullable: false,
 			default: 'local',
 		},
+		maxDriveUploadSize: {
+			type: 'number',
+			optional: true, nullable: false,
+		},
 		maxFileSize: {
 			type: 'number',
 			optional: false, nullable: false,

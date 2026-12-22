@@ -69,6 +69,7 @@ import { CaptchaService } from './CaptchaService.js';
 import { CustomEmojiService } from './CustomEmojiService.js';
 import { DeleteAccountService } from './DeleteAccountService.js';
 import { DownloadService } from './DownloadService.js';
+import { DriveUploadService } from './DriveUploadService.js';
 import { DriveService } from './DriveService.js';
 import { EmailService } from './EmailService.js';
 import { FederatedInstanceService } from './FederatedInstanceService.js';
@@ -438,6 +439,7 @@ const $ApQuestionService: Provider = { provide: 'ApQuestionService', useExisting
 		DeleteAccountService,
 		DownloadService,
 		DriveService,
+		DriveUploadService,
 		EmailService,
 		FederatedInstanceService,
 		FetchInstanceMetadataService,
@@ -807,6 +809,7 @@ const $ApQuestionService: Provider = { provide: 'ApQuestionService', useExisting
 		DeleteAccountService,
 		DownloadService,
 		DriveService,
+		DriveUploadService,
 		EmailService,
 		FederatedInstanceService,
 		FetchInstanceMetadataService,

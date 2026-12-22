@@ -136,7 +136,8 @@ async function cancel() {
 
 function upload() {
 	firstUploadAttempted.value = true;
-	uploader.upload();
+	// uploadOne already reports the error and keeps the failed item available for retry.
+	void uploader.upload().catch(() => {});
 }
 
 async function abortWithConfirm() {

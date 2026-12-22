@@ -100,6 +100,8 @@ type Source = {
 	allowedPrivateNetworks?: string[];
 
 	maxFileSize?: number;
+	maxDriveUploadSize?: number;
+	driveUploadDir?: string;
 
 	clusterLimit?: number;
 	threadPoolSize?: number;
@@ -183,6 +185,8 @@ export type Config = {
 	proxyBypassHosts: string[] | undefined;
 	allowedPrivateNetworks: string[] | undefined;
 	maxFileSize: number;
+	maxDriveUploadSize?: number;
+	driveUploadDir?: string;
 	clusterLimit: number | undefined;
 	threadPoolSize: number;
 	id: string;
@@ -297,6 +301,10 @@ export function loadConfig(): Config {
 		: null;
 	const internalMediaProxy = `${scheme}://${host}/proxy`;
 	const redis = convertRedisOptions(config.redis, host);
+	if (config.maxDriveUploadSize != null && (!Number.isSafeInteger(config.maxDriveUploadSize) ||
+		config.maxDriveUploadSize < (config.maxFileSize ?? 262144000) || config.maxDriveUploadSize > 2147483647)) {
+		throw new Error('maxDriveUploadSize must be between maxFileSize and 2147483647 bytes.');
+	}
 
 	return {
 		version,
@@ -346,6 +354,8 @@ export function loadConfig(): Config {
 		proxyBypassHosts: config.proxyBypassHosts,
 		allowedPrivateNetworks: config.allowedPrivateNetworks,
 		maxFileSize: config.maxFileSize ?? 262144000,
+		maxDriveUploadSize: config.maxDriveUploadSize,
+		driveUploadDir: config.driveUploadDir,
 		clusterLimit: config.clusterLimit,
 		threadPoolSize: config.threadPoolSize ?? 1,
 		outgoingAddress: config.outgoingAddress,

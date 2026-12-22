@@ -468,6 +468,11 @@ proxyBypassHosts:
 # Upload or download file size limits (bytes)
 #maxFileSize: 262144000
 
+# Resumable Drive uploads only (bytes). Also set the base role's maxFileSizeMb to 1024 for 1 GiB.
+#maxDriveUploadSize: 1073741824
+# Private staging directory shared by all web workers. Defaults to a subdirectory of the OS temp directory.
+#driveUploadDir: /var/lib/misskey/drive-uploads
+
 # Last.fm API key for the optional now-playing status (server-side only).
 # Alternatively, set MISSKEY_LASTFM_API_KEY. The key owner needs Last.fm Pro.
 #lastFmApiKey: your-api-key

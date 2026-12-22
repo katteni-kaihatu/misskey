@@ -253,7 +253,9 @@ export class ApiCallService implements OnApplicationShutdown {
 		request: FastifyRequest<{ Body: Record<string, unknown>, Querystring: Record<string, unknown> }>,
 		reply: FastifyReply,
 	): Promise<void> {
-		const files = request.files();
+		const files = endpoint.meta.maxUploadBytes == null ? request.files() : request.files({
+			limits: { fileSize: Math.min(this.config.maxDriveUploadSize ?? this.config.maxFileSize, endpoint.meta.maxUploadBytes) },
+		});
 		let first: IteratorResult<MultipartFile>;
 		try {
 			first = await files.next();

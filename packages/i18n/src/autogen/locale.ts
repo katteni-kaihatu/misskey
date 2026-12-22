@@ -14798,6 +14798,22 @@ export interface Locale extends ILocale {
     };
     "_uploader": {
         /**
+         * 通信が途切れました。24時間以内に同じファイルを同じ設定で再試行すると、続きから送信できます。
+         */
+        "resumeHint": string;
+        /**
+         * 再開できるか確認中
+         */
+        "checkingFile": string;
+        /**
+         * {sent} / {total} を送信中
+         */
+        "sendingPart": ParameterizedString<"sent" | "total">;
+        /**
+         * ドライブに保存中
+         */
+        "savingFile": string;
+        /**
          * 画像の編集
          */
         "editImage": string;

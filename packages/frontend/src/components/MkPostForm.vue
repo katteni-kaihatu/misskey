@@ -1319,7 +1319,8 @@ function isAnnoying(text: string): boolean {
 }
 
 async function uploadFiles() {
-	await uploader.upload();
+	// The uploader reports failures. Keep unfinished items here so the post stays pending.
+	await uploader.upload().catch(() => {});
 
 	for (const uploadedItem of uploader.items.value.filter(x => x.uploaded != null)) {
 		files.value.push(uploadedItem.uploaded!);

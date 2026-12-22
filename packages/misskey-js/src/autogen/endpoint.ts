@@ -346,6 +346,13 @@ import type {
 	DriveFoldersUpdateResponse,
 	DriveStreamRequest,
 	DriveStreamResponse,
+	DriveUploadsAbortRequest,
+	DriveUploadsCompleteRequest,
+	DriveUploadsCompleteResponse,
+	DriveUploadsInitRequest,
+	DriveUploadsInitResponse,
+	DriveUploadsPartRequest,
+	DriveUploadsPartResponse,
 	EmailAddressAvailableRequest,
 	EmailAddressAvailableResponse,
 	EmojiRequest,
@@ -1073,6 +1080,10 @@ export type Endpoints = {
 	'drive/folders/show': { req: DriveFoldersShowRequest; res: DriveFoldersShowResponse };
 	'drive/folders/update': { req: DriveFoldersUpdateRequest; res: DriveFoldersUpdateResponse };
 	'drive/stream': { req: DriveStreamRequest; res: DriveStreamResponse };
+	'drive/uploads/abort': { req: DriveUploadsAbortRequest; res: EmptyResponse };
+	'drive/uploads/complete': { req: DriveUploadsCompleteRequest; res: DriveUploadsCompleteResponse };
+	'drive/uploads/init': { req: DriveUploadsInitRequest; res: DriveUploadsInitResponse };
+	'drive/uploads/part': { req: DriveUploadsPartRequest; res: DriveUploadsPartResponse };
 	'email-address/available': { req: EmailAddressAvailableRequest; res: EmailAddressAvailableResponse };
 	'emoji': { req: EmojiRequest; res: EmojiResponse };
 	'emojis': { req: EmptyRequest; res: EmojisResponse };
@@ -1396,5 +1407,6 @@ export type Endpoints = {
  */
 export const endpointReqTypes = {
 	'drive/files/create': 'multipart/form-data',
+	'drive/uploads/part': 'multipart/form-data',
 	'gridspace/private-upload': 'multipart/form-data',
 } as const satisfies { [K in keyof Endpoints]?: 'multipart/form-data'; };

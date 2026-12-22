@@ -16,6 +16,7 @@ import { $i } from '@/i.js';
 import { instance } from '@/instance.js';
 import { globalEvents } from '@/events.js';
 import { getProxiedImageUrl } from '@/utility/media-proxy.js';
+import { DriveUploadError, uploadDriveFile, uploadPartSize } from '@/utility/drive-upload.js';
 import { genId } from '@/utility/id.js';
 
 type UploadReturnType = {
@@ -31,136 +32,57 @@ export class UploadAbortedError extends Error {
 
 export function uploadFile(file: File | Blob, options: {
 	name?: string;
+	autoName?: boolean;
 	folderId?: string | null;
 	isSensitive?: boolean;
 	caption?: string | null;
 	onProgress?: (ctx: { total: number; loaded: number; }) => void;
 } = {}): UploadReturnType {
-	const xhr = new XMLHttpRequest();
-	const abortController = new AbortController();
-	const { signal } = abortController;
-
-	const filePromise = new Promise<Misskey.entities.DriveFile>((resolve, reject) => {
-		if ($i == null) return reject();
-
-		// こっち側で検出するMIME typeとサーバーで検出するMIME typeは異なる場合があるため、こっち側ではやらないことにする
-		// https://github.com/misskey-dev/misskey/issues/16091
-		//const allowedMimeTypes = $i.policies.uploadableFileTypes;
-		//const isAllowedMimeType = allowedMimeTypes.some(mimeType => {
-		//	if (mimeType === '*' || mimeType === '*/*') return true;
-		//	if (mimeType.endsWith('/*')) return file.type.startsWith(mimeType.slice(0, -1));
-		//	return file.type === mimeType;
-		//});
-		//if (!isAllowedMimeType) {
-		//	os.alert({
-		//		type: 'error',
-		//		title: i18n.ts.failedToUpload,
-		//		text: i18n.ts.cannotUploadBecauseUnallowedFileType,
-		//	});
-		//	return reject();
-		//}
-
-		if ((file.size > instance.maxFileSize) || (file.size > ($i.policies.maxFileSizeMb * 1024 * 1024))) {
-			os.alert({
-				type: 'error',
-				title: i18n.ts.failedToUpload,
-				text: i18n.ts.cannotUploadBecauseExceedsFileSizeLimit,
-			});
-			return reject();
-		}
-
-		signal.addEventListener('abort', () => {
-			reject(new UploadAbortedError());
-		}, { once: true });
-
-		xhr.open('POST', apiUrl + '/drive/files/create', true);
-		xhr.onload = ((ev: ProgressEvent<XMLHttpRequest>) => {
-			if (xhr.status !== 200 || ev.target == null || ev.target.response == null) {
-				if (xhr.status === 413) {
-					os.alert({
-						type: 'error',
-						title: i18n.ts.failedToUpload,
-						text: i18n.ts.cannotUploadBecauseExceedsFileSizeLimit,
-					});
-				} else if (ev.target?.response) {
-					const res = JSON.parse(ev.target.response);
-					if (res.error?.id === 'bec5bd69-fba3-43c9-b4fb-2894b66ad5d2') {
-						os.alert({
-							type: 'error',
-							title: i18n.ts.failedToUpload,
-							text: i18n.ts.cannotUploadBecauseInappropriate,
-						});
-					} else if (res.error?.id === 'd08dbc37-a6a9-463a-8c47-96c32ab5f064') {
-						os.alert({
-							type: 'error',
-							title: i18n.ts.failedToUpload,
-							text: i18n.ts.cannotUploadBecauseNoFreeSpace,
-						});
-					} else if (res.error?.id === '4becd248-7f2c-48c4-a9f0-75edc4f9a1ea') {
-						os.alert({
-							type: 'error',
-							title: i18n.ts.failedToUpload,
-							text: i18n.ts.cannotUploadBecauseUnallowedFileType,
-						});
-					} else if (res.error?.id === 'b9adda75-abe9-4c6d-bf12-b5575833960d') {
-						os.alert({
-							type: 'error',
-							title: i18n.ts.failedToUpload,
-							text: i18n.ts.cannotUploadBecauseNoSuchFolder,
-						});
-					} else {
-						os.alert({
-							type: 'error',
-							title: i18n.ts.failedToUpload,
-							text: `${res.error?.message}\n${res.error?.code}\n${res.error?.id}`,
-						});
-					}
-				} else {
-					os.alert({
-						type: 'error',
-						title: 'Failed to upload',
-						text: `${JSON.stringify(ev.target?.response)}, ${JSON.stringify(xhr.response)}`,
-					});
-				}
-
-				reject();
-				return;
-			}
-
-			const driveFile = JSON.parse(ev.target.response);
+	const controller = new AbortController();
+	const { signal } = controller;
+	const filePromise = (async () => {
+		if ($i == null) throw new Error('Not signed in');
+		const resumable = instance.maxDriveUploadSize != null && crypto.subtle != null &&
+			file.size > Math.min(uploadPartSize, instance.maxFileSize);
+		const limit = resumable ? (instance.maxDriveUploadSize ?? instance.maxFileSize) : instance.maxFileSize;
+		try {
+			if (file.size > Math.min(limit, $i.policies.maxFileSizeMb * 1024 * 1024)) throw new DriveUploadError(413);
+			const driveFile = await uploadDriveFile({
+				url: apiUrl,
+				userId: $i.id,
+				token: $i.token,
+				file,
+				signal,
+				autoName: options.autoName,
+				metadata: {
+					name: options.name ?? (file instanceof File ? file.name : 'untitled'),
+					isSensitive: options.isSensitive ?? false,
+					comment: options.caption,
+					folderId: options.folderId,
+					force: true,
+				},
+				onProgress: options.onProgress,
+			}, resumable);
 			globalEvents.emit('driveFileCreated', driveFile);
-			resolve(driveFile);
-		}) as (ev: ProgressEvent<EventTarget>) => void;
-
-		if (options.onProgress) {
-			xhr.upload.onprogress = ev => {
-				if (ev.lengthComputable && options.onProgress != null) {
-					options.onProgress({
-						total: ev.total,
-						loaded: ev.loaded,
-					});
-				}
+			return driveFile;
+		} catch (err) {
+			if (signal.aborted) throw new UploadAbortedError();
+			const messages: Record<string, string> = {
+				INAPPROPRIATE: i18n.ts.cannotUploadBecauseInappropriate,
+				NO_FREE_SPACE: i18n.ts.cannotUploadBecauseNoFreeSpace,
+				UNALLOWED_FILE_TYPE: i18n.ts.cannotUploadBecauseUnallowedFileType,
+				NO_SUCH_FOLDER: i18n.ts.cannotUploadBecauseNoSuchFolder,
+				MAX_FILE_SIZE_EXCEEDED: i18n.ts.cannotUploadBecauseExceedsFileSizeLimit,
 			};
+			const code = err instanceof DriveUploadError ? (err.status === 413 ? 'MAX_FILE_SIZE_EXCEEDED' : err.code) : null;
+			const interrupted = resumable && err instanceof DriveUploadError && (err.status === 0 || err.status >= 500);
+			const text = interrupted ? i18n.ts._uploader.resumeHint : (code && messages[code]) || (err instanceof Error && err.message) || i18n.ts.somethingHappened;
+			os.alert({ type: 'error', title: i18n.ts.failedToUpload, text });
+			throw err;
 		}
+	})();
 
-		const formData = new FormData();
-		formData.append('i', $i.token);
-		formData.append('force', 'true');
-		formData.append('file', file);
-		formData.append('name', options.name ?? (file instanceof File ? file.name : 'untitled'));
-		formData.append('isSensitive', options.isSensitive ? 'true' : 'false');
-		if (options.caption != null) formData.append('comment', options.caption);
-		if (options.folderId) formData.append('folderId', options.folderId);
-
-		xhr.send(formData);
-	});
-
-	const abort = () => {
-		xhr.abort();
-		abortController.abort();
-	};
-
-	return { filePromise, abort };
+	return { filePromise, abort: () => controller.abort() };
 }
 
 export function chooseFileFromPcAndUpload(

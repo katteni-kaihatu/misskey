@@ -214,7 +214,15 @@ export class DriveService {
 				uploads.push(this.upload(thumbnailKey, alts.thumbnail.data, alts.thumbnail.type, alts.thumbnail.ext, `${name}.thumbnail`));
 			}
 
-			await Promise.all(uploads);
+			const results = await Promise.allSettled(uploads);
+			const failed = results.find(result => result.status === 'rejected');
+			if (failed) {
+				// All keys belong to this attempt. Do not register a broken file or leave successful parts behind.
+				await Promise.allSettled([key, webpublicKey, thumbnailKey]
+					.filter((k): k is string => k != null)
+					.map(k => this.deleteObjectStorageFile(k)));
+				throw failed.reason;
+			}
 			//#endregion
 
 			file.url = url;
@@ -406,12 +414,13 @@ export class DriveService {
 					if ('Bucket' in result) { // CompleteMultipartUploadCommandOutput
 						this.registerLogger.debug(`Uploaded: ${result.Bucket}/${result.Key} => ${result.Location}`);
 					} else { // AbortMultipartUploadCommandOutput
-						this.registerLogger.error(`Upload Result Aborted: key = ${key}, filename = ${filename}`);
+						throw new Error(`Upload aborted: ${key}`);
 					}
 				})
 			.catch(
 				err => {
 					this.registerLogger.error(`Upload Failed: key = ${key}, filename = ${filename}`, err);
+					throw err;
 				},
 			);
 	}

@@ -81,6 +81,7 @@ interface IEndpointMetaBase {
 	 * 省略した場合は false として解釈されます。
 	 */
 	readonly requireFile?: boolean;
+	readonly maxUploadBytes?: number;
 
 	/**
 	 * サードパーティアプリからはリクエストすることができないか否か

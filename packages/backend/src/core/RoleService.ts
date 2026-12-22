@@ -404,7 +404,7 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 			return 'unavailable';
 		}
 
-		const serverMaxFileSizeMb = Math.floor(this.config.maxFileSize / (1024 * 1024));
+		const serverMaxFileSizeMb = Math.floor((this.config.maxDriveUploadSize ?? this.config.maxFileSize) / (1024 * 1024));
 
 		return {
 			vrtlAvailable: calc('vrtlAvailable', vs => vs.some(v => v === true)),

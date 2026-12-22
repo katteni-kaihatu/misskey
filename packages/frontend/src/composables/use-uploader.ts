@@ -63,6 +63,7 @@ const mimeTypeMap = {
 export type UploaderItem = {
 	id: string;
 	name: string;
+	autoName?: boolean;
 	suffix: string;
 	progress: { max: number; value: number } | null;
 	thumbnail: string | null;
@@ -144,6 +145,7 @@ export function useUploader(options: {
 		items.value.push({
 			id,
 			name: prefer.s.keepOriginalFilename ? filename : id + extension,
+			autoName: !prefer.s.keepOriginalFilename,
 			suffix: '',
 			progress: null,
 			thumbnail: THUMBNAIL_SUPPORTED_TYPES.includes(file.type) ? objectUrl : null,
@@ -216,6 +218,7 @@ export function useUploader(options: {
 					if (result.trim() === '') return;
 
 					item.name = result;
+					item.autoName = false;
 				},
 			}, {
 				type: 'switch',
@@ -522,7 +525,7 @@ export function useUploader(options: {
 				icon: 'ti ti-upload',
 				text: i18n.ts.upload,
 				action: () => {
-					uploadOne(item);
+					void uploadOne(item).catch(() => {});
 				},
 			}, {
 				icon: 'ti ti-x',
@@ -565,10 +568,12 @@ export function useUploader(options: {
 
 	async function uploadOne(item: UploaderItem): Promise<void> {
 		item.uploadFailed = false;
+		item.progress = null;
 		item.uploading = true;
 
 		const { filePromise, abort } = uploadFile(item.preprocessedFile ?? item.file, {
 			name: getUploadName(item),
+			autoName: item.autoName,
 			folderId: options.folderId === undefined ? prefer.s.uploadFolder : options.folderId,
 			isSensitive: isSensitiveForced() || (item.isSensitive ?? false),
 			caption: item.caption ?? null,
@@ -594,6 +599,7 @@ export function useUploader(options: {
 			item.abort = null;
 			events.emit('itemUploaded', { item });
 		}).catch(err => {
+			item.abort = null;
 			item.uploadFailed = true;
 			item.progress = null;
 			if (!(err instanceof UploadAbortedError)) {
@@ -781,6 +787,8 @@ export function useUploader(options: {
 			const currentConversion = await mediabunny.Conversion.init({
 				input,
 				output,
+				// A fresh muxing timestamp would invalidate the fingerprint after reselecting the same video.
+				tags: tags => ({ ...tags, creationTime: null }),
 				video: {
 					//width: 320, // Height will be deduced automatically to retain aspect ratio
 					bitrate: item.compressionLevel === 1 ? mediabunny.QUALITY_VERY_HIGH : item.compressionLevel === 2 ? mediabunny.QUALITY_MEDIUM : mediabunny.QUALITY_VERY_LOW,

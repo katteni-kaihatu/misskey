@@ -3937,6 +3937,10 @@ _serverSetupWizard:
     text3: "支援者向け特典もあります！"
 
 _uploader:
+  resumeHint: "通信が途切れました。24時間以内に同じファイルを同じ設定で再試行すると、続きから送信できます。"
+  checkingFile: "再開できるか確認中"
+  sendingPart: "{sent} / {total} を送信中"
+  savingFile: "ドライブに保存中"
   editImage: "画像の編集"
   compressedToX: "{x}に圧縮"
   savedXPercent: "{x}%節約"
