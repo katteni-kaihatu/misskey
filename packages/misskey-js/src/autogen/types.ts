@@ -2896,6 +2896,15 @@ export type paths = {
          */
         post: operations['gridspace___private-upload'];
     };
+    '/gridspace/private-video': {
+        /**
+         * gridspace/private-video
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *read:gridspace-private*
+         */
+        post: operations['gridspace___private-video'];
+    };
     '/gridspace/profile-import': {
         /**
          * gridspace/profile-import
@@ -32691,6 +32700,92 @@ export interface operations {
                     'application/json': {
                         id: string;
                         name: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'gridspace___private-video': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** Format: misskey:id */
+                    noteId: string;
+                    /** Format: misskey:id */
+                    fileId: string;
+                    /** Format: misskey:id */
+                    channelId?: string;
+                    offset: number;
+                    length: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        data: string;
+                        type: string;
+                        offset: number;
+                        total: number;
                     };
                 };
             };

@@ -501,6 +501,7 @@ export * as 'gridspace/timeline' from './endpoints/gridspace/timeline.js';
 export * as 'gridspace/timeline/changes' from './endpoints/gridspace/timeline/changes.js';
 export * as 'gridspace/notifications/timeline' from './endpoints/gridspace/notifications/timeline.js';
 export * as 'gridspace/private-file' from './endpoints/gridspace/private-file.js';
+export * as 'gridspace/private-video' from './endpoints/gridspace/private-video.js';
 export * as 'gridspace/private-reply' from './endpoints/gridspace/private-reply.js';
 export * as 'gridspace/private-upload' from './endpoints/gridspace/private-upload.js';
 export * as 'gridspace/note-menu' from './endpoints/gridspace/note-menu.js';

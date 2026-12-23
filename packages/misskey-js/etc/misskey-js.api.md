@@ -2360,6 +2360,8 @@ declare namespace entities {
         GridspacePrivateReplyResponse,
         GridspacePrivateUploadRequest,
         GridspacePrivateUploadResponse,
+        GridspacePrivateVideoRequest,
+        GridspacePrivateVideoResponse,
         GridspaceProfileImportResponse,
         GridspaceRenoteTargetRequest,
         GridspaceRenoteTargetResponse,
@@ -3248,6 +3250,12 @@ type GridspacePrivateUploadRequest = operations['gridspace___private-upload']['r
 
 // @public (undocumented)
 type GridspacePrivateUploadResponse = operations['gridspace___private-upload']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type GridspacePrivateVideoRequest = operations['gridspace___private-video']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type GridspacePrivateVideoResponse = operations['gridspace___private-video']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type GridspaceProfileImportResponse = operations['gridspace___profile-import']['responses']['200']['content']['application/json'];

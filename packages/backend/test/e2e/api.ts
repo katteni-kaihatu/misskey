@@ -102,6 +102,24 @@ describe('API', () => {
 		await failedApiCall({ endpoint: 'gridspace/multi-note/retry', parameters: { canonicalUri: target.canonicalUri }, user }, denied);
 	});
 
+	test('連携先の動画はアプリの読取権限と有効な範囲を要求し、未連携なら取得できない', async () => {
+		const endpoint = 'gridspace/private-video';
+		const parameters = { noteId: 'note', fileId: 'video', offset: 0, length: 2097152 };
+		await failedApiCall({ endpoint, parameters, user: { token: await createAppToken(alice, ['read:drive']) } },
+			{ status: 403, code: 'PERMISSION_DENIED', id: '1370e5b7-d4eb-4566-bb1d-7748ee6a1838' });
+		const token = await createAppToken(alice, ['read:gridspace-private']);
+		for (const range of [{ offset: -1 }, { offset: 0.5 }, { length: 2097153 }, { length: 0 }]) {
+			await failedApiCall({ endpoint, parameters: { ...parameters, ...range }, user: { token } },
+				{ status: 400, code: 'INVALID_PARAM', id: '3d81ceae-475f-4600-b2a8-2bc116157532' });
+		}
+		const result = await relativeFetch('/api/' + endpoint, {
+			method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...parameters, i: token }),
+		});
+		assert.strictEqual(result.status, 400);
+		assert.strictEqual(result.headers.get('cache-control'), 'private, no-store');
+		assert.strictEqual((await result.json() as { error: { code: string } }).error.code, 'GRIDSPACE_PRIVATE_UNAVAILABLE');
+	});
+
 	test('アプリの連携先操作には各APIの権限が必要', async () => {
 		const token = await createAppToken(alice, ['read:gridspace-private']);
 		const denied = { status: 403, code: 'PERMISSION_DENIED', id: '1370e5b7-d4eb-4566-bb1d-7748ee6a1838' };

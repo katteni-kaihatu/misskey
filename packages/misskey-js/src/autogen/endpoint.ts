@@ -505,6 +505,8 @@ import type {
 	GridspacePrivateReplyResponse,
 	GridspacePrivateUploadRequest,
 	GridspacePrivateUploadResponse,
+	GridspacePrivateVideoRequest,
+	GridspacePrivateVideoResponse,
 	GridspaceProfileImportResponse,
 	GridspaceRenoteTargetRequest,
 	GridspaceRenoteTargetResponse,
@@ -1172,6 +1174,7 @@ export type Endpoints = {
 	'gridspace/private-notes': { req: GridspacePrivateNotesRequest; res: GridspacePrivateNotesResponse };
 	'gridspace/private-reply': { req: GridspacePrivateReplyRequest; res: GridspacePrivateReplyResponse };
 	'gridspace/private-upload': { req: GridspacePrivateUploadRequest; res: GridspacePrivateUploadResponse };
+	'gridspace/private-video': { req: GridspacePrivateVideoRequest; res: GridspacePrivateVideoResponse };
 	'gridspace/profile-import': { req: EmptyRequest; res: GridspaceProfileImportResponse };
 	'gridspace/renote-target': { req: GridspaceRenoteTargetRequest; res: GridspaceRenoteTargetResponse };
 	'gridspace/search': { req: GridspaceSearchRequest; res: GridspaceSearchResponse };

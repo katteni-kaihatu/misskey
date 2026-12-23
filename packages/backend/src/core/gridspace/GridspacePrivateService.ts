@@ -56,6 +56,7 @@ import { canonicalGridspaceNoteUri, gridspaceNoteId } from './note-protocol.js';
 import { fillPeerEmojiUrls } from './peer-emoji-url.js';
 import { GridspaceEndpointUnavailable, GridspacePeerAuthorizationError, requestGridspacePeer } from './peer-client.js';
 import { PLACEMENT_NOTE_BATCH_LIMIT, PLACEMENT_NOTE_BATCH_PATH, type PlacementNoteBatchResult, type PlacementNoteTarget } from './placement-note-batch.js';
+import { readVideoChunk, sameVideo, validateVideoChunk, videoSize, type VideoRequest, type VideoChunk } from './private-video.js';
 import { PRIVATE_FILE_LIMIT, type PrivateNote, type PrivateWireNote, type PrivateOptions, type PrivatePage, type PrivatePeerRequest } from './private-protocol.js';
 import { TimelineReferenceService } from './timeline/TimelineReferenceService.js';
 import { TIMELINE_AUTHORIZATION_TTL_MS, type TimelineOptions, type TimelinePosition, type TimelineReference } from './timeline/timeline-protocol.js';
@@ -990,6 +991,52 @@ export class GridspacePrivateService {
 		if (page.origin !== this.peer!.peerOrigin || !Array.isArray(page.clipsList) || page.clipsList.length > limit) throw new GridspaceLinkError('PEER_UNAVAILABLE');
 		await this.links.checkPrivateUnchanged(link);
 		return { enabled: true, ...page };
+	}
+
+	public async video(viewer: MiLocalUser, request: VideoRequest) {
+		const { noteId, fileId, channelId, offset, length } = request;
+		const channel = channelId ? await this.channelAuth.destination(viewer) : null;
+		const link = channel ? null : await this.links.privateLink(viewer.id);
+		const check = async () => channel ? channel.check() : this.links.checkPrivateUnchanged(link!);
+		const resolve = async () => {
+			// Channel validation includes local dedicated originals as well as peer
+			// notes. A bare ID must never switch origins if a placement disappears.
+			const page = await this.notes(viewer, channelId
+				? { mode: 'validate', contextMode: 'channel', channelId, ids: [noteId] }
+				: { mode: 'show', noteId }, 1);
+			const matches = page.notes.filter(n => n.id === noteId && n.files.some(f => f.id === fileId));
+			if (matches.length !== 1) throw new GridspaceLinkError('UNAVAILABLE');
+			const note = matches[0];
+			const local = note.origin === this.peer!.origin;
+			if (local ? !channelId || !note.localOnly || note.includeDefault !== false || !note.multiNoteKind : note.origin !== this.peer!.peerOrigin) {
+				throw new GridspaceLinkError('UNAVAILABLE');
+			}
+			if (channelId ? note.channelId !== channelId && note.channel?.id !== channelId &&
+				!note.channelPlacements?.some(p => p.origin === this.peer!.peerOrigin && p.channelId === channelId && p.state === 'active')
+				: note.channelId || note.channel || note.includeDefault === false) throw new GridspaceLinkError('UNAVAILABLE');
+			const file = note.files.find(f => f.id === fileId)!;
+			videoSize(file, request);
+			return { local, uri: note.uri, file };
+		};
+		const target = await resolve();
+		await check();
+		let chunk: VideoChunk;
+		if (target.local) {
+			const files = this.db.getRepository(MiDriveFile);
+			const file = await files.findOneBy({ id: fileId });
+			if (!file || file.id !== fileId || file.type !== target.file.type || Number(file.size) !== Number(target.file.size)) throw new GridspaceLinkError('UNAVAILABLE');
+			chunk = await readVideoChunk(this.storage, file, request);
+			if (!sameVideo(file, await files.findOneBy({ id: fileId }))) throw new GridspaceLinkError('UNAVAILABLE');
+		} else {
+			const credential = channel ? channel.credential : this.links.privateCredential(link!);
+			chunk = await this.links.json<VideoChunk>('/gridspace/v1/private/video',
+				{ ...credential, noteId, fileId, channelId, offset, length }, true, Math.ceil(length / 3) * 4 + 1024);
+		}
+		const fresh = await resolve();
+		if (target.local !== fresh.local || target.uri !== fresh.uri || target.file.type !== fresh.file.type ||
+			Number(target.file.size) !== Number(fresh.file.size)) throw new GridspaceLinkError('UNAVAILABLE');
+		await check();
+		return validateVideoChunk(chunk, fresh.file, request);
 	}
 
 	public async peerFile(input: PrivatePeerRequest) {
