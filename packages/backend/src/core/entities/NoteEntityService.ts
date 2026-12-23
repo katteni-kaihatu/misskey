@@ -205,6 +205,7 @@ export class NoteEntityService implements OnModuleInit {
 		packedNote.files = [];
 		packedNote.text = null;
 		packedNote.gridspaceQuote = undefined;
+		packedNote.postingClient = undefined;
 		packedNote.poll = undefined;
 		packedNote.cw = null;
 		packedNote.isHidden = true;
@@ -397,6 +398,7 @@ export class NoteEntityService implements OnModuleInit {
 		options?: {
 			detail?: boolean;
 			skipHide?: boolean;
+			withPostingClient?: boolean;
 			withReactionAndUserPairCache?: boolean;
 			_renoteAncestors_?: ReadonlySet<string>;
 			_hint_?: {
@@ -507,6 +509,7 @@ export class NoteEntityService implements OnModuleInit {
 				// そもそもJOINしていない場合はundefined、JOINしたけど存在していなかった場合はnullで区別される
 				renote: (note.renoteId && (renote === null || renoteCycle)) ? null : note.renoteId ? nullIfEntityNotFound(this.pack(renote ?? note.renoteId, me, {
 					detail: true,
+					withPostingClient: opts.withPostingClient && isPureRenote(note),
 					_renoteAncestors_: new Set(options?._renoteAncestors_).add(note.id),
 					skipHide: opts.skipHide,
 					withReactionAndUserPairCache: opts.withReactionAndUserPairCache,
@@ -529,6 +532,10 @@ export class NoteEntityService implements OnModuleInit {
 
 		if (!opts.skipHide && (await this.shouldHideNote(packed, meId))) {
 			this.hideNote(packed);
+		}
+
+		if (opts.withPostingClient && !packed.isHidden && note.userHost == null && note.postingClient) {
+			packed.postingClient = note.postingClient;
 		}
 
 		if (!packed.isHidden && needsPlacementLookup(note)) {

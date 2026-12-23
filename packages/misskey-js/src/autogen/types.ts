@@ -5449,6 +5449,8 @@ export type components = {
             id: string;
             /** Format: date-time */
             createdAt: string;
+            /** @description Client-reported display name, when available on the note detail page. */
+            postingClient?: string;
             /** Format: date-time */
             deletedAt?: string | null;
             text: string | null;

@@ -104,7 +104,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<MkNoteChannel v-if="appearNote.channel && !inChannel" :channel="appearNote.channel"/>
 			</div>
 			<template #footer="{ buttonClass }">
-				<MkNoteInfo :to="notePage(appearNote)" :createdAt="appearNote.createdAt" :visibility="appearNote.visibility"/>
+				<MkNoteInfo :to="notePage(appearNote)" :createdAt="appearNote.createdAt" :visibility="appearNote.visibility" :postingClient="showPostingClient ? appearNote.postingClient : undefined"/>
 				<MkReactionsViewer
 					v-if="appearNote.reactionAcceptance !== 'likeOnly'"
 					style="margin-top: 6px;"
@@ -246,6 +246,7 @@ import MkButton from '@/components/MkButton.vue';
 
 const props = withDefaults(defineProps<{
 	note: Misskey.entities.Note;
+	showPostingClient?: boolean;
 	initialTab?: 'replies' | 'renotes' | 'reactions';
 }>(), {
 	initialTab: 'replies',

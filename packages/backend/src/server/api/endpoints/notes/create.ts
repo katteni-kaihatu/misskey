@@ -7,6 +7,7 @@ import ms from 'ms';
 import { Injectable } from '@nestjs/common';
 import { MAX_NOTE_TEXT_LENGTH } from '@/const.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
+import { getPostingClient } from '@/server/api/posting-client.js';
 import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { createInputHash, PlacementError } from '@/core/NotePlacementService.js';
 import { NoteCreateService } from '@/core/NoteCreateService.js';
@@ -253,7 +254,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private noteCreateService: NoteCreateService,
 		private gridspaceQuotes: GridspaceQuoteService,
 	) {
-		super(meta, paramDef, async (ps, me) => {
+		super(meta, paramDef, async (ps, me, token, _file, _cleanup, _ip, headers) => {
 			try {
 				const usesPlacements = ps.includeDefault !== undefined || ps.channelIds !== undefined || ps.channelTargets !== undefined || ps.clientRequestId !== undefined;
 				if (usesPlacements && !ps.clientRequestId) throw new PlacementError('client-request-id-required');
@@ -272,6 +273,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				const destination = ps.channelId ?? ps.channelIds?.[0] ?? ps.channelTargets?.[0];
 				const note = await this.noteCreateService.fetchAndCreate(me, {
 					multiNote,
+					postingClient: getPostingClient(token, headers),
 					createdAt: new Date(),
 					fileIds: ps.fileIds ?? ps.mediaIds ?? [],
 					poll: ps.poll ? {

@@ -6,6 +6,7 @@
 import { Injectable } from '@nestjs/common';
 import ms from 'ms';
 import { Endpoint } from '@/server/api/endpoint-base.js';
+import { getPostingClient } from '@/server/api/posting-client.js';
 import { NoteDraftService } from '@/core/NoteDraftService.js';
 import { MAX_NOTE_TEXT_LENGTH } from '@/const.js';
 import { NoteDraftEntityService } from '@/core/entities/NoteDraftEntityService.js';
@@ -250,7 +251,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private noteDraftService: NoteDraftService,
 		private noteDraftEntityService: NoteDraftEntityService,
 	) {
-		super(meta, paramDef, async (ps, me) => {
+		super(meta, paramDef, async (ps, me, token, _file, _cleanup, _ip, headers) => {
 			const draft = await this.noteDraftService.update(me, ps.draftId, {
 				fileIds: ps.fileIds,
 				pollChoices: ps.poll?.choices,
@@ -270,6 +271,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				channelId: ps.channelId,
 				scheduledAt: ps.scheduledAt ? new Date(ps.scheduledAt) : null,
 				isActuallyScheduled: ps.isActuallyScheduled,
+				postingClient: ps.isActuallyScheduled === undefined ? undefined : ps.isActuallyScheduled ? getPostingClient(token, headers) : null,
 			}).catch((err) => {
 				if (err instanceof IdentifiableError) {
 					switch (err.id) {

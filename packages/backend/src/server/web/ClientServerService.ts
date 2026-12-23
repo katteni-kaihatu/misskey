@@ -607,7 +607,7 @@ export class ClientServerService {
 					(this.meta.ugcVisibilityForVisitor === 'local' && note.userHost == null)
 				)
 			) {
-				const _note = await this.noteEntityService.pack(note);
+				const _note = await this.noteEntityService.pack(note, null, { withPostingClient: true });
 				const profile = await this.userProfilesRepository.findOneByOrFail({ userId: note.userId });
 				reply.header('Cache-Control', 'public, max-age=15');
 				if (profile.preventAiLearning) {

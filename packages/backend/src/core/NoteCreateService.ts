@@ -180,6 +180,7 @@ type MinimumUser = {
 
 type Option = {
 	createdAt?: Date | null;
+	postingClient?: string | null;
 	name?: string | null;
 	text?: string | null;
 	reply?: MiNote | null;
@@ -317,6 +318,7 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 		isCat: MiUser['isCat'];
 	}, data: {
 		createdAt: Date;
+		postingClient?: string | null;
 		replyId: MiNote['id'] | null;
 		renoteId: MiNote['id'] | null;
 		fileIds: MiDriveFile['id'][];
@@ -496,6 +498,7 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 			cw: data.cw,
 			localOnly: data.localOnly,
 			noRelay: data.noRelay,
+			postingClient: data.postingClient,
 			reactionAcceptance: data.reactionAcceptance,
 			visibility: data.visibility,
 			visibleUsers,
@@ -806,6 +809,7 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 					: data.reply.id
 				: null,
 			name: data.name,
+			postingClient: user.host == null ? data.postingClient ?? null : null,
 			text: data.text,
 			hasPoll: data.poll != null,
 			cw: data.cw ?? null,

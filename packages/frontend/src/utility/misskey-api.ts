@@ -8,6 +8,7 @@ import { ref } from 'vue';
 import { apiUrl } from '@@/js/config.js';
 import { $i } from '@/i.js';
 import { routeManagedApi } from '@/utility/gridspace-managed-api.js';
+import { webPostingPlatform } from '@/utility/web-posting-platform.js';
 export const pendingApiRequestsCount = ref(0);
 const responseStatus = new WeakMap<object, number>();
 
@@ -52,15 +53,18 @@ function rawMisskeyApi<ResT = void, E extends keyof Misskey.Endpoints = keyof Mi
 		if ($i) data.i = $i.token;
 		if (token !== undefined) data.i = token;
 
+		const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+		if (endpoint === 'notes/create' || endpoint === 'notes/drafts/create' || endpoint === 'notes/drafts/update') {
+			headers['X-Misskey-Web-Platform'] = webPostingPlatform(navigator);
+		}
+
 		// Send request
 		window.fetch(`${apiUrl}/${endpoint}`, {
 			method: 'POST',
 			body: JSON.stringify(data),
 			credentials: 'omit',
 			cache: 'no-cache',
-			headers: {
-				'Content-Type': 'application/json',
-			},
+			headers,
 			signal,
 		}).catch(error => {
 			// Mark only fetch rejection, never response parsing or HTTP API errors.

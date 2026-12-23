@@ -46,6 +46,7 @@ export class PostScheduledNoteProcessorService {
 			const quoteUrl = draft.gridspaceQuote;
 			const note = await this.noteCreateService.fetchAndCreate(draft.user, {
 				createdAt: new Date(),
+				postingClient: draft.postingClient,
 				fileIds: draft.fileIds,
 				poll: draft.hasPoll ? {
 					choices: draft.pollChoices,

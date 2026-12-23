@@ -17,7 +17,7 @@ import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { QueueService } from '@/core/QueueService.js';
 import { GridspaceQuoteService } from '@/core/gridspace/GridspaceQuoteService.js';
 
-export type NoteDraftOptions = Omit<MiNoteDraft, 'id' | 'userId' | 'user' | 'reply' | 'renote' | 'channel' | 'gridspaceQuote'> & { gridspaceQuote?: string | null };
+export type NoteDraftOptions = Omit<MiNoteDraft, 'id' | 'userId' | 'user' | 'reply' | 'renote' | 'channel' | 'gridspaceQuote' | 'postingClient'> & { gridspaceQuote?: string | null; postingClient?: string | null };
 
 @Injectable()
 export class NoteDraftService {

@@ -89,6 +89,7 @@ function generateDummyNote(override?: Partial<MiNote>): MiNote {
 		multiNoteRootId: null,
 		gridspaceQuote: null,
 		noRelay: false,
+		postingClient: null,
 		federateAsHome: false,
 		reactionAcceptance: 'likeOnly',
 		renoteCount: 10,

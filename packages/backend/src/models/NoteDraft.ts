@@ -80,6 +80,9 @@ export class MiNoteDraft {
 	})
 	public localOnly: boolean;
 
+	@Column('varchar', { length: 128, nullable: true })
+	public postingClient: string | null;
+
 	@Column('varchar', {
 		length: 64, nullable: true,
 	})

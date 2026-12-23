@@ -17,6 +17,11 @@ export const packedNoteSchema = {
 			optional: false, nullable: false,
 			format: 'date-time',
 		},
+		postingClient: {
+			type: 'string',
+			optional: true, nullable: false,
+			description: 'Client-reported display name, when available on the note detail page.',
+		},
 		deletedAt: {
 			type: 'string',
 			optional: true, nullable: true,

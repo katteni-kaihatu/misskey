@@ -2389,6 +2389,10 @@ export interface Locale extends ILocale {
      */
     "clientSettings": string;
     /**
+     * 投稿元
+     */
+    "postingClient": string;
+    /**
      * アカウント設定
      */
     "accountSettings": string;

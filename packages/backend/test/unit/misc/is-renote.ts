@@ -21,6 +21,7 @@ const base: MiNote = {
 	user: null,
 	localOnly: false,
 	noRelay: false,
+	postingClient: null,
 	federateAsHome: false,
 	gridspaceShared: false,
 	gridspaceQuote: null,

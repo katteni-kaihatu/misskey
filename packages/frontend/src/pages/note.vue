@@ -19,7 +19,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					</div>
 					<div class="_margin _gaps_s">
 						<MkRemoteCaution v-if="note.user.host != null" :href="note.url ?? note.uri"/>
-						<MkNoteDetailed :key="note.id" v-model:note="note" :initialTab="initialTab" :class="$style.note"/>
+						<MkNoteDetailed :key="note.id" v-model:note="note" showPostingClient :initialTab="initialTab" :class="$style.note"/>
 					</div>
 					<MkNoteClips :key="note.id" :noteId="(getAppearNote(note) ?? note).id"/>
 					<div v-if="!showPrev" class="_buttons" :class="$style.loadPrev">
