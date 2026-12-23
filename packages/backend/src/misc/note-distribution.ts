@@ -47,6 +47,35 @@ export function channelPlacementCondition(channelSQL: string, alias = 'note', in
 			AND conversation_placement."channelId" = ${channelSQL} AND conversation_placement.state = 'active')))`;
 }
 
+/**
+ * Drive sparse timeline reads by channel, not by a backwards scan of every note.
+ * The uncorrelated array gives PostgreSQL a primary-key lookup even with ORDER BY
+ * and LIMIT. It is only a candidate set: keep the same placement checks as fanout
+ * and apply the page limit after visibility, mutes and root permissions.
+ */
+export function channelTimelineCondition({ sinceId, untilId }: { sinceId: string | null; untilId: string | null }): string {
+	const bounds = [
+		sinceId && 'candidate.id > :sinceId',
+		untilId && 'candidate.id < :untilId',
+	].filter(Boolean);
+	return `note.id = ANY(ARRAY(
+		SELECT candidate.id FROM (
+			SELECT placement."noteId" AS id FROM note_channel_placement placement
+			WHERE placement."channelId" = :channelId AND placement.state = 'active'
+			UNION ALL
+			SELECT legacy.id FROM note legacy WHERE legacy."channelId" = :channelId
+			UNION ALL
+			SELECT mirror.id FROM gridspace_channel_placement peer
+			JOIN note mirror ON mirror.uri IN (peer."canonicalUri" COLLATE "default", (peer."canonicalUri" || '/activity') COLLATE "default")
+			WHERE peer."channelId" = :channelId AND peer.state = 'active' AND peer."includeDefault"
+			UNION ALL
+			SELECT child.id FROM note_channel_placement parent
+			JOIN note child ON child."threadId" = parent."noteId" AND child."multiNoteRootId" = parent."noteId"
+			WHERE parent."channelId" = :channelId AND parent.state = 'active' AND child."multiNoteKind" = 'conversation-reply'
+		) candidate ${bounds.length ? 'WHERE ' + bounds.join(' AND ') : ''}
+	)) AND ${channelPlacementCondition(':channelId', 'note', true)}`;
+}
+
 export function activeChannelIdsQuery(alias = 'note'): string {
 	return `SELECT placement."channelId" FROM note_channel_placement placement
 		WHERE placement."noteId" = ${alias}.id AND placement.state = 'active'

@@ -10,7 +10,7 @@ import { entities } from '@/postgres.js';
 import { MiFollowing } from '@/models/Following.js';
 import { QueryService } from '@/core/QueryService.js';
 import { TimelineReferenceService } from '@/core/gridspace/timeline/TimelineReferenceService.js';
-import { includesDefault, noteListingCondition, type NoteListing } from './note-distribution.js';
+import { channelTimelineCondition, includesDefault, noteListingCondition, type NoteListing } from './note-distribution.js';
 
 const { db: config } = loadConfig();
 const db = new DataSource({ type: 'postgres', host: config.host, port: config.port, username: config.user, password: config.pass, database: config.db, entities });
@@ -55,11 +55,52 @@ afterAll(async () => {
 	if (db.isInitialized) await db.destroy();
 });
 
+function channelPage(channelId: string, sinceId: string | null = null, untilId: string | null = null) {
+	const query = runner.manager.createQueryBuilder().select('note.id', 'id').from('note', 'note');
+	return QueryService.prototype.makePaginationQuery(query, sinceId, untilId)
+		.andWhere(channelTimelineCondition({ sinceId, untilId }), { channelId });
+}
+
 async function notes(list: NoteListing) {
 	const rows = await runner.manager.createQueryBuilder().select('note.id', 'id').from('note', 'note')
 		.where(...noteListingCondition(list)).orderBy('note.id', 'ASC').getRawMany<{ id: string }>();
+	if (list.kind === 'channel') {
+		// The fallback must match the fanout predicate for every route, including removed placements.
+		expect(await channelPage(list.channelId).orderBy('note.id', 'ASC').getRawMany()).toEqual(rows);
+	}
 	return rows.map(row => row.id);
 }
+
+test('a sparse channel returns five unique notes, then exhausts the older range without scanning unrelated notes', async () => {
+	await runner.startTransaction();
+	try {
+		await runner.query(`
+			CREATE INDEX ON note ("channelId", id) WHERE "channelId" IS NOT NULL;
+			CREATE INDEX ON note ("threadId");
+			INSERT INTO note (id) SELECT 'noise-' || i FROM generate_series(1, 20000) i;
+			INSERT INTO note (id, "channelId") SELECT 'sparse-' || i, 'sparse' FROM generate_series(1, 5) i;
+			INSERT INTO note_channel_placement VALUES ('sparse-1', 'sparse', 'active');
+			UPDATE note SET "channelId" = null WHERE id = 'sparse-5';
+			INSERT INTO note_channel_placement VALUES ('sparse-5', 'sparse', 'active');
+			ANALYZE note;
+		`);
+		const ids = async (since: string | null, until: string | null) =>
+			(await channelPage('sparse', since, until).limit(30).getRawMany<{ id: string }>()).map(row => row.id);
+		expect(await ids(null, null)).toEqual(['sparse-5', 'sparse-4', 'sparse-3', 'sparse-2', 'sparse-1']);
+		expect(await ids('sparse-3', null)).toEqual(['sparse-4', 'sparse-5']);
+		expect(await ids('sparse-1', 'sparse-4')).toEqual(['sparse-3', 'sparse-2']);
+		expect(await ids(null, 'sparse-1')).toEqual([]);
+		const [sql, params] = channelPage('sparse', null, 'sparse-1').limit(25).getQueryAndParameters();
+		const [result] = await runner.query('EXPLAIN (ANALYZE, FORMAT JSON, TIMING OFF) ' + sql, params);
+		// Check work, not duration or the choice of a particular index.
+		type Plan = { 'Rows Removed by Filter'?: number; Plans?: Plan[] };
+		const discarded = (node: Plan): number =>
+			(node['Rows Removed by Filter'] ?? 0) + (node.Plans ?? []).reduce((sum, child) => sum + discarded(child), 0);
+		expect(discarded(result['QUERY PLAN'][0].Plan)).toBeLessThan(20000);
+	} finally {
+		await runner.rollbackTransaction();
+	}
+});
 
 test('keeps ordinary, channel, home and profile routes separate, including legacy and removed placements', async () => {
 	expect(await notes({ kind: 'default' })).toEqual(['both', 'old', 'placed']);
@@ -110,9 +151,9 @@ test('inherited channel replies retain their own audience before pagination, inc
 	await runner.query("INSERT INTO following VALUES ('replyAuthor','follower')");
 	const queries = Object.assign(Object.create(QueryService.prototype), { meta: { ugcVisibilityForVisitor: 'all' }, followingsRepository: runner.manager.getRepository(MiFollowing) }) as QueryService;
 	const listed = async (viewer: string | null, cached: boolean) => {
-		const query = runner.manager.createQueryBuilder().select('note.id', 'id').from('note', 'note')
-			.where(...noteListingCondition({ kind: 'channel', channelId: 'audience' }));
-		if (cached) query.andWhere('note.id IN (:...ids)', { ids: ['audiencePublic', 'audienceFollowers', 'audienceSpecified'] });
+		const query = cached ? runner.manager.createQueryBuilder().select('note.id', 'id').from('note', 'note')
+			.where(...noteListingCondition({ kind: 'channel', channelId: 'audience' }))
+			.andWhere('note.id IN (:...ids)', { ids: ['audiencePublic', 'audienceFollowers', 'audienceSpecified'] }) : channelPage('audience');
 		queries.generateVisibilityQuery(query, viewer ? { id: viewer } : null);
 		return (await query.orderBy('note.id').limit(50).getRawMany<{ id: string }>()).map(row => row.id).filter(id => id !== 'audienceRoot');
 	};

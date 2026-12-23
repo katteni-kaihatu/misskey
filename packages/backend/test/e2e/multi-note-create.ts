@@ -101,6 +101,22 @@ describe('Multi-note creation', () => {
 		second = (await api('channels/create', { name: 'second' }, author)).body.id;
 	});
 
+	test('a short channel timeline returns all placements and an empty page past the oldest note', async () => {
+		const { id: channelId } = await successfulApiCall({ endpoint: 'channels/create', user: author, parameters: { name: 'short timeline' } });
+		const ids: string[] = [];
+		for (let i = 0; i < 5; i++) {
+			const { createdNote } = await successfulApiCall({ endpoint: 'notes/create', user: author, parameters: {
+				text: `post ${i}`, includeDefault: i % 2 === 0, channelIds: [channelId], clientRequestId: randomUUID(),
+			} });
+			ids.unshift(createdNote.id);
+		}
+		const page = async (untilId?: string) => (await successfulApiCall({
+			endpoint: 'channels/timeline', user: other, parameters: { channelId, limit: 30, untilId },
+		})).map(note => note.id);
+		await expect.poll(() => page(), { timeout: 15000 }).toEqual(ids);
+		expect(await page(ids[4])).toEqual([]);
+	});
+
 	test('keeps Home distribution while publishing to a channel', async () => {
 		const reader = await signup({ username: 'homefollower' });
 		await successfulApiCall({ endpoint: 'following/create', user: reader, parameters: { userId: author.id } });
