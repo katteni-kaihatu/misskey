@@ -105,10 +105,8 @@ private struct NativeNoteActions: View {
     @State private var profilePinned: Bool?
     @State private var authorMuted: Bool?
     @State private var channels: [NativeChannelPins] = []
-    @State private var web = false
-    @State private var translator = false
+    @Environment(\.openURL) private var openURL
     @State private var translation: String?
-    @State private var confirmMute = false
     private var note: ClientNote { outer.reshareTarget ?? outer }
     private var owned: Bool { session.accountID == note.user.id }
     private var link: URL { note.localNoteURL(origin: session.origin) }
@@ -132,11 +130,11 @@ private struct NativeNoteActions: View {
                         }
                     }
                     if state?.gridspaceDeleteTarget != nil {
-                        Button("連携先のノートをWeb版で管理") { web = true }
+                        Button("連携先のノートをWeb版で管理") { openURL.openWeb(link, on: session.origin) }
                     } else if note.multiNoteKind != nil || note.channelPlacements?.isEmpty == false || note.channelPlacementsUnavailable == true {
                         NavigationLink("投稿先の管理・再試行") { NativePlacementManagement(note: note, session: session) }
                     } else {
-                        Button("Web版で詳しく見る") { web = true }
+                        Button("Web版で詳しく見る") { openURL.openWeb(link, on: session.origin) }
                     }
                 }
                 if let owner = session.accountID, owner == outer.user.id {
@@ -144,17 +142,16 @@ private struct NativeNoteActions: View {
                         if outer.supportsNativeRedraft {
                             Button("削除して編集") { finish(.redraft(outer)) }.accessibilityIdentifier("native-note-redraft")
                         } else if !outer.isPureRenote {
-                            Button("Web版で削除・編集を開く") { web = true }
+                            Button("Web版で削除・編集を開く") { openURL.openWeb(link, on: session.origin) }
                         }
                         NativeNoteDeleteControl(noteID: outer.id, owner: owner, session: session,
-                            deleted: { finish(nil); session.refreshContent() },
-                            unavailable: { finish(nil); session.refreshContent() })
+                            deleted: { finish(nil); session.removeNote(outer.id) },
+                            unavailable: { finish(nil); session.removeNote(outer.id) })
                     }
                 }
             }
             .navigationTitle(note.user.handle).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる") { finish(nil) } } }
-            .sheet(isPresented: $web) { NativeNoteWebView(origin: session.origin, url: link) }
             .task { await load() }
         }
     }
@@ -196,10 +193,7 @@ private struct NativeNoteActions: View {
                 Label("ワードミュート", systemImage: "text.badge.minus")
             }
             if let authorMuted {
-                Button(authorMuted ? "投稿者のミュートを解除" : "投稿者をミュート") { confirmMute = true }
-                    .confirmationDialog(note.user.handle, isPresented: $confirmMute, titleVisibility: .visible) {
-                        Button(authorMuted ? "ミュートを解除" : "ミュート") { muteAuthor(!authorMuted) }
-                    }
+                Button(authorMuted ? "投稿者のミュートを解除" : "投稿者をミュート") { muteAuthor(!authorMuted) }
             }
         }.disabled(request.busy)
     }
@@ -211,11 +205,13 @@ private struct NativeNoteActions: View {
             if let text = note.text, !text.isEmpty {
                 Button { copy(text) } label: { Label("本文をコピー", systemImage: "doc.on.doc") }
                 if session.signedIn {
-                    Button { translator = true } label: { Label("日本語に翻訳", systemImage: "character.book.closed") }
-                        .disabled(request.busy)
-                        .confirmationDialog("サーバーの翻訳サービスに本文を送りますか？", isPresented: $translator, titleVisibility: .visible) {
-                            Button("翻訳") { Task { translation = await request.perform(session) { try await $0.translateNote(note.id) } } }
+                    Button {
+                        Task {
+                            translation = await request.perform(session) { try await $0.translateNote(note.id) }
                         }
+                    } label: { Label("日本語に翻訳", systemImage: "character.book.closed") }
+                        .disabled(request.busy)
+                        .accessibilityIdentifier("native-translate")
                     if let translation { Text(translation).textSelection(.enabled) }
                 }
             }
@@ -289,7 +285,7 @@ private struct NativeNoteActions: View {
         Task {
             if let _ = await request.perform(session, { try await $0.setAuthorMute(enabled, user: note.user.id) }) {
                 finish(nil)
-                session.refreshContent()
+                session.setMuted(enabled, author: note.user.id)
             }
         }
     }

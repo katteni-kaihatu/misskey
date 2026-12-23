@@ -147,6 +147,19 @@ private struct NativeRenoteOriginal<Article: View>: View {
     }
 }
 
+extension View {
+    // Only uncovered parts of the row are tappable here. A gesture on the
+    // parent would also fire when tapping controls, attachments or previews.
+    func nativeNoteBackground(_ action: (() -> Void)?) -> some View {
+        background {
+            if let action {
+                Color.clear.contentShape(Rectangle()).onTapGesture(perform: action)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
 struct NativeNoteRow: View {
     let note: ClientNote
     @ObservedObject var session: NativeClientSession
@@ -154,7 +167,7 @@ struct NativeNoteRow: View {
     @StateObject private var reaction: NativeReactionModel
     @State private var reactionWatch: UUID?
     @State private var revealed = false
-    @State private var webTarget: ClientNote?
+    @Environment(\.openURL) private var openURL
     @State private var placementTarget: ClientNote?
     @State private var quickChannelTarget: ClientNote?
     private var displayed: ClientNote { reaction.note ?? note }
@@ -168,8 +181,8 @@ struct NativeNoteRow: View {
         content
             .onAppear { watchReactions() }
             .onDisappear { stopWatchingReactions() }
-            .onChange(of: session.revision) { _ in revealed = false; webTarget = nil; placementTarget = nil; quickChannelTarget = nil; stopWatchingReactions(); watchReactions() }
-            .onChange(of: reaction.note?.isHidden) { hidden in if hidden == true { webTarget = nil; placementTarget = nil; quickChannelTarget = nil; stopWatchingReactions() } }
+            .onChange(of: session.revision) { _ in revealed = false; placementTarget = nil; quickChannelTarget = nil; stopWatchingReactions(); watchReactions() }
+            .onChange(of: reaction.note?.isHidden) { hidden in if hidden == true { placementTarget = nil; quickChannelTarget = nil; stopWatchingReactions() } }
             .sheet(item: $placementTarget) { target in
                 NativePlacementPostView(note: target, session: session, generation: session.revision)
             }
@@ -180,9 +193,6 @@ struct NativeNoteRow: View {
                         quickChannelTarget = nil
                         session.quickRenote(.note(target, destination))
                     })
-            }
-            .sheet(item: $webTarget) { target in
-                NativeNoteWebView(origin: session.origin, url: target.localNoteURL(origin: session.origin))
             }
             .task(id: session.revision.uuidString + String(describing: ObjectIdentifier(note))) {
                 guard !Task.isCancelled, session.active else { return }
@@ -206,7 +216,9 @@ struct NativeNoteRow: View {
     }
     @ViewBuilder private var content: some View {
         let mute = NativeNoteMute.match(displayed, account: session.user)
-        if displayed.isHidden == true {
+        if session.isRemoved(displayed) {
+            EmptyView()
+        } else if displayed.isHidden == true {
             Label("このノートは表示できません", systemImage: "lock").foregroundStyle(.secondary)
         } else if mute == .hard {
             Label("ワードミュート中", systemImage: "eye.slash").foregroundStyle(.secondary)
@@ -230,14 +242,23 @@ struct NativeNoteRow: View {
                     }
                 } else if displayed.isReferenceRenote, let value = displayed.gridspaceQuote {
                     NativeGridspaceQuotePreview(value: value, session: session, open: open,
-                                                web: { webTarget = displayed }, fullNote: true)
+                                                web: { openURL.openWeb(displayed.localNoteURL(origin: session.origin), on: session.origin) }, fullNote: true)
                         .accessibilityIdentifier("native-note-linked-quote:" + displayed.id)
                 } else {
                     article(displayed)
                 }
             }
-            .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 0, trailing: 12))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 8).padding(.horizontal, 12)
+            .nativeNoteBackground(detailAction(displayed.reshareTarget))
+            .listRowInsets(EdgeInsets())
         }
+    }
+
+    private func detailAction(_ target: ClientNote?) -> (() -> Void)? {
+        guard let target, !(detailed && target.id == displayed.id),
+              target.isHidden != true, !session.isRemoved(target) else { return nil }
+        return { open(.note(target.id)) }
     }
 
     private var renoteHeader: some View {
@@ -285,7 +306,7 @@ struct NativeNoteRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 authorHeader(source)
                 channelBadges(source, renote: source.renoteId != nil || source.renote != nil || source.gridspaceQuote != nil)
-                NativeNoteBody(note: source, session: session, open: open, linkedQuoteWeb: { webTarget = source })
+                NativeNoteBody(note: source, session: session, open: open, openDetail: detailAction(source), linkedQuoteWeb: { openURL.openWeb(source.localNoteURL(origin: session.origin), on: session.origin) })
                 if let quoted = source.renote { quote(quoted) }
                 if detailed {
                     NativeTime(source.createdAt, mode: .detail).font(.caption)
@@ -328,7 +349,7 @@ struct NativeNoteRow: View {
     }
     private func quote(_ renote: ClientNote) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            if renote.isHidden == true { Label("この引用は表示できません", systemImage: "lock").foregroundStyle(.secondary) }
+            if renote.isHidden == true || session.isRemoved(renote) { Label("この引用は表示できません", systemImage: "lock").foregroundStyle(.secondary) }
             else {
                 Button { open(.note(renote.id)) } label: {
                     HStack(spacing: 4) {
@@ -337,9 +358,11 @@ struct NativeNoteRow: View {
                         Image(systemName: "chevron.right")
                     }.font(.caption).foregroundStyle(.secondary)
                 }.buttonStyle(.plain).accessibilityLabel("引用元のノートを開く")
-                NativeNoteBody(note: renote, session: session, open: open)
+                NativeNoteBody(note: renote, session: session, open: open, openDetail: detailAction(renote))
             }
-        }.padding(10).overlay(RoundedRectangle(cornerRadius: 14).stroke(.quaternary))
+        }.padding(10)
+        .nativeNoteBackground(detailAction(renote))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.quaternary).allowsHitTesting(false))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("native-quote:" + renote.id)
     }
@@ -369,7 +392,7 @@ struct NativeNoteRow: View {
                     Button { placementTarget = target } label: { Label("引用・投稿先を選択", systemImage: "quote.opening") }
                 } label: { renoteLabel(count) }
             } else if target.needsWebComposer {
-                Button { webTarget = target } label: { renoteLabel(count) }
+                Button { openWeb(target) } label: { NativeNoteActionLabel(symbol: "repeat", count: count, web: true) }
             } else if !target.reshareVisibilities(viewer: session.accountID ?? "").isEmpty {
                 Menu {
                     Button { session.quickRenote(.note(target)) } label: {
@@ -388,21 +411,27 @@ struct NativeNoteRow: View {
                 Button { session.message = "この公開範囲ではリノートできません。" } label: { renoteLabel(count) }
             }
         } else {
-            Button { webTarget = displayed } label: { renoteLabel(count) }
+            Button { openWeb(displayed) } label: { NativeNoteActionLabel(symbol: "repeat", count: count, web: true) }
         }
+    }
+
+    private func openWeb(_ target: ClientNote) {
+        openURL.openWeb(target.localNoteURL(origin: session.origin), on: session.origin)
     }
 
     private func actions(_ target: ClientNote, _ disabled: Bool, _ react: @escaping () -> Void) -> some View {
         let action = NativeReactionAction(note: target)
+        let original = displayed.reshareTarget
+        let webReply = original.map { $0.needsWebComposer && !$0.isLocalConversation } ?? true
+        let webRenote = session.signedIn && (original.map { $0.needsWebComposer && $0.placementSources(local: session.origin).isEmpty } ?? true)
         return HStack(spacing: 8) {
             Button {
-                guard let target = displayed.reshareTarget else { webTarget = displayed; return }
-                if target.needsWebComposer && !target.isLocalConversation { webTarget = target }
-                else { open(.reply(target.id)) }
-            } label: { NativeNoteActionLabel(symbol: "arrowshape.turn.up.left", count: target.repliesCount) }
-            .accessibilityLabel("返信").accessibilityIdentifier("native-note-reply:" + displayed.id)
+                if let original, !webReply { open(.reply(original.id)) }
+                else { openWeb(original ?? displayed) }
+            } label: { NativeNoteActionLabel(symbol: "arrowshape.turn.up.left", count: target.repliesCount, web: webReply) }
+            .accessibilityLabel(webReply ? "Web版で返信" : "返信").accessibilityIdentifier("native-note-reply:" + displayed.id)
             renoteButton(target.renoteCount)
-                .accessibilityLabel("リノート・引用").accessibilityIdentifier("native-note-renote:" + displayed.id)
+                .accessibilityLabel(webRenote ? "Web版でリノート・引用" : "リノート・引用").accessibilityIdentifier("native-note-renote:" + displayed.id)
             Button(action: react) {
                 NativeNoteActionLabel(symbol: action.symbol, count: action.likeCount, tint: action.tint)
             }
@@ -421,6 +450,7 @@ struct NativeNoteActionLabel: View {
     let symbol: String
     var count: Int? = nil
     var tint: Color = .secondary
+    var web = false
     var body: some View {
         HStack(spacing: 5) {
             if symbol == "arrowshape.turn.up.left" {
@@ -447,6 +477,9 @@ struct NativeNoteActionLabel: View {
         }
         .foregroundStyle(tint)
         .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        .overlay(alignment: .topTrailing) {
+            if web { Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .bold)).padding(.top, 3) }
+        }
     }
 }
 

@@ -29,7 +29,7 @@ struct NativePeerReactions<Actions: View>: View {
     @State private var needsLogin = false
     @State private var lease = UUID()
 
-    @State private var web = false
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading) {
@@ -65,7 +65,7 @@ struct NativePeerReactions<Actions: View>: View {
             if let error {
                 Text(error).font(.caption).foregroundStyle(.secondary)
                 if needsLogin { Button("ログインを更新") { Task { await session.signIn() } } }
-                Button("Web版でノートを開く") { web = true }
+                Button("Web版でノートを開く") { openURL.openWeb(note.webURL(local: session.origin, channel: channel), on: session.origin) }
             }
         }
         .buttonStyle(.borderless)
@@ -74,7 +74,6 @@ struct NativePeerReactions<Actions: View>: View {
                 perform(choice.value, expected: actorURI)
             }, remove: { value in perform(value, expected: actorURI, removeOnly: true) })
         }
-        .sheet(isPresented: $web) { NativeNoteWebView(origin: session.origin, url: note.webURL(local: session.origin, channel: channel)) }
         .onDisappear { lease = UUID(); busy = false; picker = false; actorURI = nil }
     }
 

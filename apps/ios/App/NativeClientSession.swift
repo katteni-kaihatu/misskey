@@ -17,20 +17,54 @@ final class NativeClientSession: NSObject, ObservableObject, ASWebAuthentication
     @Published private(set) var postedNote: ClientNote?
     @Published private(set) var user: ClientUser?
     @Published private(set) var accountID: String?
-    @Published private(set) var revision = UUID() { didSet { pendingRenotes.removeAll(); renoteReceipt = nil; postedNote = nil; preloader.clear(); timelines.clear(); reactions.clear(); visuals.clear(); liveReactions.clear() } }
+    @Published private(set) var revision = UUID() {
+        didSet {
+            pendingRenotes.removeAll(); renoteReceipt = nil; postedNote = nil
+            editingDraft = nil; savedDraft = nil
+            removedNotes.removeAll(); removedPeerNotes.removeAll(); mutedAuthors.removeAll()
+            preloader.clear(); timelines.clear()
+            peerTimelines.values.forEach { $0.clear() }
+            peerTimelines.removeAll()
+            reactions.clear(); visuals.clear(); liveReactions.clear()
+        }
+    }
+    @Published private(set) var removedNotes = Set<String>()
+    @Published private(set) var removedPeerNotes = Set<String>()
+    @Published private var mutedAuthors = Set<String>()
     let preloader = NativeFeedPreloader()
     private let timelines = NativeTimelineStore()
+    private var peerTimelines: [String: NativePeerChannelModel] = [:]
     private let reactions = NativeReactionStore()
     private let liveReactions = NativeLiveReactions()
     @Published private(set) var active = true
     @Published private(set) var authenticating = false
     @Published private(set) var signedIn = false
     @Published var message: String?
+    // Stage without publishing on every keystroke. Only the presenting sheet's
+    // onDismiss (including a swipe) should show a saved-draft action.
+    var editingDraft: NativeSavedDraft?
+    @Published var savedDraft: NativeSavedDraft?
+    func beginDraft() {
+        editingDraft = nil
+        savedDraft = nil
+    }
+    func finishDraft() {
+        defer { editingDraft = nil }
+        guard let item = editingDraft, active, accountID == item.owner, origin == item.origin, item.isCurrent else { return }
+        savedDraft = item
+    }
+    func discardDraft(_ item: NativeSavedDraft) {
+        guard savedDraft?.id == item.id, active, accountID == item.owner, origin == item.origin else { return }
+        savedDraft = nil
+        if !item.discard() { message = "下書きが更新されたため、破棄しませんでした。" }
+    }
     @Published var renoteReceipt: UUID?
     var pendingRenotes = Set<String>()
     private var authentication: ASWebAuthenticationSession?
     private weak var presentationWindow: UIWindow?
     private var desiredVisible = true
+    private var backgrounded = false
+    private var accountCheck = UUID()
 
     init(origin: ServerOrigin) {
         self.origin = origin
@@ -43,11 +77,61 @@ final class NativeClientSession: NSObject, ObservableObject, ASWebAuthentication
 
     func accepts(_ generation: UUID) -> Bool { active && generation == revision }
     func timelineModel(_ id: String) -> NativeTimelineModel { timelines.model(id) }
-    func hasTimeline(_ id: String) -> Bool { timelines.isLoaded(id) }
-    func retainTimelines(_ ids: Set<String>) { timelines.retain(ids) }
+    func peerTimelineModel(_ id: String) -> NativePeerChannelModel {
+        if let model = peerTimelines[id] { return model }
+        let model = NativePeerChannelModel()
+        peerTimelines[id] = model
+        return model
+    }
+    func hasTimeline(_ id: String) -> Bool { timelines.isLoaded(id) || peerTimelines[id]?.notes.isEmpty == false }
+    func retainTimelines(_ ids: Set<String>) {
+        timelines.retain(ids)
+        peerTimelines = peerTimelines.filter { ids.contains($0.key) }
+    }
     func reactionModel(_ id: String) -> NativeReactionModel { reactions.model(id) }
     func loadEmojiCatalog() async { await emojiCatalog.load(origin: origin, api: emojiAPI) }
-    func refreshContent() { revision = UUID(); startLiveReactions() }
+    func isRemoved(_ note: ClientNote) -> Bool {
+        removedNotes.contains(note.id) || (note.isPureRenote && note.renoteId.map(removedNotes.contains) == true)
+    }
+    func showsInTimeline(_ note: ClientNote) -> Bool {
+        !isRemoved(note) && !mutedAuthors.contains(note.user.id) &&
+            !(note.isPureRenote && note.renote.map { mutedAuthors.contains($0.user.id) } == true)
+    }
+    func removeNote(_ id: String) {
+        removedNotes.insert(id)
+        if postedNote?.id == id { postedNote = nil }
+        reactions.existing(id)?.hideFromLive()
+        timelines.remove(where: isRemoved)
+        removePeerRow(origin.url.appendingPathComponent("notes").appendingPathComponent(id).absoluteString)
+    }
+    func removePeerRow(_ rowID: String) {
+        preloader.clear()
+        removedPeerNotes.insert(rowID)
+        for model in peerTimelines.values { model.remove(rowID) }
+    }
+    func setMuted(_ muted: Bool, author: String) {
+        preloader.clear()
+        if muted {
+            mutedAuthors.insert(author)
+            timelines.remove { !self.showsInTimeline($0) }
+        } else { mutedAuthors.remove(author) }
+    }
+    func placementChanged(_ change: NativePlacementChange, id: String, updated: ClientNote?) {
+        preloader.clear()
+        if !change.retry {
+            if (try? ServerOrigin(change.origin)) == origin {
+                let feed = ClientFeedTab.channel(id: change.channel, name: "")
+                timelines.remove(in: feed.id) { $0.id == id }
+            } else {
+                let feed = ClientFeedTab.peerChannel(origin: change.origin, id: change.channel, name: "")
+                peerTimelines[feed.id]?.remove(change.canonical)
+            }
+        }
+        if let updated, updated.id == id {
+            timelines.update(updated)
+            reactions.existing(id)?.receive(updated)
+        }
+    }
     /// A confirmed write is a local content change, not a new security/session
     /// generation. Keep timeline positions, media and pending reactions intact.
     func didPost(_ note: ClientNote, generation: UUID) {
@@ -100,16 +184,26 @@ final class NativeClientSession: NSObject, ObservableObject, ASWebAuthentication
             return
         }
         #endif
+        await checkAccount()
+    }
+
+    private func checkAccount() async {
         guard active, signedIn else { return }
-        let generation = revision
+        let generation = revision, check = UUID()
+        accountCheck = check
         do {
             let result = try await api.account()
-            guard accepts(generation) else { return }
-            user = result; accountID = result.id
+            guard accepts(generation), check == accountCheck else { return }
+            if let accountID, accountID != result.id {
+                await signOut()
+                return
+            }
+            user = result
+            if accountID == nil { accountID = result.id }
         } catch {
-            guard accepts(generation) else { return }
+            guard accepts(generation), check == accountCheck else { return }
             if await invalidateIfUnauthorized(error, generation: generation) { return }
-            message = Self.explain(error)
+            if user == nil { message = Self.explain(error) }
         }
     }
 
@@ -164,6 +258,24 @@ final class NativeClientSession: NSObject, ObservableObject, ASWebAuthentication
         await signOut()
         message = "ログインの有効期限が切れました。もう一度ログインしてください。"
         return true
+    }
+
+    func scenePhaseChanged(_ phase: ScenePhase) async {
+        // Keep the session, reading position and queued notes across interruptions.
+        // Only an actual return from the background needs an account check.
+        switch phase {
+        case .background:
+            guard !backgrounded else { return }
+            backgrounded = true
+            if authenticating { await visibility(false, cancelAuthentication: true) }
+        case .active:
+            guard backgrounded else { return }
+            backgrounded = false
+            if !desiredVisible { await visibility(true) }
+            else { await checkAccount() }
+        case .inactive: break
+        @unknown default: break
+        }
     }
 
     func visibility(_ visible: Bool, cancelAuthentication: Bool = false) async {

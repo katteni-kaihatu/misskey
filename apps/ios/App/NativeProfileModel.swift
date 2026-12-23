@@ -58,6 +58,7 @@ final class NativeProfileModel: ObservableObject {
         guard let user, !loadingNotes, accepts(), !Task.isCancelled else { return }
         let token = lease, pageToken = notesGeneration, previous = cursor, mode = filter
         loadingNotes = true; notesError = nil
+        defer { if token == lease, pageToken == notesGeneration { loadingNotes = false } }
         do {
             let page = try await api.userNotes(user.id, filter: mode, until: previous)
             guard token == lease, pageToken == notesGeneration, accepts(), !Task.isCancelled else { return }
@@ -69,7 +70,6 @@ final class NativeProfileModel: ObservableObject {
                 notesError = NativeClientSession.explain(error)
             }
         }
-        if token == lease, pageToken == notesGeneration { loadingNotes = false }
     }
     func receivePosted(_ note: ClientNote) {
         guard let user, note.user.id == user.id, note.isHidden != true,
@@ -161,6 +161,7 @@ final class NativePeopleModel: ObservableObject {
         guard !loading, accepts(), !Task.isCancelled else { return }
         let token = generation, previous = cursor
         loading = true; error = nil
+        defer { if generation == token { loading = false } }
         do {
             let page = try await api.people(id, kind: kind, until: previous)
             guard generation == token, accepts(), !Task.isCancelled else { return }
@@ -175,6 +176,5 @@ final class NativePeopleModel: ObservableObject {
                 else { self.error = NativeClientSession.explain(error) }
             }
         }
-        if generation == token { loading = false }
     }
 }

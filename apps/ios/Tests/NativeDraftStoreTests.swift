@@ -6,6 +6,30 @@ import XCTest
 @testable import GridSpace
 
 final class NativeDraftStoreTests: XCTestCase {
+    @MainActor
+    func testDiscardFromSavedNoticeDoesNotDeleteANewerEditOrOtherDrafts() throws {
+        let name = "SavedNoticeTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = NativeDraftStore(defaults: defaults)
+        let origin = try ServerOrigin("https://synthetic.example")
+        let initial = NativeDraft(text: "First")
+        let newer = NativeDraft(text: "New", outcomeUnknown: true)
+        let item = NativeSavedDraft(store: store, origin: origin, owner: "me", reply: "parent", snapshot: initial)
+        XCTAssertTrue(store.write(initial, origin: origin, account: "me", reply: "parent"))
+        XCTAssertTrue(store.write(initial, origin: origin, account: "other", reply: "parent"))
+        XCTAssertTrue(store.write(initial, origin: origin, account: "me", reply: nil))
+        XCTAssertTrue(item.isCurrent)
+        XCTAssertTrue(store.write(newer, origin: origin, account: "me", reply: "parent"))
+        XCTAssertFalse(item.discard())
+        XCTAssertEqual(store.read(origin: origin, account: "me", reply: "parent"), newer)
+        let latest = NativeSavedDraft(store: store, origin: origin, owner: "me", reply: "parent", snapshot: newer)
+        XCTAssertTrue(latest.discard())
+        XCTAssertFalse(latest.discard())
+        XCTAssertEqual(store.read(origin: origin, account: "me", reply: nil), initial)
+        XCTAssertEqual(store.read(origin: origin, account: "other", reply: "parent"), initial)
+    }
+
     func testChannelDefaultsAndDraftsStaySeparateForSameIDOnTwoSites() throws {
         let name = "ChannelDraftTests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
@@ -70,7 +94,7 @@ final class NativeDraftStoreTests: XCTestCase {
 
 @MainActor
 final class NativeClientSessionTests: XCTestCase {
-    func testBackgroundInvalidatesOldResultsAndAnotherBackgroundCannotBeOvertakenByResume() async throws {
+    func testForcedSessionStopRejectsOldResultsAndCannotBeOvertakenByResume() async throws {
         let session = NativeClientSession(origin: try ServerOrigin("https://synthetic.example"))
         let before = session.revision
         await session.visibility(false)

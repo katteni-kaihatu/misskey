@@ -25,6 +25,27 @@ final class NativeRefreshUITests: XCTestCase {
         await fulfillment(of: [settled], timeout: 12)
         XCTAssertEqual(text.frame.minY, y, accuracy: 4, "Refresh must release its extra top inset")
     }
+    func testBackgroundReturnKeepsTheSameTimelineAndReadingPosition() async throws {
+        let app = launch(); defer { app.terminate() }
+        let first = app.staticTexts["Synthetic refresh batch 1"]
+        XCTAssertTrue(first.waitForExistence(timeout: 15))
+        let list = app.descendants(matching: .any).matching(identifier: "native-timeline").firstMatch
+        let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+        let end = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.25)
+        let rows = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Synthetic refresh row "))
+        let anchor = try XCTUnwrap(rows.allElementsBoundByIndex.first {
+            abs($0.frame.midY - list.frame.midY) < list.frame.height * 0.25 && $0.isHittable
+        })
+        let label = anchor.label, y = anchor.frame.minY
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        await settled(app.staticTexts[label], at: y)
+        XCTAssertFalse(app.staticTexts["Synthetic refresh batch 2"].exists)
+    }
+
     func testRepeatedPullsSettleAtTheOriginalOffsetAndScrollingStillWorks() async {
         let app = launch(); defer { app.terminate() }
         let top = app.staticTexts["Synthetic refresh batch 1"]

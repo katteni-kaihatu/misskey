@@ -163,7 +163,6 @@ struct NativeServerDraftEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var edit: NativeServerDraftEdit
     @State private var busy = false
-    @State private var confirmSchedule = false
     @State private var locked = false
     @State private var error: String?
     @State private var recipients: [ClientUser] = []
@@ -174,9 +173,9 @@ struct NativeServerDraftEditor: View {
         _edit = State(initialValue: NativeServerDraftEdit(original))
     }
 
-    private var scheduleAction: String {
+    private var saveTitle: String {
         if edit.scheduled { return item.isActuallyScheduled ? "予約を変更" : "投稿を予約" }
-        return "予約を解除して下書きに戻す"
+        return item.isActuallyScheduled ? "予約を解除" : "保存"
     }
 
     var body: some View {
@@ -206,17 +205,9 @@ struct NativeServerDraftEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() }.disabled(busy) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") {
-                        if edit.scheduled || item.isActuallyScheduled { confirmSchedule = true }
-                        else { Task { await update() } }
-                    }.disabled(busy || locked || !edit.changed || edit.issue() != nil)
+                    Button(saveTitle) { Task { await update() } }
+                        .disabled(busy || locked || !edit.changed || edit.issue() != nil)
                 }
-            }
-            .confirmationDialog("予約の変更を保存しますか？", isPresented: $confirmSchedule, titleVisibility: .visible) {
-                Button(scheduleAction) { Task { await update() } }
-                Button("キャンセル", role: .cancel) {}
-            } message: {
-                if edit.scheduled { Text("投稿日時  " + edit.date.formatted()) }
             }
             .task {
                 guard item.visibility == "specified", let ids = item.visibleUserIds else { return }

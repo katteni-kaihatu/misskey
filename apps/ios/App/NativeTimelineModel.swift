@@ -98,6 +98,22 @@ final class NativeTimelineModel: ObservableObject {
             self.error = NativeClientSession.explain(error)
         }
     }
+    func remove(where matches: (ClientNote) -> Bool) {
+        if notes.contains(where: matches) { notes.removeAll(where: matches) }
+        raw.removeAll(where: matches)
+        queued.removeAll(where: matches)
+        replacement?.removeAll(where: matches)
+        if replacement?.isEmpty == true { replacement = nil }
+        let count = max(queued.count, replacement?.count ?? 0)
+        if pendingCount != count { pendingCount = count }
+    }
+
+    func update(_ note: ClientNote) {
+        if let index = notes.firstIndex(where: { $0.id == note.id }) { notes[index] = note }
+        if let index = queued.firstIndex(where: { $0.id == note.id }) { queued[index] = note }
+        if let index = replacement?.firstIndex(where: { $0.id == note.id }) { replacement?[index] = note }
+    }
+
     func setAtTop(_ value: Bool) { if atTop != value { atTop = value }; if value && !loading { releasePending() } }
     func releasePending() {
         guard !queued.isEmpty || replacement != nil else { return }
@@ -220,6 +236,10 @@ final class NativeTimelineStore {
         if let model = models[id] { return model }
         let model = NativeTimelineModel(); models[id] = model; return model
     }
+    func remove(in feed: String? = nil, where matches: (ClientNote) -> Bool) {
+        for (id, model) in models where feed == nil || id == feed { model.remove(where: matches) }
+    }
+    func update(_ note: ClientNote) { models.values.forEach { $0.update(note) } }
     func retain(_ ids: Set<String>) {
         for id in Array(models.keys) where !ids.contains(id) { models.removeValue(forKey: id)?.clear() }
     }

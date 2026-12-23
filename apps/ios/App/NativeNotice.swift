@@ -4,6 +4,27 @@
 import SwiftUI
 import UIKit
 
+struct NativeActionNotice: View {
+    let text: String
+    let action: String
+    let perform: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(verbatim: text).lineLimit(2)
+            Spacer(minLength: 0)
+            Button(action, action: perform)
+                .buttonStyle(.borderless).fontWeight(.semibold)
+                .frame(minWidth: 44, minHeight: 44).fixedSize()
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 16).padding(.vertical, 4)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .padding(.horizontal, 12).padding(.bottom, 8)
+        .task(id: text) { UIAccessibility.post(notification: .announcement, argument: text + "、" + action) }
+    }
+}
+
 private struct NativeNoticeBanner: View {
     let message: String
 
@@ -21,6 +42,20 @@ private struct NativeNoticeBanner: View {
             .task(id: message) {
                 UIAccessibility.post(notification: .announcement, argument: message)
             }
+    }
+}
+
+struct NativeDraftNotice: View {
+    @ObservedObject var session: NativeClientSession
+
+    var body: some View {
+        if let item = session.savedDraft {
+            NativeActionNotice(text: "下書きに保存しました", action: "破棄") { session.discardDraft(item) }
+                .task(id: item.id) {
+                    do { try await Task.sleep(for: .seconds(7)) } catch { return }
+                    if session.savedDraft?.id == item.id { session.savedDraft = nil }
+                }
+        }
     }
 }
 

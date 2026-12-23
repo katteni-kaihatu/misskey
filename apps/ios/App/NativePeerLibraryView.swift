@@ -237,7 +237,7 @@ struct NativePeerLibraryView: View {
 
     private var filter: NativePeerLibraryQuery? { NativePeerLibraryQuery(mode, text: search) }
     private var active: Bool {
-        visible && scene == .active && session.active && session.signedIn && generation == session.revision
+        visible && session.active && session.signedIn && generation == session.revision
     }
 
     var body: some View {
@@ -289,9 +289,16 @@ struct NativePeerLibraryView: View {
         }
         .navigationTitle("連携先のノート").navigationBarTitleDisplayMode(.inline)
         .privacySensitive()
-        .onAppear { visible = true; reload() }
-        .onDisappear { visible = false; reset() }
-        .onChange(of: scene) { new in if new == .active { reload() } else { reset() } }
+        .onAppear {
+            visible = true
+            if generation != session.revision { reset(); reload() }
+            else {
+                if let deadline = model.expires, deadline <= .now { model.expire(deadline) }
+                request = UUID()
+            }
+        }
+        .onDisappear { visible = false; request = UUID() }
+        .onChange(of: scene == .background) { _ in request = UUID() }
         .onChange(of: session.revision) { _ in reset(); reload() }
         .onChange(of: session.active) { new in if new { reload() } else { reset() } }
         .onChange(of: mode) { _ in reset(); reload() }
@@ -326,10 +333,14 @@ struct NativePeerLibraryView: View {
     }
 
     private func monitor() async {
-        guard active, !Task.isCancelled, let filter else { return }
+        guard active, scene != .background, !Task.isCancelled, let filter else { return }
         let token = request
         let api = session.api
-        await model.load(filter, more: false, api: api, accepts: { active && request == token })
+        if model.query == filter, let deadline = model.expires, deadline > .now {
+            await model.validate(api: api, accepts: { active && request == token })
+        } else {
+            await model.load(filter, more: false, api: api, accepts: { active && request == token })
+        }
         while active, request == token, !Task.isCancelled, model.error == nil {
             do {
                 try await Task.sleep(for: .seconds(15))
@@ -400,6 +411,8 @@ private struct NativePeerLibraryRow: View {
                     Button { open(.link(detail)) } label: { Label("ブラウザで詳細を見る", systemImage: "safari") }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .nativeNoteBackground(detail.map { url in { open(.link(url)) } })
             .buttonStyle(.borderless)
             .onChange(of: note.cw) { _ in expanded = false }
         }

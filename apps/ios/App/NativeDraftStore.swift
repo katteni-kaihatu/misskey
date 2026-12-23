@@ -35,6 +35,31 @@ struct NativeDraft: Codable, Equatable {
     }
 }
 
+/// A discard action belongs to the exact account, destination and version
+/// that was saved before the composer closed.
+struct NativeSavedDraft: Identifiable {
+    let id = UUID()
+    let store: NativeDraftStore
+    let origin: ServerOrigin
+    let owner: String
+    let reply: String?
+    var renote: String? = nil
+    let snapshot: NativeDraft
+    var isCurrent: Bool {
+        store.read(origin: origin, account: owner, reply: reply, renote: renote) == snapshot
+    }
+    @MainActor func discard() -> Bool {
+        guard isCurrent else { return false }
+        store.remove(origin: origin, account: owner, reply: reply, renote: renote)
+        if !snapshot.attachments.isEmpty, let keep = store.attachmentIDs() {
+            let ids = snapshot.attachments.map(\.id).filter { !keep.contains($0) }
+            let files = NativeAttachmentFiles(testing: AppSession.isTesting)
+            Task { await files.remove(ids) }
+        }
+        return true
+    }
+}
+
 struct NativeDraftStore {
     let defaults: UserDefaults
     private var channelScope: String?

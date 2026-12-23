@@ -44,15 +44,27 @@ final class NativeNotificationsModel: ObservableObject {
         async let state: Void = refreshStatus(api: api, accepts: accepts)
         _ = await (page, state)
     }
-    func loadMore(api: any NativeNotificationsAPI, accepts: @MainActor () -> Bool) async {
+    func refreshHead(api: any NativeNotificationsAPI, accepts: @escaping @MainActor @Sendable () -> Bool) async {
+        async let head: Void = loadMore(api: api, head: true, accepts: accepts)
+        async let status: Void = refreshStatus(api: api, accepts: accepts)
+        _ = await (head, status)
+    }
+    func loadMore(api: any NativeNotificationsAPI, head: Bool = false, accepts: @MainActor () -> Bool) async {
         guard owner != nil, !loading, !marking, accepts(), !Task.isCancelled else { return }
-        let token = lease, previous = cursor, filter = kind
+        let token = lease, previous = head ? nil : cursor, filter = kind
         loading = true; error = nil
         defer { if token == lease { loading = false } }
         do {
             let page = try await api.notifications(until: previous, kind: filter)
             guard token == lease, accepts(), !Task.isCancelled else { return }
             if let filter { guard page.allSatisfy({ $0.type == filter.rawValue }) else { throw ClientAPIError.invalidResponse } }
+            if head, !items.isEmpty {
+                // Keep the existing tail and its paging cursor while returning from a detail.
+                var known = Set(items.map(\.id))
+                let fresh = page.filter { known.insert($0.id).inserted }
+                if !fresh.isEmpty { items.insert(contentsOf: fresh, at: 0) }
+                return
+            }
             var known = Set(items.map(\.id)); items += page.filter { known.insert($0.id).inserted }
             cursor = page.last?.id ?? previous
             // The server filters each raw page and can return fewer than the

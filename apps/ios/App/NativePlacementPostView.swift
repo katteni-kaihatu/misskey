@@ -87,7 +87,7 @@ struct NativePlacementPostView: View {
     @State private var options = NativeComposeOptions()
     @State private var drive = false
     @State private var emoji = false
-    @State private var web = false
+    @Environment(\.openURL) private var openURL
     @State private var busy = false
     @State private var uncertain = false
     @State private var error: String?
@@ -153,10 +153,9 @@ struct NativePlacementPostView: View {
                     if busy { ProgressView() }
                     if let error { Text(error).font(.callout).foregroundStyle(.secondary) }
                     if uncertain, !external { Button("送信結果を確認") { Task { await send(check: true) } }.disabled(busy) }
-                    Button("Web版で開く") { web = true }.font(.callout)
+                    Button("Web版で開く") { openURL.openWeb(note.localNoteURL(origin: session.origin), on: session.origin) }.font(.callout)
                 }.padding(10).frame(maxWidth: .infinity).background(.regularMaterial)
             }
-            .sheet(isPresented: $web) { NativeNoteWebView(origin: session.origin, url: note.localNoteURL(origin: session.origin)) }
             .sheet(isPresented: $chooseDestination) {
                 NativeDestinationPicker(session: session, selection: $destination, visibility: "public", renoteDefault: "元のチャンネル")
             }

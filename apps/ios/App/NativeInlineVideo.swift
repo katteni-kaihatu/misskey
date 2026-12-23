@@ -90,6 +90,7 @@ struct NativeInlineVideo: View {
             if movie.appeared { focus?.update(movie, frame: frame) }
         }
         .onAppear {
+            movie.setSuspended(phase != .active)
             movie.appeared = true
             focus?.update(movie, frame: movie.frame)
         }
@@ -98,9 +99,7 @@ struct NativeInlineVideo: View {
             if let focus { focus.remove(movie) }
             else { movie.setMode(.off) }
         }
-        .onChange(of: phase) { phase in
-            if phase == .background && movie.mode == .fullscreen { close() }
-        }
+        .onChange(of: phase) { movie.setSuspended($0 != .active) }
         .task(id: movie.request) { await movie.load(source) }
     }
 
@@ -130,6 +129,17 @@ final class NativeMoviePlayback: ObservableObject {
     private var stream: NativePeerVideoStream?
     private var subscriptions = Set<AnyCancellable>()
 
+    private var suspended = false
+
+    // Keep the player across interruptions. Only silent timeline playback resumes automatically.
+    func setSuspended(_ value: Bool) {
+        guard suspended != value else { return }
+        suspended = value
+        guard let player else { return }
+        if value { player.pause() }
+        else if mode == .muted { resume(player) }
+    }
+
     func setMode(_ value: Mode) {
         guard mode != value else { return }
         mode = value
@@ -152,6 +162,7 @@ final class NativeMoviePlayback: ObservableObject {
     }
 
     private func resume(_ player: AVPlayer) {
+        guard !suspended else { return }
         if let duration = player.currentItem?.duration.seconds, duration.isFinite, duration > 0,
            player.currentTime().seconds >= duration - 0.01 { player.seek(to: .zero) }
         player.play()
@@ -190,7 +201,7 @@ final class NativeMoviePlayback: ObservableObject {
             .receive(on: RunLoop.main).sink { [weak self] _ in self?.fail() }.store(in: &subscriptions)
         NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item)
             .receive(on: RunLoop.main).sink { [weak self, weak player] _ in
-                guard self?.mode == .muted, let player, self?.player === player else { return }
+                guard self?.mode == .muted, self?.suspended == false, let player, self?.player === player else { return }
                 player.seek(to: .zero)
                 player.play()
             }.store(in: &subscriptions)
@@ -239,7 +250,7 @@ final class NativeMoviePlayback: ObservableObject {
             video.isMuted = mode == .muted
             player = video
             observe(video, item: item)
-            video.play()
+            if !suspended { video.play() }
         } catch {
             guard request == token, !Task.isCancelled else { return }
             if case .peer(_, _, let revoked) = source, NativePeerFile.revoked(error) { revoked(); return }
@@ -252,13 +263,16 @@ final class NativeMoviePlayback: ObservableObject {
 struct NativeVideoPlayback: View {
     let source: NativeInlineVideo.Source
     let failed: () -> Void
+    @Environment(\.scenePhase) private var phase
     @StateObject private var movie = NativeMoviePlayback()
     var body: some View {
         Group {
             if let player = movie.player { VideoPlayer(player: player) }
             else { ProgressView() }
         }
+        .onChange(of: phase) { movie.setSuspended($0 != .active) }
         .task {
+            movie.setSuspended(phase != .active)
             movie.setMode(.audio)
             await movie.load(source)
         }

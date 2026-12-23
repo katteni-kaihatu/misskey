@@ -50,7 +50,9 @@ struct NativeMediaView: View {
             }
         }.padding(.bottom).navigationTitle(file.name).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } } }
-            .onChange(of: scenePhase) { phase in if phase != .active { player?.pause(); dismiss() } }
+            .onChange(of: scenePhase) { phase in
+                if phase != .active { player?.pause() }
+            }
             .onDisappear { player?.pause(); player?.replaceCurrentItem(with: nil); player = nil }
     }
 }

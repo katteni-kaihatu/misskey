@@ -63,11 +63,11 @@ final class NativeAttachments: ObservableObject {
             return [url]
         }
     }
-    func importPhotos(_ providers: [NSItemProvider], maximum: Int, persist: @escaping () -> Void) {
+    func importPhotos(_ sources: [PhotoSource], maximum: Int, persist: @escaping () -> Void) {
         runImport(maximum: maximum, persist: persist) { [weak self] valid in
             let area = try UploadStagingArea()
             do {
-                let urls = try await PhotoSelectionLoader.load(providers, into: area, maximumFileBytes: maximum, shouldContinue: valid, onProgress: { self?.progress = $0 })
+                let urls = try await PhotoSelectionLoader.loadSelection(sources, into: area, maximumFileBytes: maximum, shouldContinue: valid, onProgress: { self?.progress = $0 })
                 // Keep the staging area through the subsequent durable copies.
                 self?.photoArea = area
                 return urls

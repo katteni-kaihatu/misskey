@@ -9,7 +9,7 @@ struct NativeNoteClipsSection: View {
     @ObservedObject var session: NativeClientSession
     @StateObject private var request = NativeNoteRequest()
     @State private var result: NativeNoteClips?
-    @State private var selected: NativeNoteClips.Entry?
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         Section {
@@ -18,7 +18,7 @@ struct NativeNoteClipsSection: View {
             if request.busy { ProgressView() }
             if let result {
                 ForEach(result.clips) { item in
-                    Button { selected = item } label: {
+                    Button { openURL.openWeb(item.url(origin: session.origin), on: session.origin) } label: {
                         VStack(alignment: .leading) {
                             Text(item.clip.name)
                             Text(item.user.handle).font(.caption).foregroundStyle(.secondary)
@@ -29,9 +29,6 @@ struct NativeNoteClipsSection: View {
                 else if result.clips.isEmpty { Text("公開クリップはありません").foregroundStyle(.secondary) }
             }
             if let error = request.error { Text(error).foregroundStyle(.secondary) }
-        }
-        .sheet(item: $selected) { item in
-            NativeNoteWebView(origin: session.origin, url: item.url(origin: session.origin))
         }
     }
 
@@ -45,7 +42,7 @@ struct NativeSavedNotesView: View {
     let open: (ClientRoute) -> Void
     @State private var clip: NativeClip?
     @State private var choosing = false
-    @State private var web = false
+    @Environment(\.openURL) private var openURL
 
     private func collectionLink(_ collection: NativeNoteCollection, icon: String) -> some View {
         NavigationLink {
@@ -62,7 +59,7 @@ struct NativeSavedNotesView: View {
             Section {
                 Button { choosing = true } label: { Label("クリップを選択", systemImage: "paperclip") }
                 if clip != nil { Button("お気に入りに戻る") { clip = nil } }
-                Button("クリップをWeb版で管理") { web = true }
+                Button("クリップをWeb版で管理") { openURL.openWeb(session.origin.url.appendingPathComponent(clip.map { "clips/" + $0.id } ?? "my/clips"), on: session.origin) }
                 NavigationLink("ワードミュート設定") { NativeWordMuteSettings(session: session) }
             }
             Section("ノートを探す") {
@@ -88,10 +85,7 @@ struct NativeSavedNotesView: View {
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる") { choosing = false } } }
             }
         }
-        .sheet(isPresented: $web) {
-            NativeNoteWebView(origin: session.origin, url: session.origin.url.appendingPathComponent(clip.map { "clips/" + $0.id } ?? "my/clips"))
-        }
-        .onChange(of: session.revision) { _ in clip = nil; choosing = false; web = false }
+        .onChange(of: session.revision) { _ in clip = nil; choosing = false }
     }
 }
 
@@ -185,7 +179,6 @@ struct NativeClipPicker: View {
     @State private var description = ""
     @State private var isPublic = false
     @State private var existing: NativeClip?
-    @State private var publicClip: NativeClip?
     @State private var ready = false
 
     var body: some View {
@@ -199,10 +192,10 @@ struct NativeClipPicker: View {
             }
             Section("自分のクリップ") {
                 ForEach(clips) { clip in
-                    Button {
-                        if note != nil, clip.isPublic { publicClip = clip }
-                        else { select(clip) }
-                    } label: { Label(clip.name, systemImage: clip.isPublic ? "globe" : "lock") }
+                    Button { select(clip) } label: {
+                        Label(clip.name, systemImage: clip.isPublic ? "globe" : "lock")
+                    }
+                    .accessibilityValue(clip.isPublic ? "公開クリップ" : "非公開クリップ")
                 }
                 if ready, clips.isEmpty { Text("クリップはありません").foregroundStyle(.secondary) }
                 if cursor != nil { Button("もっと見る") { Task { await load() } } }
@@ -213,13 +206,17 @@ struct NativeClipPicker: View {
         .navigationTitle(note == nil ? "クリップ" : "クリップに追加")
         .disabled(request.busy)
         .task { if !ready { await load() } }
-        .confirmationDialog("この公開クリップに追加しますか？", isPresented: Binding(
-            get: { publicClip != nil }, set: { if !$0 { publicClip = nil } }), titleVisibility: .visible, presenting: publicClip) { clip in
-            Button("「\(clip.name)」に追加") { select(clip) }
-        }
-        .confirmationDialog("このノートは追加済みです", isPresented: Binding(
-            get: { existing != nil }, set: { if !$0 { existing = nil } }), titleVisibility: .visible, presenting: existing) { clip in
-            Button("「\(clip.name)」から外す", role: .destructive) { select(clip, add: false) }
+        .safeAreaInset(edge: .bottom) {
+            if let existing {
+                NativeActionNotice(text: "「\(existing.name)」に追加済みです", action: "外す") {
+                    select(existing, add: false)
+                }
+                .disabled(request.busy)
+                .task(id: existing.id) {
+                    do { try await Task.sleep(for: .seconds(7)) } catch { return }
+                    if self.existing?.id == existing.id { self.existing = nil }
+                }
+            }
         }
     }
 
@@ -240,14 +237,14 @@ struct NativeClipPicker: View {
                 description = ""
                 isPublic = false
                 clips.insert(clip, at: 0)
-                if note != nil, clip.isPublic { publicClip = clip }
-                else { select(clip) }
+                select(clip)
             }
         }
     }
 
     private func select(_ clip: NativeClip, add: Bool = true) {
         guard let note else { chosen(clip); return }
+        existing = nil
         Task {
             let result = await request.perform(session) { api in
                 do { try await api.setClipped(add, note: note.id, clip: clip.id); return true }

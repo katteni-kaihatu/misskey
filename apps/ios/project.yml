@@ -33,7 +33,7 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.social-networking
         INFOPLIST_KEY_NSCameraUsageDescription: 投稿する写真や動画を撮影します。
         INFOPLIST_KEY_NSMicrophoneUsageDescription: 投稿する動画や音声を録音します。
-        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: 投稿する写真や動画を選びます。
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: 投稿画面に写真や動画を一覧表示し、選んだものをノートに添付します。
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: 選んだ写真や動画を写真ライブラリへ保存します。
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES

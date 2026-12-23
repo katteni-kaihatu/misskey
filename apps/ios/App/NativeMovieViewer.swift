@@ -44,7 +44,6 @@ private struct NativeMovieViewer: View {
     let fallback: () -> Void
     @GestureState private var drag: CGFloat = 0
     @State private var controls = true
-    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         GeometryReader { geo in
@@ -99,7 +98,6 @@ private struct NativeMovieViewer: View {
         .preferredColorScheme(.dark)
         .accessibilityAction(.escape, close)
         .onChange(of: movie.failed) { if $0 { controls = true } }
-        .onChange(of: phase) { if $0 == .background { close() } }
     }
 }
 

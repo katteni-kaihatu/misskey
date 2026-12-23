@@ -143,12 +143,13 @@ struct NativePeerThreadView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scene
     @State private var snapshot = PeerThreadSnapshot()
+    @State private var rechecking = false
     @State private var older = false
     @State private var loading = false
     @State private var failed = false
     @State private var more = false
     @State private var request = UUID()
-    @State private var web = false
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         if let query = NativePeerThreadQuery(source, older: older), source.local == session.origin {
@@ -183,25 +184,31 @@ struct NativePeerThreadView: View {
                     if failed {
                         Text("連携先の会話を確認できませんでした。")
                         Button("再読み込み") { reload() }
-                        Button("Web版で確認") { web = true }
+                        Button("Web版で確認") { openURL.openWeb(source.url, on: session.origin) }
                     }
                 }
                 .listStyle(.plain)
+                .overlay(alignment: .bottom) { NativeDraftNotice(session: session) }
+                .opacity(rechecking ? 0 : 1)
+                .accessibilityHidden(rechecking)
+                .allowsHitTesting(!rechecking)
+                .overlay { if rechecking { ProgressView() } }
+                .onChange(of: scene) { if $0 == .background { rechecking = true } }
                 .navigationTitle("ノートの詳細").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } }
-                    ToolbarItem(placement: .primaryAction) { Button("Web版") { web = true } }
+                    ToolbarItem(placement: .primaryAction) { Button("Web版") { openURL.openWeb(source.url, on: session.origin) } }
                 }
                 .refreshable { reload() }
-                .sheet(isPresented: $web) { NativeNoteWebView(origin: source.local, url: source.url) }
-                .task(id: request) { await monitor(query) }
+                .task(id: request.uuidString + String(scene == .background)) {
+                    if scene != .background { await monitor(query) }
+                }
                 .onChange(of: session.revision) { _ in close() }
                 .onChange(of: session.active) { if !$0 { close() } }
-                .onChange(of: scene) { if $0 == .background { close() } }
                 .onDisappear { snapshot = PeerThreadSnapshot() }
             }
         } else {
-            NativeNoteWebView(origin: session.origin, url: source.url)
+            Color.clear.onAppear { dismiss() }
         }
     }
 
@@ -228,12 +235,15 @@ struct NativePeerThreadView: View {
                 let result = try await snapshot.refreshed(query, api: session.api, more: more)
                 guard !Task.isCancelled, id == request, session.accepts(revision) else { return }
                 snapshot = result
+                failed = false
+                rechecking = false
                 loading = false
                 more = false
             } catch {
                 guard !Task.isCancelled, id == request, session.accepts(revision) else { return }
                 snapshot = PeerThreadSnapshot()
                 failed = true
+                rechecking = false
                 loading = false
                 return
             }

@@ -37,6 +37,9 @@ final class NativeHomeScrollUITests: XCTestCase {
         app.buttons["native-feed-tab:local"].tap()
         await waitAtTop(top, y: y)
         list.swipeUp(); app.nativeTab("検索").tap(); home.tap()
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        XCTAssertFalse(top.exists && top.isHittable)
+        home.tap()
         await waitAtTop(top, y: y)
     }
     func testHomeTapPopsANoteDetailAndReturnsTheTimelineToTheTop() async {

@@ -73,7 +73,6 @@ struct NativePollView: View {
     let initialPoll: ClientPoll
     @ObservedObject var session: NativeClientSession
     @StateObject private var model: NativePollModel
-    @State private var selected: Int?
     @State private var showResults = false
     init(noteID: String, poll: ClientPoll, session: NativeClientSession) {
         self.noteID = noteID; initialPoll = poll; self.session = session
@@ -85,27 +84,21 @@ struct NativePollView: View {
             else { Text(model.error ?? "この投票は表示できません。").font(.caption).foregroundStyle(.secondary) }
         }
         .onChange(of: initialPoll) { poll in model.replace(poll) }
-        .onChange(of: session.active) { active in if !active { selected = nil; model.clear() } }
-        .onDisappear { selected = nil; model.clear() }
+        .onChange(of: session.active) { active in if !active { model.clear() } }
+        .onDisappear { model.clear() }
         .onAppear { model.replace(initialPoll) }
-        .confirmationDialog("この選択肢に投票しますか？", isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } }), titleVisibility: .visible) {
-            if let choice = selected, let poll = model.poll, poll.choices.indices.contains(choice) {
-                let name = poll.choices[choice].text
-                Button("投票する") {
-                    selected = nil
-                    let generation = session.revision, lease = model.lease
-                    Task { await model.vote(noteID, choice: choice, expectedText: name, api: session.api, lease: lease, accepts: { session.accepts(generation) }) }
-                }
-            }
-            Button("キャンセル", role: .cancel) { selected = nil }
-        } message: { Text(selected.flatMap { model.poll?.choices.indices.contains($0) == true ? model.poll?.choices[$0].text : nil } ?? "") }
     }
     private func contents(_ poll: ClientPoll, now: Date) -> some View {
         let results = showResults || poll.closed(at: now) || (!poll.multiple && poll.choices.contains { $0.isVoted == true })
         return VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(poll.choices.enumerated()), id: \.offset) { index, choice in
                 Button {
-                    if session.signedIn { selected = index } else { Task { await session.signIn() } }
+                    guard session.signedIn else { Task { await session.signIn() }; return }
+                    let generation = session.revision, lease = model.lease
+                    Task {
+                        await model.vote(noteID, choice: index, expectedText: choice.text, api: session.api,
+                                         lease: lease, accepts: { session.accepts(generation) })
+                    }
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack { Text(verbatim: choice.text); Spacer(); if choice.isVoted == true { Image(systemName: "checkmark.circle.fill") }; if results { Text("\(choice.votes)票").font(.caption) } }

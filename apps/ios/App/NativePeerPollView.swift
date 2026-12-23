@@ -89,7 +89,6 @@ struct NativePeerPollView: View {
     let update: (ClientPeerChannelNote) -> Void
     @State private var latest: ClientPoll?
     @State private var showResults = false
-    @State private var selected: Int?
     @State private var busy = false
     @State private var unknown = false
     @State private var error: String?
@@ -110,7 +109,8 @@ struct NativePeerPollView: View {
                     Spacer()
                     if show { Text("\(choice.votes)票").font(.caption.monospacedDigit()) }
                     if target != nil && poll.canVote(index, at: now) {
-                        Button("投票") { selected = index }
+                        Button("投票") { perform(index) }
+                            .buttonStyle(.borderless)
                             .accessibilityLabel("「\(choice.text)」に投票")
                             .accessibilityIdentifier("native-peer-vote-\(index)")
                             .disabled(busy || unknown || !session.active)
@@ -130,18 +130,9 @@ struct NativePeerPollView: View {
             }.font(.caption)
         }
         .padding(.vertical, 4)
-        .onChange(of: initial) { value in latest = value; selected = nil }
+        .onChange(of: initial) { value in latest = value }
         .onDisappear { reset() }
         .onChange(of: session.revision) { _ in reset() }
-        .confirmationDialog("この選択肢に投票しますか？", isPresented: Binding(
-            get: { selected != nil }, set: { if !$0 { selected = nil } }), titleVisibility: .visible) {
-            if let selected, poll.choices.indices.contains(selected) {
-                Button("投票する") { perform(selected) }
-            }
-            Button("キャンセル", role: .cancel) {}
-        } message: {
-            if let selected, poll.choices.indices.contains(selected) { Text(verbatim: poll.choices[selected].text) }
-        }
     }
 
     private func reset() {
@@ -149,7 +140,6 @@ struct NativePeerPollView: View {
         latest = nil
         busy = false
         error = nil
-        selected = nil
         unknown = false
         showResults = false
     }

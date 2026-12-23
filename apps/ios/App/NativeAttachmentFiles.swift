@@ -21,11 +21,12 @@ struct NativeAttachmentDraft: Codable, Equatable, Identifiable, Sendable {
 }
 
 enum NativeAttachmentError: Error, Equatable {
-    case tooLarge, unavailable, cameraUnavailable, invalidFile, tooMany, metadataTooLong
+    case tooLarge, unavailable, photoLibraryUnavailable, cameraUnavailable, invalidFile, tooMany, metadataTooLong
     var message: String {
         switch self {
         case .tooLarge: return "ファイルがアップロード上限を超えています。"
         case .unavailable: return "選んだファイルを読み込めませんでした。もう一度選択してください。"
+        case .photoLibraryUnavailable: return "写真や動画を読み込めませんでした。写真一覧の「アルバム」から選び直してください。"
         case .cameraUnavailable: return "カメラを使用できません。設定でカメラへのアクセスを確認してください。"
         case .invalidFile: return "通常のファイルを選択してください。フォルダやリンクは添付できません。"
         case .tooMany: return "添付は16件までです。"

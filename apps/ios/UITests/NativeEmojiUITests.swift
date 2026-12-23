@@ -154,7 +154,7 @@ final class NativeEmojiUITests: XCTestCase {
         let expected = "Synthetic native emoji :native_wave:😂"
         XCTAssertEqual(editor.value as? String, expected)
         capture(app, name: "Native composer with emoji insertion")
-        app.navigationBars.buttons["閉じる"].tap(); app.buttons["保存して閉じる"].tap()
+        app.navigationBars.buttons["閉じる"].tap()
         XCTAssertTrue(compose.waitForExistence(timeout: 10)); compose.tap()
         XCTAssertTrue(editor.waitForExistence(timeout: 10)); XCTAssertEqual(editor.value as? String, expected)
         app.buttons["native-compose-send"].tap()

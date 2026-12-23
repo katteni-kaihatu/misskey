@@ -32,6 +32,16 @@ final class NativeNotificationsTests: XCTestCase {
         let cursors = await api.cursors; XCTAssertEqual(cursors, [nil, "notice-1", "notice-2"])
         let writes = await api.writes; XCTAssertEqual(writes, 0)
     }
+    func testReturningFromDetailKeepsLoadedPagesAndCursor() async {
+        let api = NotificationAPIStub(), model = NativeNotificationsModel()
+        await model.load(owner: "owner", kind: .follow, api: api, accepts: { true })
+        await model.loadMore(api: api, accepts: { true })
+        await model.refreshHead(api: api, accepts: { true })
+        XCTAssertEqual(model.items.map(\.id), ["notice-0", "notice-1", "notice-2"])
+        await model.loadMore(api: api, accepts: { true })
+        let cursors = await api.cursors
+        XCTAssertEqual(cursors, [nil, "notice-1", nil, "notice-2"])
+    }
     func testChangingFiltersRestartsAtTheHeadWithoutMarkingAnythingRead() async throws {
         let api = NotificationAPIStub(), model = NativeNotificationsModel()
         await model.load(owner: "owner", kind: .follow, api: api, accepts: { true })

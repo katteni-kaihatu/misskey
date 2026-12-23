@@ -13,8 +13,8 @@ final class NativeComposerUITests: XCTestCase {
         return false
         #endif
     }
-    private func start() throws -> XCUIApplication {
-        guard dedicatedSimulator else {
+    private func start(systemLibrary: Bool = true) throws -> XCUIApplication {
+        guard !systemLibrary || dedicatedSimulator else {
             throw XCTSkip("Photo UI QA requires the dedicated GridSpace Composer QA Simulator with its two synthetic PNGs; it never opens the user's library")
         }
         continueAfterFailure = false
@@ -38,12 +38,99 @@ final class NativeComposerUITests: XCTestCase {
         let returned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !cancel.exists && back.exists && back.isHittable }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 10), .completed)
     }
-    func testPhotoButtonOpensSystemPickerDirectlyAndCancelKeepsTheText() throws {
+    func testClosingRestoresDraftAndDiscardRemovesIt() throws {
+        let app = try start(systemLibrary: false); defer { app.terminate() }
+        let editor = app.textViews["native-compose-text"]
+        let close = app.navigationBars["投稿"].buttons["閉じる"]
+        let compose = app.buttons["native-floating-compose"]
+        let discard = app.buttons["破棄"]
+        editor.tap(); editor.typeText("Synthetic draft")
+        close.tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(discard.waitForExistence(timeout: 6))
+        compose.tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        XCTAssertEqual(editor.value as? String, "Synthetic draft")
+        let start = app.navigationBars["投稿"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92))
+        start.press(forDuration: 0.1, thenDragTo: bottom, withVelocity: .fast, thenHoldForDuration: 0.1)
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(discard.waitForExistence(timeout: 6))
+        discard.tap()
+        XCTAssertTrue(discard.waitForNonExistence(timeout: 5))
+        compose.tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        XCTAssertNotEqual(editor.value as? String, "Synthetic draft")
+    }
+
+    func testInlinePhotoGridReplacesKeyboardAndAddsSelection() throws {
+        let app = try start(systemLibrary: false); defer { app.terminate() }
+        let editor = app.textViews["native-compose-text"]
+        editor.tap(); editor.typeText("Photo grid")
+        let photos = app.buttons["native-compose-photos"]
+        photos.tap()
+        let cells = (0...3).map { app.buttons["native-photo-cell:\($0)"] }
+        XCTAssertTrue(cells[3].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        XCTAssertEqual(cells[0].frame.midY, cells[2].frame.midY, accuracy: 1)
+        XCTAssertEqual(cells[0].frame.midX, cells[3].frame.midX, accuracy: 1)
+        XCTAssertGreaterThan(cells[3].frame.midY, cells[0].frame.midY)
+        XCTAssertEqual(cells[0].frame.width, cells[2].frame.width, accuracy: 1)
+        XCTAssertGreaterThan(cells[0].frame.width, app.frame.width * 0.27)
+        editor.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(cells[0].exists)
+        photos.tap()
+        XCTAssertTrue(cells[0].waitForExistence(timeout: 5))
+        cells[2].tap(); cells[1].tap(); cells[2].tap(); cells[0].tap()
+        XCTAssertEqual(cells[1].value as? String, "1番目に選択")
+        XCTAssertEqual(cells[0].value as? String, "2番目に選択")
+        XCTAssertFalse(app.buttons["native-compose-send"].isEnabled)
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.lifetime = .keepAlways; add(shot)
+        app.buttons["native-photo-add"].tap()
+        let edits = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "native-attachment-edit:"))
+        let imported = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in edits.count == 2 }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [imported], timeout: 15), .completed)
+        let names = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Sample-")).allElementsBoundByIndex
+        XCTAssertEqual(names.map { String($0.label.prefix(8)) }, ["Sample-1", "Sample-0"])
+        XCTAssertEqual(editor.value as? String, "Photo grid")
+        XCTAssertTrue(app.buttons["native-compose-send"].isEnabled)
+    }
+
+    func testPhotoGridExpandsScrollsAndReturnsWithSelection() throws {
+        let app = try start(systemLibrary: false); defer { app.terminate() }
+        app.buttons["native-compose-photos"].tap()
+        let first = app.buttons["native-photo-cell:0"]
+        let header = app.buttons["native-photo-add"]
+        XCTAssertTrue(first.waitForExistence(timeout: 8))
+        first.tap()
+        let compactTop = header.frame.midY
+        XCTAssertGreaterThan(compactTop, app.frame.midY)
+        let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.87))
+        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32))
+        bottom.press(forDuration: 0.1, thenDragTo: top, withVelocity: .slow, thenHoldForDuration: 0.2)
+        XCTAssertLessThan(header.frame.midY, app.frame.height * 0.25)
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.lifetime = .keepAlways; add(shot)
+        bottom.press(forDuration: 0.1, thenDragTo: top)
+        XCTAssertTrue(app.buttons["native-photo-cell:23"].isHittable)
+        for _ in 0..<3 where header.frame.midY < compactTop - 15 {
+            top.press(forDuration: 0.1, thenDragTo: bottom, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertEqual(header.frame.midY, compactTop, accuracy: 10)
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
+        app.activate()
+        XCTAssertTrue(first.waitForExistence(timeout: 8))
+        XCTAssertEqual(first.value as? String, "1番目に選択")
+    }
+
+    func testPhotoAlbumsOpensSystemPickerAndCancelKeepsTheText() throws {
         let app = try start(); defer { app.terminate() }
         let editor = app.textViews["native-compose-text"]
         editor.tap(); editor.typeText("Synthetic photo compose")
         let photos = app.buttons["native-compose-photos"]
         XCTAssertTrue(photos.isHittable); photos.tap()
+        app.buttons["native-photo-albums"].tap()
         cancelPhotoPicker(app)
         XCTAssertTrue(editor.waitForExistence(timeout: 10)); XCTAssertEqual(editor.value as? String, "Synthetic photo compose")
     }
@@ -84,6 +171,7 @@ final class NativeComposerUITests: XCTestCase {
         let text = "Synthetic photos posted together"
         app.textViews["native-compose-text"].typeText(text)
         app.buttons["native-compose-photos"].tap()
+        app.buttons["native-photo-albums"].tap()
         // A dedicated Simulator contains two solid-color QA PNGs. Identify
         // their actual rendered pixels: iOS 26's remote PhotosPicker reports
         // stale/non-hittable accessibility grid items across presentations.
@@ -112,11 +200,12 @@ final class NativeComposerUITests: XCTestCase {
         let actions = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "native-attachment-actions:")).firstMatch
         actions.tap(); app.buttons["後へ"].tap()
         let preview = XCTAttachment(screenshot: app.screenshot()); preview.name = "Composer image previews"; preview.lifetime = .keepAlways; add(preview)
-        app.navigationBars["投稿"].buttons["閉じる"].tap(); app.buttons["保存して閉じる"].tap()
+        app.navigationBars["投稿"].buttons["閉じる"].tap()
         app.buttons["native-floating-compose"].tap()
         XCTAssertTrue(app.textViews["native-compose-text"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.textViews["native-compose-text"].value as? String, text)
         app.buttons["native-compose-photos"].tap()
+        app.buttons["native-photo-albums"].tap()
         cancelPhotoPicker(app)
         let send = app.buttons["native-compose-send"]
         XCTAssertTrue(send.isEnabled); send.tap()

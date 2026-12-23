@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: syuilo and misskey-project
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import AVFoundation
 import Foundation
+import Photos
 import UniformTypeIdentifiers
 
 /// Photos providers may invoke their callback again when NSProgress is cancelled.
@@ -48,6 +50,11 @@ final class PhotoSelectionOperation: @unchecked Sendable {
     }
 }
 
+enum PhotoSource {
+    case provider(NSItemProvider)
+    case asset(PHAsset)
+}
+
 @MainActor
 enum PhotoSelectionLoader {
     /// Sequential loads preserve the picker's order and bound simultaneous iCloud
@@ -55,21 +62,46 @@ enum PhotoSelectionLoader {
     static func load(_ providers: [NSItemProvider], into area: UploadStagingArea,
                      maximumFileBytes: Int? = nil,
                      shouldContinue: () -> Bool, onProgress: (PhotoSelectionOperation) -> Void) async throws -> [URL] {
+        try await loadSelection(providers.map(PhotoSource.provider), into: area, maximumFileBytes: maximumFileBytes,
+                                shouldContinue: shouldContinue, onProgress: onProgress)
+    }
+
+    static func loadSelection(_ sources: [PhotoSource], into area: UploadStagingArea, maximumFileBytes: Int?,
+                              shouldContinue: () -> Bool, onProgress: (PhotoSelectionOperation) -> Void) async throws -> [URL] {
         var urls: [URL] = []
-        for provider in providers {
+        for source in sources {
             try Task.checkCancellation()
             guard shouldContinue() else { throw UploadStagingArea.StagingError.cancelled }
-            guard let type = provider.registeredTypeIdentifiers.first(where: {
-                guard let type = UTType($0) else { return false }
-                return type.conforms(to: .image) || type.conforms(to: .movie)
-            }) else { throw CocoaError(.fileReadUnknown) }
-            let suggestedName = provider.suggestedName
             let url: URL = try await withCheckedThrowingContinuation { continuation in
                 let operation = PhotoSelectionOperation(continuation)
-                let progress = provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
-                    operation.complete(source: url, error: error, area: area, suggestedName: suggestedName, maximumFileBytes: maximumFileBytes)
+                switch source {
+                case .provider(let provider):
+                    guard let type = provider.registeredTypeIdentifiers.first(where: {
+                        guard let type = UTType($0) else { return false }
+                        return type.conforms(to: .image) || type.conforms(to: .movie)
+                    }) else { continuation.resume(throwing: CocoaError(.fileReadUnknown)); return }
+                    let suggestedName = provider.suggestedName
+                    let progress = provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
+                        operation.complete(source: url, error: error, area: area, suggestedName: suggestedName, maximumFileBytes: maximumFileBytes)
+                    }
+                    operation.attach(progress)
+                case .asset(let asset):
+                    // Request the rendered version, never the pre-edit original of a cropped photo.
+                    let options = PHContentEditingInputRequestOptions()
+                    options.isNetworkAccessAllowed = true
+                    options.canHandleAdjustmentData = { _ in false }
+                    let request = asset.requestContentEditingInput(with: options) { @Sendable input, _ in
+                        // PhotoKit calls back on a serial queue. Copy while it owns the temporary URL.
+                        let url = input?.mediaType == .video ? (input?.audiovisualAsset as? AVURLAsset)?.url : input?.fullSizeImageURL
+                        withExtendedLifetime(input) {
+                            operation.complete(source: url, error: NativeAttachmentError.photoLibraryUnavailable, area: area,
+                                               suggestedName: nil, maximumFileBytes: maximumFileBytes)
+                        }
+                    }
+                    let progress = Progress(totalUnitCount: 1)
+                    progress.cancellationHandler = { asset.cancelContentEditingInputRequest(request) }
+                    operation.attach(progress)
                 }
-                operation.attach(progress)
                 onProgress(operation)
             }
             urls.append(url)

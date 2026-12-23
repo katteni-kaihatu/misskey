@@ -47,7 +47,8 @@ struct NativeClientView: View {
         clientTabs
             .disabled(session.authenticating)
             .overlay { authenticationCover }
-            .sheet(item: $sheet, content: sheetContent)
+            .overlay(alignment: .bottom) { NativeDraftNotice(session: session).padding(.trailing, 76).padding(.bottom, 68) }
+            .sheet(item: $sheet, onDismiss: session.finishDraft, content: sheetContent)
             .task { await session.restore() }
             .task(id: session.accountID) { preferences.activate(origin: session.origin, account: session.accountID) }
             .onChange(of: session.accountID) { id in
@@ -62,14 +63,14 @@ struct NativeClientView: View {
                 }
             }
             .onChange(of: scenePhase) { phase in
-                Task { await session.visibility(phase == .active, cancelAuthentication: phase == .background) }
+                Task { await session.scenePhaseChanged(phase) }
             }
             .nativeNotice($session.message)
     }
 
     private func selectTab(_ tab: ClientTab) {
         showingFeedList = false
-        if tab == .timeline {
+        if tab == .timeline && selectedTab == .timeline {
             timelinePath = []
             timelineTopRequest = NativeTimelineScrollRequest(feedID: timelineFeed.id)
         }
@@ -341,12 +342,13 @@ private struct NativeChannelPage: View {
     let feed: ClientFeedTab
     let open: (ClientRoute) -> Void
     @StateObject private var model = NativeTimelineModel()
+    @StateObject private var peerModel = NativePeerChannelModel()
     @State private var topRequest: NativeTimelineScrollRequest?
 
     var body: some View {
         if case .peerChannel(let origin, let id, let name) = feed {
             NativePeerChannelTimeline(session: session, channelID: id, peerOrigin: origin, channelName: name,
-                                      open: navigate, isSelected: true, scrollRequest: topRequest)
+                                      open: navigate, isSelected: true, scrollRequest: topRequest, model: peerModel)
         } else {
             NativeTimelinePage(session: session, model: model, feed: feed, isSelected: true,
                                scrollRequest: topRequest, open: navigate)
@@ -395,7 +397,8 @@ private struct NativeTimelineView: View {
                     Group {
                         if case .peerChannel(let origin, let id, let name) = feed {
                             NativePeerChannelTimeline(session: session, channelID: id, peerOrigin: origin, channelName: name, open: open,
-                                                      isSelected: isActive && selection.wrappedValue == feed.id, scrollRequest: scrollRequest)
+                                                      isSelected: isActive && selection.wrappedValue == feed.id, scrollRequest: scrollRequest,
+                                                      model: session.peerTimelineModel(feed.id))
                         } else {
                             NativeTimelinePage(session: session, model: session.timelineModel(feed.id), feed: feed, isSelected: isActive && selection.wrappedValue == feed.id,
                                                scrollRequest: scrollRequest, open: open)
@@ -470,7 +473,7 @@ private struct NativeTimelinePage: View {
             if !session.signedIn {
                 Button("ログインしてホームを読む") { Task { await session.signIn() } }
             }
-            ForEach(model.notes) { note in
+            ForEach(model.notes.filter(session.showsInTimeline)) { note in
                 NativeNoteRow(note: note, session: session, open: open)
                     .onAppear {
                         if isSelected && session.active {
@@ -566,6 +569,7 @@ struct NativeNoteBody: View {
     let note: ClientNote
     @ObservedObject var session: NativeClientSession
     let open: (ClientRoute) -> Void
+    let openDetail: (() -> Void)?
     var linkedQuoteWeb: (() -> Void)?
     @State private var expanded = false
     var body: some View {
@@ -577,7 +581,7 @@ struct NativeNoteBody: View {
             if note.cw == nil || expanded {
                 if let text = note.text, !text.isEmpty {
                     NativeMFMText(text: text, origin: session.origin, authorHost: note.user.host, emojis: note.emojis ?? [:],
-                                  linkPreviews: session.visuals.linkPreviews, openLink: { open(.link($0)) })
+                                  linkPreviews: session.visuals.linkPreviews, openDetail: openDetail, openLink: { open(.link($0)) })
                 }
                 if let files = note.files, !files.isEmpty {
                     NativeNoteAttachments(files: files) { file in

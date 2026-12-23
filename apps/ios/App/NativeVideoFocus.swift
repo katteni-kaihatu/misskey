@@ -93,7 +93,6 @@ extension EnvironmentValues {
 struct NativeTimelineAutoplay: ViewModifier {
     let active: Bool
     @StateObject private var focus = NativeVideoFocus()
-    @Environment(\.scenePhase) private var phase
     @State private var appeared = false
 
     func body(content: Content) -> some View {
@@ -103,8 +102,8 @@ struct NativeTimelineAutoplay: ViewModifier {
                 return proxy.frame(in: .global).inset(by: UIEdgeInsets(top: insets.top, left: insets.leading,
                                                                       bottom: insets.bottom, right: insets.trailing))
             } action: { focus.viewport = $0 }
-            .onAppear { appeared = true; focus.active = active && phase == .active }
-            .onChange(of: active && appeared && phase == .active) { focus.active = $0 }
+            .onAppear { appeared = true; focus.active = active }
+            .onChange(of: active && appeared) { focus.active = $0 }
             .onDisappear { appeared = false; focus.active = false }
     }
 }

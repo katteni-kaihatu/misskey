@@ -57,18 +57,19 @@ final class NativeThreadModel: ObservableObject {
         guard let note, note.isHidden != true, note.replyId != nil, !loadingParents, accepts() else { return }
         let token = request, offset = parentOffset
         loadingParents = true; parentsError = nil
+        defer { if request == token { loadingParents = false } }
         do {
             let page = try await api.conversation(note.id, offset: offset)
             guard request == token, accepts(), !Task.isCancelled else { return }
             parents = appendClientNotes(page.filter { $0.id != note.id }, to: parents)
             parentOffset += page.count; moreParents = page.count == 20
         } catch { if request == token, accepts(), !Task.isCancelled { parentsError = NativeClientSession.explain(error) } }
-        if request == token { loadingParents = false }
     }
     func loadReplies(api: any NativeThreadAPI, accepts: @escaping @MainActor @Sendable () -> Bool) async {
         guard let note, note.isHidden != true, !loadingReplies, accepts() else { return }
         let token = request, cursor = replyCursor
         loadingReplies = true; repliesError = nil
+        defer { if request == token { loadingReplies = false } }
         do {
             let page = try await api.replies(note.id, until: cursor)
             guard request == token, accepts(), !Task.isCancelled else { return }
@@ -76,7 +77,6 @@ final class NativeThreadModel: ObservableObject {
             replyCursor = page.last?.id ?? cursor
             moreReplies = page.count == 30 && replyCursor != cursor
         } catch { if request == token, accepts(), !Task.isCancelled { repliesError = NativeClientSession.explain(error) } }
-        if request == token { loadingReplies = false }
     }
 }
 
@@ -85,6 +85,8 @@ struct NativeThreadDetail: View {
     @ObservedObject var session: NativeClientSession
     let open: (ClientRoute) -> Void
     @StateObject private var model = NativeThreadModel()
+    @State private var loadedKey: String?
+    private var loadKey: String { session.revision.uuidString + id }
     @State private var showRenotes = false
     @Environment(\.dismiss) private var dismiss
     var body: some View {
@@ -122,16 +124,23 @@ struct NativeThreadDetail: View {
                     }
                     if let owner = session.accountID, owner == note.user.id {
                         Section { NativeNoteDeleteControl(noteID: note.id, owner: owner, session: session, deleted: {
-                            model.clear(); session.refreshContent(); dismiss()
-                        }, unavailable: { model.unavailable() }) }
+                            model.clear(); session.removeNote(note.id); dismiss()
+                        }, unavailable: { session.removeNote(note.id); model.unavailable() }) }
                     }
                 }
             } else if let error = model.error { ClientErrorRow(message: error) { Task { await load() } } }
             else { ProgressView() }
         }.listStyle(.plain).navigationTitle("ノート").navigationBarTitleDisplayMode(.inline)
-            .task(id: session.revision) { await load() }.refreshable { await load() }
+            .task(id: loadKey) {
+                let key = loadKey
+                if loadedKey != key {
+                    loadedKey = nil
+                    await load()
+                    if !Task.isCancelled, session.active, loadKey == key, model.note != nil { loadedKey = key }
+                }
+            }.refreshable { await load() }
             .onReceive(session.$postedNote) { note in if let note, session.active { model.receivePosted(note) } }
-            .onDisappear { model.clear() }
+            .onChange(of: session.active) { active in if !active { loadedKey = nil; model.clear() } }
     }
     private func load() async {
         let generation = session.revision

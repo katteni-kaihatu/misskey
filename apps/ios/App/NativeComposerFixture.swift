@@ -22,7 +22,9 @@ final class NativeComposerFixture: URLProtocol, @unchecked Sendable {
         var primaryReaction: String?
         var peerReactions: [String] = []
         var peerVoted = false
+        var failedResolution = false
         var favorite = false
+        var clipped = true
         var timelineReads: [String: Int] = [:]
         var notificationRead = false
         var livePhase = 0
@@ -233,6 +235,20 @@ final class NativeComposerFixture: URLProtocol, @unchecked Sendable {
             let id = target?.split(separator: "/").last.map(String.init) ?? ""
             result = ["url": "https://x.com/demo/status/" + id, "title": "Demo", "description": xStrip ? "Post " + id : "Synthetic X preview",
                       "sensitive": false, "xPost": ["handle": "demo", "media": [["image": "/proxy/preview.webp", "alt": "Demo photo"]]] as [String: Any]]
+        } else if reactionFixture && path == "/api/notes/translate",
+                  body["noteId"] as? String == "synthetic-reaction-sheet", body["targetLang"] as? String == "ja" {
+            result = ["text": "翻訳済みのテスト投稿"]
+        } else if reactionFixture && path == "/api/clips/list" {
+            result = [["id": "testClip", "name": "資料", "isPublic": false] as [String: Any]]
+        } else if reactionFixture && ["/api/clips/add-note", "/api/clips/remove-note"].contains(path),
+                  body["clipId"] as? String == "testClip", body["noteId"] as? String == "synthetic-reaction-sheet" {
+            if path.hasSuffix("add-note") && Self.store.clipped {
+                status = 400
+                result = ["error": ["code": "ALREADY_CLIPPED"]]
+            } else {
+                Self.store.clipped = path.hasSuffix("add-note")
+                result = [String: String]()
+            }
         } else if reactionFixture && path == "/api/notes/state" {
             result = ["isFavorited": Self.store.favorite, "isMutedThread": false]
         } else if reactionFixture && ["/api/notes/favorites/create", "/api/notes/favorites/delete"].contains(path),
@@ -249,11 +265,17 @@ final class NativeComposerFixture: URLProtocol, @unchecked Sendable {
                   body["channelId"] as? String == "collision1", body["noteId"] as? String == "peerNote2" {
             let actor = "https://peer.ios.test/users/actor1"
             let action = body["action"] as? String
-            if (action == "state" || action == "favorite") && body["expectedActorUri"] as? String == actor {
+            if let action, ["state", "favorite", "clips", "clip-add", "clip-remove"].contains(action),
+               body["expectedActorUri"] as? String == actor {
                 if action == "favorite" { Self.store.favorite = true }
                 result = ["actorUri": actor, "canWrite": true, "isOwn": false, "isFavorited": Self.store.favorite,
-                          "isMutedThread": false, "clips": [String]()] as [String: Any]
+                          "isMutedThread": false, "clips": action == "clips" ? [["id": "clip1", "name": "連携資料"]] : []] as [String: Any]
             } else { status = 400; result = ["error": ["code": "INVALID_ACTOR"]] }
+        } else if peerMirror && path == "/api/gridspace/renote-target",
+                  ProcessInfo.processInfo.arguments.contains("--native-original-retry-fixture"), !Self.store.failedResolution {
+            Self.store.failedResolution = true
+            status = 503
+            result = ["error": ["code": "UNAVAILABLE"]]
         } else if peerMirror && ((path == "/api/gridspace/renote-target" && body["channelId"] as? String == "collision1"
                     && body["noteId"] as? String == "peerNote0") || (path == "/api/notes/show" && body["noteId"] as? String == "original9")) {
             result = ["id": "original9", "createdAt": "2026-11-16T00:00:00Z", "visibility": "public", "text": "ORIGINAL MIXED POST",
@@ -334,9 +356,16 @@ final class NativeComposerFixture: URLProtocol, @unchecked Sendable {
             } else if body["mode"] as? String == "validate" && ProcessInfo.processInfo.arguments.contains("--native-peer-revocation-fixture") {
                 status = 400; result = ["error": ["code": "GRIDSPACE_PRIVATE_UNAVAILABLE"]]
             } else {
-                let validating = body["mode"] as? String == "validate"
-                let ids = validating ? (body["ids"] as? [String] ?? []) : (body["cursor"] == nil ? (0..<10).map { "peerNote\($0)" } : ["peerNote10", "peerNote11"])
-                let rows = mixedOrigins && !validating && body["cursor"] == nil ? ["localNew"] + Array(ids.dropLast()) : ids
+                let mode = body["mode"] as? String
+                let firstPage = mode == "channel" && body["cursor"] == nil
+                let ids: [String]
+                switch mode {
+                case "validate": ids = body["ids"] as? [String] ?? []
+                case "show": ids = [body["noteId"] as? String].compactMap { $0 }
+                case "context": ids = []
+                default: ids = firstPage ? (0..<10).map { "peerNote\($0)" } : ["peerNote10", "peerNote11"]
+                }
+                let rows = mixedOrigins && firstPage ? ["localNew"] + Array(ids.dropLast()) : ids
                 let notes = rows.map { id -> [String: Any] in
                     if mixedOrigins && id == "localNew" {
                         var placed = localPlacement
@@ -349,7 +378,10 @@ final class NativeComposerFixture: URLProtocol, @unchecked Sendable {
                      "channelId": "collision1", "files": [], "author": ["username": "peer-author", "host": "peer.ios.test", "name": "Synthetic peer author"]]
                     note["visibility"] = "public"
                     if crossChannel && id == "peerNote2" { note["canQuoteOutside"] = true }
-                    if peerMirror && id == "peerNote2" { note["uri"] = "https://peer.ios.test/notes/peerNote2" }
+                    if peerMirror && id == "peerNote2" {
+                        note["uri"] = "https://peer.ios.test/notes/peerNote2"
+                        note["canQuoteOutside"] = true
+                    }
                     if id == "peerNote1" {
                         if videoFixture { note["text"] = "https://album.example/sunset" }
                         if xPreview {
@@ -388,13 +420,14 @@ final class NativeComposerFixture: URLProtocol, @unchecked Sendable {
                         }
                         note["multiNoteKind"] = "root"
                         note["includeDefault"] = false
+                        note["localOnly"] = true
                         note["uri"] = "https://peer.ios.test/notes/peerNote0"
                         note["channelPlacements"] = [["origin": "https://peer.ios.test", "channelId": "collision1", "state": "active",
                             "canonicalUri": "https://peer.ios.test/notes/peerNote0", "isArchived": false, "allowRenoteToExternal": false] as [String: Any]]
                     }
                     return note
                 }
-                result = ["notes": notes, "cursor": !validating && body["cursor"] == nil ? "opaque+peer/cursor=" as Any : NSNull(), "observedAt": "2026-11-16T00:00:00.000Z"]
+                result = ["notes": notes, "cursor": firstPage ? "opaque+peer/cursor=" as Any : NSNull(), "observedAt": "2026-11-16T00:00:00.000Z"]
             }
         } else if path.hasPrefix("/api/miauth/") {
             result = ["ok": true, "token": "synthetic-offline-compose-token", "user": user]

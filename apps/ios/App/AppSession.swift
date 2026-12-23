@@ -12,7 +12,6 @@ final class AppSession: ObservableObject {
     @Published var errorMessage: String?
 
     private let defaults: UserDefaults
-    private let privacyShield = PrivacyShield()
     private static let originKey = "gridspace.serverOrigin"
 
     static let productionOrigin = try! ServerOrigin("https://misskey.grid-space.io")

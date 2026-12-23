@@ -54,18 +54,20 @@ struct NativePeerPostView: View {
     @State private var uncertain = false
     @State private var error: String?
     @State private var login = false
-    @State private var web = false
+    @Environment(\.openURL) private var openURL
     @State private var emoji = false
     @State private var requestID = UUID()
     @StateObject private var attachments = NativeAttachments(files: NativeAttachmentFiles(testing: AppSession.isTesting))
     @StateObject private var uploads = NativePeerUploads()
+    @State private var photoPanel = false
+    @FocusState private var editingText: Bool
     @State private var camera = false
     @State private var picker: NativeAttachmentPickerKind?
     @State private var editing: NativeAttachmentDraft?
     @State private var sentIDs: [String] = []
     @State private var closed = false
     @State private var scope: NativePeerDraftScope?
-    @State private var confirmClose = false
+    @State private var lastSaved: NativeDraft?
     private var drafts: NativeDraftStore { .current() }
     private var draft: NativeDraft {
         var entries = attachments.entries
@@ -99,7 +101,7 @@ struct NativePeerPostView: View {
     }
     private var maxLength: Int { receipt?.maxTextLength ?? 3000 }
     private var valid: Bool {
-        !locked && (!delegated || receipt?.canReply == true) && !uploads.unresolved(attachments.entries) && !attachments.entries.contains(where: \.outcomeUnknown) &&
+        !photoPanel && !locked && (!delegated || receipt?.canReply == true) && !uploads.unresolved(attachments.entries) && !attachments.entries.contains(where: \.outcomeUnknown) &&
         (attachments.entries.isEmpty || (intent != .renote && canAttach)) &&
         (intent == .renote || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || options.pollEnabled || !attachments.entries.isEmpty) &&
         text.unicodeScalars.count <= maxLength && (!useCW || cw.unicodeScalars.count <= 100) && options.issue(visibility: "public") == nil
@@ -131,8 +133,8 @@ struct NativePeerPostView: View {
                 if intent != .renote {
                     Section {
                         Toggle("内容を隠す", isOn: $useCW)
-                        if useCW { TextField("注釈", text: $cw) }
-                        TextEditor(text: $text).frame(minHeight: 100).accessibilityIdentifier("native-peer-post-text")
+                        if useCW { TextField("注釈", text: $cw).focused($editingText) }
+                        TextEditor(text: $text).focused($editingText).frame(minHeight: 100).accessibilityIdentifier("native-peer-post-text")
                             .overlay(alignment: .topLeading) {
                                 if text.isEmpty {
                                     Text(intent == .reply ? "返信を書く" : "コメントを追加")
@@ -154,7 +156,7 @@ struct NativePeerPostView: View {
                                 Text("連携先の添付は1件16 MBまで、最大16件です。").font(.caption).foregroundStyle(.secondary)
                             } else {
                                 Text("この投稿名義では添付できません。").font(.caption)
-                                Button("Web版で確認") { web = true }
+                                Button("Web版で確認") { openURL.openWeb(source.url, on: session.origin) }
                             }
                         }
                         if let status = attachments.status ?? uploads.progress {
@@ -162,7 +164,7 @@ struct NativePeerPostView: View {
                         }
                         if let issue = attachments.error {
                             Text(issue).font(.caption).foregroundStyle(.red)
-                            Button("Web版で確認") { web = true }
+                            Button("Web版で確認") { openURL.openWeb(source.url, on: session.origin) }
                         }
                     }
                     NativeComposePollEditor(options: $options)
@@ -170,41 +172,46 @@ struct NativePeerPostView: View {
                 }
             }
             .disabled(locked)
-            .safeAreaInset(edge: .bottom) {
-                if error != nil {
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !photoPanel, error != nil {
                     VStack {
                         if let error { Text(error).font(.callout).foregroundStyle(.secondary) }
                         if login { Button("権限を更新してログイン") { close(); Task { await session.signIn() } } }
                         if uncertain && !external { Button("送信結果を確認") { Task { await send(status: true) } }.disabled(busy) }
-                        Button("Web版でノートを開く") { web = true }.font(.callout)
+                        Button("Web版でノートを開く") { openURL.openWeb(source.url, on: session.origin) }.font(.callout)
                     }.padding(10).frame(maxWidth: .infinity).background(.regularMaterial)
                 }
             }
+            .modifier(NativePhotoSheet(presented: $photoPanel, limit: 16 - attachments.entries.count, albums: {
+                if !locked, canAttach { picker = .photos }
+            }) { sources in
+                guard !locked, canAttach else { return }
+                attachments.importPhotos(sources, maximum: maxBytes, persist: {})
+            })
+            .animation(.easeInOut(duration: 0.25), value: photoPanel)
             .navigationTitle(intent.rawValue)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("閉じる") {
-                        if hasDraft { confirmClose = true } else { close() }
+                        if hasDraft, scope != nil {
+                            saveDraft()
+                            guard lastSaved == draft else { return }
+                        }
+                        close()
                     }.disabled(busy || attachments.busy)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("送信") { Task { await send() } }.disabled(!valid).accessibilityIdentifier("native-peer-send")
                 }
             }
-            .interactiveDismissDisabled(busy || attachments.busy || hasDraft)
-            .confirmationDialog("下書きの保存", isPresented: $confirmClose, titleVisibility: .visible) {
-                Button("保存して閉じる") { saveDraft(); close() }
-                Button("破棄して閉じる", role: .destructive) { close(discard: true) }
-                Button("編集を続ける", role: .cancel) {}
-            }
+            .interactiveDismissDisabled(busy || attachments.busy || (hasDraft && lastSaved != draft))
             .onChange(of: draft) { _ in if !busy { saveDraft() } }
             .onChange(of: session.revision) { _ in close() }
             .onDisappear {
-                if !camera && picker == nil && editing == nil && !web && !emoji { cleanup() }
+                if !camera && picker == nil && editing == nil && !emoji { cleanup() }
             }
             .task { await prepare() }
-            .sheet(isPresented: $web) { NativeNoteWebView(origin: source.local, url: source.url) }
             .fullScreenCover(isPresented: $camera) {
                 NativeCameraView { capture in
                     camera = false
@@ -228,11 +235,14 @@ struct NativePeerPostView: View {
     private var attachmentMenu: some View {
         Menu {
             Button("カメラで撮影", systemImage: "camera") { camera = true }
-            Button("写真・動画", systemImage: "photo") { picker = .photos }
+            Button("写真・動画", systemImage: "photo") {
+                editingText = false
+                photoPanel = true
+            }
             Button("ファイル", systemImage: "doc") { picker = .files }
             if !delegated { Button("ドライブ", systemImage: "externaldrive") { picker = .drive } }
         } label: { Label("添付", systemImage: "paperclip") }
-            .disabled(attachments.entries.count >= 16).accessibilityIdentifier("native-peer-attachments")
+            .disabled(photoPanel || attachments.entries.count >= 16).accessibilityIdentifier("native-peer-attachments")
     }
 
     private var attachmentStrip: some View {
@@ -261,7 +271,7 @@ struct NativePeerPostView: View {
             NativePhotoPicker(limit: 16 - attachments.entries.count) { providers in
                 picker = nil
                 guard !locked, canAttach, !providers.isEmpty else { return }
-                attachments.importPhotos(providers, maximum: maxBytes, persist: {})
+                attachments.importPhotos(providers.map(PhotoSource.provider), maximum: maxBytes, persist: {})
             }
         case .files:
             NativeFilePicker { urls in
@@ -280,13 +290,23 @@ struct NativePeerPostView: View {
 
     private func saveDraft() {
         guard let scope, active else { return }
-        if !hasDraft { scope.remove(drafts) }
-        else if !scope.write(draft, to: drafts) { error = "端末の下書きを保存できませんでした。" }
+        session.editingDraft = nil
+        guard hasDraft else { lastSaved = nil; scope.remove(drafts); return }
+        let snapshot = draft
+        guard scope.write(snapshot, to: drafts) else {
+            lastSaved = nil
+            error = "端末の下書きを保存できませんでした。"
+            return
+        }
+        lastSaved = snapshot
+        session.editingDraft = NativeSavedDraft(store: drafts, origin: scope.origin, owner: scope.owner,
+                                               reply: scope.key, snapshot: snapshot)
     }
 
     private func close(discard: Bool = false) {
         guard !closed else { return }
         if discard {
+            session.editingDraft = nil
             scope?.remove(drafts)
             let ids = attachments.entries.map(\.id), files = attachments.files
             Task { await files.remove(ids) }
@@ -314,10 +334,12 @@ struct NativePeerPostView: View {
             if uncertain { error = "送信結果が不明です。再投稿する前に投稿先をご確認ください。" }
         }
         scope = key
+        if hasDraft { saveDraft() }
     }
 
     private func prepare() async {
         guard active, scope == nil else { return }
+        session.beginDraft()
         busy = true
         defer { busy = false }
         do {

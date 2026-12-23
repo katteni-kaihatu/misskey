@@ -31,6 +31,12 @@ final class NativePureRenoteUITests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
 
+        app.staticTexts["元のノートの本文"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["native-note-time-detail:synthetic-reaction-sheet"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["native-renote-by:channel-rn"].exists)
+        app.navigationBars.buttons["ぐりすぺ"].tap()
+        XCTAssertTrue(labels.element(boundBy: 0).waitForExistence(timeout: 8))
+
         // The two destinations deliberately share an ID but use different APIs.
         labels.element(boundBy: 0).tap()
         XCTAssertTrue(app.staticTexts["LOCAL CHANNEL NOTE"].waitForExistence(timeout: 10))

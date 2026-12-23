@@ -9,8 +9,9 @@ struct NativeProfileView: View {
     @ObservedObject var session: NativeClientSession
     let open: (ClientRoute) -> Void
     @StateObject private var model = NativeProfileModel()
+    @State private var loadedKey: String?
+    private var loadKey: String { session.revision.uuidString + userID + filter.rawValue }
     @State private var filter: ClientProfileFilter = .posts
-    @State private var action: ClientFollowAction?
     var body: some View {
         List {
             if let user = model.user {
@@ -30,23 +31,18 @@ struct NativeProfileView: View {
             } else if let error = model.error { ClientErrorRow(message: error) { Task { await load() } } }
             else { ProgressView() }
         }.listStyle(.plain).navigationTitle("プロフィール").navigationBarTitleDisplayMode(.inline)
-            .task(id: session.revision.uuidString + userID + filter.rawValue) { await load() }
+            .task(id: loadKey) {
+                let key = loadKey
+                if loadedKey != key {
+                    loadedKey = nil
+                    await load()
+                    if !Task.isCancelled, session.active, loadKey == key, model.user != nil { loadedKey = key }
+                }
+            }
             .refreshable { await load() }
             .onReceive(session.$postedNote) { note in if let note, session.active { model.receivePosted(note) } }
-            .onDisappear { action = nil; model.clear() }
-            .onChange(of: session.active) { active in if !active { action = nil; model.clear() } }
-            .confirmationDialog(confirmTitle, isPresented: Binding(get: { action != nil }, set: { if !$0 { action = nil } }), titleVisibility: .visible) {
-                if let action, let viewer = session.accountID {
-                    Button(actionTitle(action), role: action == .unfollow || action == .cancelRequest ? .destructive : nil) {
-                        self.action = nil
-                        let lease = model.lease, generation = session.revision
-                        Task { await model.change(action, viewer: viewer, api: session.api, expectedLease: lease, accepts: { session.accepts(generation) }) }
-                    }
-                }
-                Button("キャンセル", role: .cancel) { action = nil }
-            } message: { Text(model.user?.handle ?? "") }
+            .onChange(of: session.active) { active in if !active { loadedKey = nil; model.clear() } }
     }
-    private var confirmTitle: String { action == .cancelRequest ? "申請を取り消しますか？" : action.map { actionTitle($0) + "しますか？" } ?? "確認" }
     private func actionTitle(_ action: ClientFollowAction) -> String {
         switch action { case .follow: return "フォロー"; case .request: return "フォロー申請"; case .unfollow: return "フォロー解除"; case .cancelRequest: return "申請を取り消す" }
     }
@@ -73,8 +69,12 @@ struct NativeProfileView: View {
             if user.isFollowed == true { Text("フォローされています").font(.caption).foregroundStyle(.secondary) }
             if let viewer = session.accountID, viewer != user.id {
                 if let next = user.followAction(viewer: viewer) {
-                    Button(user.isFollowing == true ? "フォロー中 · 解除" : user.hasPendingFollowRequestFromYou == true ? "申請中 · 取り消し" : actionTitle(next)) { action = next }
-                        .disabled(model.mutating || model.uncertain || !session.active).accessibilityIdentifier("native-profile-follow-action")
+                    Button(user.isFollowing == true ? "フォロー中 · 解除" : user.hasPendingFollowRequestFromYou == true ? "申請中 · 取り消し" : actionTitle(next)) {
+                        let lease = model.lease, generation = session.revision
+                        Task { await model.change(next, viewer: viewer, api: session.api, expectedLease: lease, accepts: { session.accepts(generation) }) }
+                    }
+                    .disabled(model.mutating || model.uncertain || !session.active)
+                    .accessibilityIdentifier("native-profile-follow-action")
                 }
                 Button("関係を再取得") {
                     let lease = model.lease, generation = session.revision
@@ -89,7 +89,6 @@ struct NativeProfileView: View {
         NativeMFMText(text: text, origin: session.origin, authorHost: user.host, emojis: user.emojis ?? [:], openLink: { open(.link($0)) })
     }
     private func load() async {
-        action = nil
         let generation = session.revision
         await model.load(userID, filter: filter, api: session.api, accepts: { session.accepts(generation) })
     }
@@ -105,6 +104,8 @@ struct NativePeopleView: View {
     @ObservedObject var session: NativeClientSession
     let open: (ClientRoute) -> Void
     @StateObject private var model = NativePeopleModel()
+    @State private var loadedKey: String?
+    private var loadKey: String { session.revision.uuidString + userID + String(describing: kind) }
     var body: some View {
         List {
             ForEach(model.entries) { entry in
@@ -119,9 +120,15 @@ struct NativePeopleView: View {
             if model.more { Button("さらに読み込む") { Task { await load(reset: false) } }.disabled(model.loading).accessibilityIdentifier("native-people-more") }
             if !model.loading, model.entries.isEmpty, model.error == nil { Text("表示できるユーザーはいません").foregroundStyle(.secondary) }
         }.navigationTitle(kind == .following ? "フォロー中" : "フォロワー").navigationBarTitleDisplayMode(.inline)
-            .task(id: session.revision) { await load(reset: true) }.refreshable { await load(reset: true) }
-            .onDisappear { model.clear() }
-            .onChange(of: session.active) { active in if !active { model.clear() } }
+            .task(id: loadKey) {
+                let key = loadKey
+                if loadedKey != key {
+                    loadedKey = nil
+                    await load(reset: true)
+                    if !Task.isCancelled, session.active, loadKey == key, model.error == nil { loadedKey = key }
+                }
+            }.refreshable { await load(reset: true) }
+            .onChange(of: session.active) { active in if !active { loadedKey = nil; model.clear() } }
     }
     private func load(reset: Bool) async {
         let generation = session.revision

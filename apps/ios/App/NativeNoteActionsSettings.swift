@@ -52,7 +52,6 @@ struct NativeWordMuteSettings: View {
     @State private var words: NativeMutedWords?
     @State private var hard = false
     @State private var input = ""
-    @State private var deletion: Int?
     private var proposed: NativeMutedWord? {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { return nil }
@@ -82,20 +81,17 @@ struct NativeWordMuteSettings: View {
                         HStack {
                             Text(words[hard][index].label)
                             Spacer()
-                            Button(role: .destructive) { deletion = index } label: { Image(systemName: "trash") }
-                                .accessibilityLabel("ミュートを解除")
+                            Button(role: .destructive) {
+                                var list = words[hard]
+                                guard list.indices.contains(index) else { return }
+                                list.remove(at: index)
+                                update(words, list: list)
+                            } label: { Image(systemName: "trash") }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("ミュートを解除")
                         }
                     }
                     if words[hard].isEmpty { Text("登録はありません").foregroundStyle(.secondary) }
-                }
-                .confirmationDialog("このワードのミュートを解除しますか？", isPresented: Binding(
-                    get: { deletion != nil }, set: { if !$0 { deletion = nil } }), titleVisibility: .visible, presenting: deletion) { index in
-                    Button("解除", role: .destructive) {
-                        var list = words[hard]
-                        guard list.indices.contains(index) else { return }
-                        list.remove(at: index)
-                        update(words, list: list)
-                    }
                 }
             }
             if let error = request.error { ClientErrorRow(message: error) { Task { await load() } } }

@@ -12,6 +12,7 @@ final class NativePeerChannelUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--native-client-fixture", "--native-composer-fixture", "--native-peer-channels-fixture"]
         if let flag { app.launchArguments.append(flag) }
+        if flag == "--native-original-retry-fixture" { app.launchArguments.append("--native-peer-mirror-fixture") }
         if screen == .peer { app.launchArguments.append("--native-saved-peer-tab") }
         app.launchEnvironment["GRIDSPACE_COMPOSER_TEST_STORE"] = UUID().uuidString
         app.launchEnvironment["GRIDSPACE_FEED_TEST_STORE"] = UUID().uuidString
@@ -43,6 +44,32 @@ final class NativePeerChannelUITests: XCTestCase {
         XCTAssertTrue(loaded)
         XCTAssertFalse(app.staticTexts["LOCAL CHANNEL NOTE"].exists)
     }
+    func testPeerBodyOpensConversationAndGutterOpensChannelDetail() {
+        let app = start()
+        defer { app.terminate() }
+        let body = app.staticTexts["PEER CHANNEL NOTE peerNote0"]
+        body.tap()
+        let bar = app.navigationBars["ノートの詳細"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["ほかの投稿はありません"].waitForExistence(timeout: 8))
+        bar.buttons["閉じる"].tap()
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 5))
+        let next = app.staticTexts["PEER CHANNEL NOTE peerNote2"]
+        XCTAssertTrue(next.waitForExistence(timeout: 6))
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 32, dy: next.frame.midY)).tap()
+        XCTAssertTrue(bar.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["前後の投稿はありません"].waitForExistence(timeout: 8))
+        XCTAssertTrue(next.exists)
+    }
+
+    func testPeerMirrorBodyOpensOriginalInApp() {
+        let app = start("--native-peer-mirror-fixture")
+        defer { app.terminate() }
+        app.staticTexts["PEER CHANNEL NOTE peerNote0"].tap()
+        XCTAssertTrue(app.navigationBars["ノート"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["ORIGINAL MIXED POST"].waitForExistence(timeout: 8))
+    }
+
     func testLocalPlacementLeadsPeerChannelAndOpensTheLocalOriginal() {
         let app = start("--native-peer-local-placement-fixture")
         defer { app.terminate() }
@@ -299,6 +326,55 @@ final class NativePeerChannelUITests: XCTestCase {
         }
         XCTAssertTrue(restored)
     }
+    func testUnsupportedPeerBodyOpensOnlyItsWebDetail() {
+        let app = start("--native-link-open-fixture"); defer { app.terminate() }
+        app.staticTexts["PEER CHANNEL NOTE peerNote1"].tap()
+        let opened = app.staticTexts["native-opened-url"]
+        XCTAssertTrue(opened.waitForExistence(timeout: 6))
+        XCTAssertTrue(opened.label.contains("/gridspace/private?noteId=peerNote1&channelId=collision1"))
+        XCTAssertFalse(app.navigationBars["ノートの詳細"].exists)
+    }
+
+    func testUnsupportedReplyOpensWebWithoutAnIntermediateScreen() {
+        let app = start("--native-link-open-fixture"); defer { app.terminate() }
+        let reply = app.buttons["native-peer-reply:peerNote1"]
+        XCTAssertTrue(reply.waitForExistence(timeout: 10))
+        XCTAssertEqual(reply.label, "Web版で返信")
+        reply.tap()
+        let opened = app.staticTexts["native-opened-url"]
+        XCTAssertTrue(opened.waitForExistence(timeout: 6))
+        XCTAssertTrue(opened.label.contains("/gridspace/private?noteId=peerNote1&channelId=collision1"))
+        XCTAssertFalse(app.buttons["ブラウザで開く"].exists)
+    }
+
+    func testOriginalRetryKeepsTheRequestedQuoteAction() {
+        let app = start("--native-original-retry-fixture"); defer { app.terminate() }
+        app.buttons["native-peer-renote:peerNote0"].tap()
+        app.buttons["通常の投稿先へ引用リノート"].tap()
+        let retry = app.buttons["再試行"].firstMatch
+        XCTAssertTrue(retry.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        retry.tap()
+        XCTAssertTrue(app.textViews["native-compose-text"].waitForExistence(timeout: 10))
+    }
+
+    func testPeerClipActionsStayInOneSheet() {
+        let app = start("--native-peer-mirror-fixture"); defer { app.terminate() }
+        app.buttons["native-peer-menu:peerNote2"].tap()
+        app.buttons["連携先で保存・ミュート・通報"].tap()
+        let picker = app.buttons["native-peer-clips"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 8))
+        picker.tap()
+        let add = app.buttons["「連携資料」に追加"]
+        XCTAssertTrue(add.waitForExistence(timeout: 8))
+        add.tap()
+        XCTAssertTrue(add.waitForNonExistence(timeout: 6))
+        let remove = app.buttons["「連携資料」から外す"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 6))
+        remove.tap()
+        XCTAssertTrue(add.waitForExistence(timeout: 6))
+    }
+
     func testPeerFavoriteAndMirrorQuoteUseDifferentNoteIDs() {
         let app = start("--native-peer-mirror-fixture"); defer { app.terminate() }
         app.buttons["native-peer-menu:peerNote2"].tap()
@@ -356,9 +432,6 @@ final class NativePeerChannelUITests: XCTestCase {
         let choice = app.buttons["native-peer-vote-0"]
         XCTAssertTrue(choice.waitForExistence(timeout: 6))
         choice.tap()
-        let confirm = app.buttons["投票する"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 6))
-        confirm.tap()
         XCTAssertTrue(app.staticTexts["計1票"].waitForExistence(timeout: 8))
         XCTAssertFalse(choice.exists)
         let renote = app.buttons["native-peer-renote:peerNote2"]
@@ -382,7 +455,6 @@ final class NativePeerChannelUITests: XCTestCase {
         XCTAssertFalse(send.isEnabled)
         editor.tap(); editor.typeText("Reply")
         app.buttons["閉じる"].tap()
-        app.buttons["保存して閉じる"].tap()
         XCTAssertTrue(send.waitForNonExistence(timeout: 8))
         app.buttons["native-peer-reply:peerNote0"].tap()
         XCTAssertTrue(app.staticTexts["投稿名義  @peer-actor@peer.ios.test"].waitForExistence(timeout: 10))

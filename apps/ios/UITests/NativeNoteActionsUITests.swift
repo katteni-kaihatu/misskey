@@ -25,6 +25,52 @@ final class NativeNoteActionsUITests: XCTestCase {
         XCTAssertTrue(notice.waitForNonExistence(timeout: 8))
     }
 
+    func testDuplicateClipRequiresExplicitRemovalWithoutADialog() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--native-client-fixture", "--native-composer-fixture", "--native-reaction-sheet-fixture"]
+        app.launchEnvironment["GRIDSPACE_COMPOSER_TEST_STORE"] = UUID().uuidString
+        app.launchEnvironment["GRIDSPACE_FEED_TEST_STORE"] = UUID().uuidString
+        app.launch(); defer { app.terminate() }
+        let menu = app.buttons["native-note-actions:synthetic-reaction-sheet"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 15))
+        menu.tap()
+        let picker = app.buttons["クリップに追加"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 8))
+        if !picker.isHittable { app.swipeUp() }
+        picker.tap()
+        let clip = app.buttons["資料"]
+        XCTAssertTrue(clip.waitForExistence(timeout: 6))
+        clip.tap()
+        let remove = app.buttons["外す"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 6))
+        XCTAssertTrue(clip.exists)
+        remove.tap()
+        XCTAssertTrue(clip.waitForNonExistence(timeout: 8))
+    }
+
+    func testTranslationAppearsAfterOneTap() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--native-client-fixture", "--native-composer-fixture", "--native-reaction-sheet-fixture"]
+        app.launchEnvironment["GRIDSPACE_COMPOSER_TEST_STORE"] = UUID().uuidString
+        app.launchEnvironment["GRIDSPACE_FEED_TEST_STORE"] = UUID().uuidString
+        app.launch()
+        defer { app.terminate() }
+        let menu = app.buttons["native-note-actions:synthetic-reaction-sheet"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 15))
+        menu.tap()
+        let translate = app.buttons["native-translate"]
+        for _ in 0..<4 {
+            if translate.waitForExistence(timeout: 1), translate.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(translate.isHittable)
+        translate.tap()
+        XCTAssertTrue(app.staticTexts["翻訳済みのテスト投稿"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+    }
+
     func testFavoriteUsesSelectedNoteAndRestoresOnReopening() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -147,7 +193,7 @@ final class NativeNoteActionsUITests: XCTestCase {
         try compose(fixture, app: app)
         let body = app.textViews["native-compose-text"]
         body.tap(); body.typeText("Synthetic own quotation")
-        app.navigationBars.buttons["閉じる"].tap(); confirm("保存して閉じる", app: app)
+        app.navigationBars.buttons["閉じる"].tap()
         try compose(fixture, app: app)
         XCTAssertEqual(body.value as? String, "Synthetic own quotation")
         app.buttons["native-compose-send"].tap()

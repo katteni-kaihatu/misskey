@@ -7,6 +7,26 @@ import XCTest
 
 @MainActor
 final class NativePeerChannelTests: XCTestCase {
+    func testSwitchingTabsRetainsCursorAndAnchorButRevalidatesAccess() async throws {
+        let api = PeerReadStub(), session = NativeClientSession(origin: try ServerOrigin("https://local.example"))
+        let model = session.peerTimelineModel("peer")
+        model.activate(session.revision)
+        await model.load(id: "channel1", origin: "https://peer.example", reset: true, api: api, accepts: { true })
+        model.readingAnchor = model.notes.first?.channelRowID
+        model.suspend()
+        XCTAssertTrue(session.hasTimeline("peer"))
+        XCTAssertTrue(session.peerTimelineModel("peer") === model)
+        XCTAssertEqual(model.cursor, "opaque+/cursor=")
+        XCTAssertEqual(model.readingAnchor, "https://peer.example/notes/note1")
+        await api.setRevoked()
+        await model.revalidate(id: "channel1", origin: "https://peer.example", api: api, accepts: { true })
+        XCTAssertTrue(model.notes.isEmpty)
+        XCTAssertNil(model.cursor)
+        XCTAssertNil(model.readingAnchor)
+        session.retainTimelines([])
+        XCTAssertFalse(session.peerTimelineModel("peer") === model)
+    }
+
     func testNewPeerHeadIsPrependedWithoutReplacingTheOpaqueHistoryCursorAndRevocationStillErasesIt() async throws {
         let api = PeerReadStub(), model = NativePeerChannelModel(); model.activate(UUID())
         await model.load(id: "channel1", origin: "https://peer.example", reset: true, api: api, accepts: { true })

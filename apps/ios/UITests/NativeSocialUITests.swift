@@ -80,20 +80,13 @@ final class NativeSocialUITests: XCTestCase {
         let second = app.buttons["native-poll-choice-1"].firstMatch
         search("Synthetic native single poll " + tag, app: app)
         reveal(first, app: app); first.tap()
-        let confirm = app.buttons["投票する"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
-        let cancel = app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "キャンセル", "Cancel")).firstMatch
-        if cancel.exists { cancel.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.1)).tap() }
-        let untouched = try await PairedParityControl.perform("native-social-status", environment: environment)
-        XCTAssertEqual(untouched.singleVotes, [0, 0])
-        first.tap(); XCTAssertTrue(confirm.waitForExistence(timeout: 5)); confirm.tap()
         await voted(first, app: app)
         XCTAssertFalse(first.isEnabled); XCTAssertFalse(second.isEnabled)
         search("Synthetic native multiple poll " + tag, app: app)
         reveal(first, app: app); first.tap()
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5)); confirm.tap(); await voted(first, app: app)
+        await voted(first, app: app)
         XCTAssertTrue(second.isEnabled); second.tap()
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5)); confirm.tap(); await voted(second, app: app)
+        await voted(second, app: app)
         search("Synthetic native expired poll " + tag, app: app)
         reveal(app.staticTexts["投票終了"], app: app)
         XCTAssertFalse(first.isEnabled); XCTAssertFalse(second.isEnabled)

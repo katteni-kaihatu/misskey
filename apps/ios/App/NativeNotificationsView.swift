@@ -8,8 +8,9 @@ struct NativeNotificationsView: View {
     @ObservedObject var session: NativeClientSession
     let open: (ClientRoute) -> Void
     @StateObject private var model = NativeNotificationsModel()
+    @State private var loadedKey: String?
+    private var loadKey: String { session.revision.uuidString + (kind?.rawValue ?? "all") }
     @State private var kind: ClientNotificationKind?
-    @State private var confirmation: UUID?
     var body: some View {
         VStack(spacing: 0) {
             if session.signedIn { controls }
@@ -48,25 +49,24 @@ struct NativeNotificationsView: View {
             }.listStyle(.plain)
                 .refreshable { if !model.marking { await load() } }
         }
-            .task(id: session.revision.uuidString + (kind?.rawValue ?? "all")) { await load() }
-            .onDisappear { confirmation = nil; model.clear() }
-            .onChange(of: session.active) { active in if !active { confirmation = nil; model.clear() } }
+            .task(id: loadKey) {
+                let key = loadKey
+                if loadedKey != key {
+                    loadedKey = nil
+                    await load()
+                    if !Task.isCancelled, session.active, loadKey == key, model.error == nil { loadedKey = key }
+                } else {
+                    let generation = session.revision
+                    await model.refreshHead(api: session.api, accepts: { session.accepts(generation) })
+                }
+            }
+            .onChange(of: session.active) { active in if !active { loadedKey = nil; model.clear() } }
             .onChange(of: model.requiresSignIn) { needed in
                 if needed {
                     let generation = session.revision
                     Task { _ = await session.invalidateIfUnauthorized(ClientAPIError.rejected(status: 401, code: "AUTHENTICATION_FAILED"), generation: generation) }
                 }
             }
-            .confirmationDialog("通知をすべて既読にしますか？", isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }), titleVisibility: .visible) {
-                if let lease = confirmation {
-                    Button("すべて既読にする") {
-                        confirmation = nil
-                        let generation = session.revision
-                        Task { await model.markAll(expectedLease: lease, api: session.api, accepts: { session.accepts(generation) }) }
-                    }
-                }
-                Button("キャンセル", role: .cancel) { confirmation = nil }
-            } message: { Text("このサーバーで受け取った通知すべてが対象です。絞り込みや表示済みのページに限定しません。") }
     }
 
     private var controls: some View {
@@ -94,9 +94,12 @@ struct NativeNotificationsView: View {
             }
             Spacer(minLength: 0)
             if model.marking || model.refreshingStatus { ProgressView().controlSize(.small).accessibilityLabel("通知を確認中") }
-            Button { confirmation = model.lease } label: {
+            Button {
+                let lease = model.lease, generation = session.revision
+                Task { await model.markAll(expectedLease: lease, api: session.api, accepts: { session.accepts(generation) }) }
+            } label: {
                 Image(systemName: "checkmark").font(.system(size: 18, weight: .medium)).frame(width: 44, height: 44).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel("通知をすべて既読にする").accessibilityHint("開くだけでは既読になりません")
+            }.buttonStyle(.plain).accessibilityLabel("通知をすべて既読にする").accessibilityHint("絞り込みに関係なく、このサーバーのすべての通知が対象です")
                 .disabled(model.marking || model.markUnknown || model.loading || model.refreshingStatus || model.hasUnread != true || !session.active)
                 .accessibilityIdentifier("native-notification-read-all")
             Menu {
@@ -125,7 +128,7 @@ struct NativeNotificationsView: View {
     }
 
     private func load() async {
-        confirmation = nil; model.clear()
+        model.clear()
         guard let owner = session.accountID, session.active else { return }
         let generation = session.revision
         await model.load(owner: owner, kind: kind, api: session.api, accepts: { session.accepts(generation) })

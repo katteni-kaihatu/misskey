@@ -5,7 +5,7 @@ import XCTest
 
 @MainActor
 final class NativeNotificationsUITests: XCTestCase {
-    func testCompactNotificationsKeepFilteringReadConfirmationAndNoteNavigation() async throws {
+    func testCompactNotificationsKeepFilteringOneTapReadAllAndNoteNavigation() async throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--native-client-fixture", "--native-composer-fixture", "--native-notifications-fixture"]
@@ -35,9 +35,9 @@ final class NativeNotificationsUITests: XCTestCase {
         app.navigationBars.buttons["通知"].firstMatch.tap()
         await unread(5, app: app)
         let readAll = app.buttons["native-notification-read-all"]
-        await ready(readAll, app: app); readAll.tap(); confirm("キャンセル", app: app)
-        await unread(5, app: app)
-        readAll.tap(); confirm("すべて既読にする", app: app); await unread(0, app: app)
+        await ready(readAll, app: app)
+        readAll.tap()
+        await unread(0, app: app)
         XCTAssertFalse(readAll.isEnabled)
         filter("すべて", app: app)
         let note = app.buttons["native-notification-note:notification-0"]
@@ -74,17 +74,6 @@ final class NativeNotificationsUITests: XCTestCase {
             a.press(forDuration: 0.05, thenDragTo: b)
         }
         diagnose(app); XCTAssertTrue(element.exists && element.isHittable)
-    }
-    private func confirm(_ title: String, app: XCUIApplication) {
-        if title == "キャンセル" {
-            XCTAssertTrue(app.buttons["すべて既読にする"].waitForExistence(timeout: 5))
-            let cancel = app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "キャンセル", "Cancel")).firstMatch
-            if cancel.exists { cancel.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.1)).tap() }
-        } else {
-            XCTAssertTrue(app.buttons[title].firstMatch.waitForExistence(timeout: 5))
-            let choices = app.buttons.matching(NSPredicate(format: "label == %@", title))
-            XCTAssertGreaterThan(choices.count, 0); choices.element(boundBy: choices.count - 1).tap()
-        }
     }
     private func ready(_ element: XCUIElement, app: XCUIApplication) async {
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in element.exists && element.isEnabled && element.isHittable }, object: app)
@@ -127,11 +116,7 @@ final class NativeNotificationsUITests: XCTestCase {
         let untouched = try await PairedParityControl.perform("native-notifications-status", environment: environment)
         XCTAssertEqual(untouched.notificationUnreadCount, original)
         XCTAssertEqual(untouched.notificationReadAttempts, before.notificationReadAttempts)
-        readAll.tap(); confirm("キャンセル", app: app)
-        let cancelled = try await PairedParityControl.perform("native-notifications-status", environment: environment)
-        XCTAssertEqual(cancelled.notificationUnreadCount, original)
-        XCTAssertEqual(cancelled.notificationReadAttempts, before.notificationReadAttempts)
-        readAll.tap(); confirm("すべて既読にする", app: app)
+        readAll.tap()
         var after = try await PairedParityControl.perform("native-notifications-status", environment: environment)
         for _ in 0..<20 {
             if after.notificationUnreadCount == 0 { break }
@@ -150,7 +135,7 @@ final class NativeNotificationsUITests: XCTestCase {
         let count = try XCTUnwrap(before.notificationUnreadCount); XCTAssertGreaterThan(count, 0)
         app.nativeTab("通知").tap(); await unread(count, app: app)
         let readAll = app.buttons["native-notification-read-all"]
-        await ready(readAll, app: app); readAll.tap(); confirm("すべて既読にする", app: app)
+        await ready(readAll, app: app); readAll.tap()
         let error = app.staticTexts["既読操作の権限を確認してください。アカウントメニューからログインし直すと権限を追加できます。"]
         XCTAssertTrue(error.waitForExistence(timeout: 15))
         let after = try await PairedParityControl.perform("native-notifications-status", environment: environment)

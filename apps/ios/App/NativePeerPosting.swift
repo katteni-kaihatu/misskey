@@ -4,30 +4,11 @@
 import GridSpaceCore
 import SwiftUI
 
-struct NativeNoteWebView: View {
-    let origin: ServerOrigin
-    let url: URL
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            Group {
-                if origin.contains(url) {
-                    VStack(spacing: 20) {
-                        Image(systemName: "safari").font(.largeTitle)
-                        Text("この操作はWeb版で利用できます。")
-                        Text("ブラウザでログイン中のアカウントを確認してください。").foregroundStyle(.secondary)
-                        Link("ブラウザで開く", destination: url).buttonStyle(.borderedProminent)
-                        Button("リンクをコピー") { UIPasteboard.general.url = url }
-                    }.multilineTextAlignment(.center).padding()
-                } else {
-                    Text("このサーバーでは開けません。")
-                }
-            }
-            .navigationTitle("Web版 · " + origin.authority)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("閉じる") { dismiss() } } }
-        }
+extension OpenURLAction {
+    /// Native fallbacks must stay on the signed-in server.
+    func openWeb(_ url: URL, on origin: ServerOrigin) {
+        guard origin.contains(url) else { return }
+        self(url)
     }
 }
 
@@ -43,7 +24,7 @@ extension ClientPeerChannelNote {
 }
 
 enum NativePeerIntent: String, Identifiable {
-    case reply = "返信", renote = "リノート", quote = "引用リノート", web = "Web版"
+    case reply = "返信", renote = "リノート", quote = "引用リノート"
     var id: String { rawValue }
 }
 

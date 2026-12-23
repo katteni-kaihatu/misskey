@@ -78,10 +78,7 @@ struct NativePeerActionsView: View {
     @StateObject private var request = NativeNoteRequest()
     @State private var state: NativePeerMenuState?
     @State private var confirmReport = false
-    @State private var confirmTranslation = false
-    @State private var web = false
-    @State private var clip: NativePeerMenuState.Clip?
-    @State private var name = ""
+    @Environment(\.openURL) private var openURL
     @State private var report = ""
     @State private var message: String?
     @State private var translation: String?
@@ -107,25 +104,12 @@ struct NativePeerActionsView: View {
                             Button(state.isFavorited ? "お気に入りを解除" : "お気に入りに追加") { run(state.isFavorited ? .unfavorite : .favorite) }
                             Button(state.isMutedThread ? "スレッドのミュートを解除" : "スレッドをミュート") { run(state.isMutedThread ? .unmute : .mute) }
                         }
-                        Section("クリップ") {
-                            Button("クリップを選ぶ") { run(.clips) }
-                            if showingClips {
-                                ForEach(state.clips) { item in
-                                    Button(item.name) { clip = item }
-                                }
-                                if state.clips.isEmpty { Text("クリップはありません") }
-                            }
-                            if source.note.canQuoteOutside == true {
-                                TextField("新しい非公開クリップ名", text: $name)
-                                Button("作成して追加") { run(.create, value: name.trimmingCharacters(in: .whitespacesAndNewlines)) }
-                                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.utf16.count > 100)
-                            } else {
-                                Text("外部引用が許可されていないため、クリップから外す操作のみ利用できます。").font(.caption)
-                            }
-                        }
+                        Button("クリップを選ぶ") { showingClips = true }
+                            .accessibilityIdentifier("native-peer-clips")
                     }
                     Section {
-                        Button("日本語に翻訳") { confirmTranslation = true }.disabled(!state.canWrite)
+                        Button("日本語に翻訳") { run(.translate) }.disabled(!state.canWrite)
+                            .accessibilityIdentifier("native-peer-translate")
                         if let translation { Text(translation).textSelection(.enabled) }
                     }
                     if state.canWrite && !state.isOwn && !source.canDelete(owner: session.accountID) {
@@ -136,27 +120,23 @@ struct NativePeerActionsView: View {
                         }
                     }
                 }
-                Button("Web版でノートを開く") { web = true }
+                Button("Web版でノートを開く") { openURL.openWeb(source.url, on: session.origin) }
             }
             .disabled(request.busy)
             .navigationTitle("連携先のノート")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } } }
-            .confirmationDialog("追加できるのは連携先の自分の非公開クリップのみです", isPresented: Binding(
-                get: { clip != nil }, set: { if !$0 { clip = nil } }), presenting: clip) { selection in
-                if source.note.canQuoteOutside == true {
-                    Button("「" + selection.name + "」に追加") { run(.add, value: selection.id) }
+            .sheet(isPresented: $showingClips) {
+                if let state {
+                    NativePeerClipPicker(source: source, session: session, initial: state)
+                        .presentationDetents([.medium, .large])
+                        .presentationDragIndicator(.visible)
                 }
-                Button("クリップから外す", role: .destructive) { run(.remove, value: selection.id) }
-            }
-            .confirmationDialog("連携先の翻訳サービスに本文を送りますか？", isPresented: $confirmTranslation) {
-                Button("翻訳する") { run(.translate) }
             }
             .alert("この投稿を通報しますか？", isPresented: $confirmReport) {
                 Button("通報する", role: .destructive) { run(.report, value: report) }
                 Button("キャンセル", role: .cancel) {}
             } message: { Text(report) }
-            .sheet(isPresented: $web) { NativeNoteWebView(origin: source.local, url: source.url) }
             .task { await perform(.state) }
             .onChange(of: session.revision) { _ in dismiss() }
         }
@@ -168,14 +148,102 @@ struct NativePeerActionsView: View {
             try await api.peerMenu(source, action, previous: action == .state ? nil : state, value: value)
         }) else { return }
         state = result
-        showingClips = action == .clips
         switch action {
         case .report: report = ""; message = "通報しました。"
         case .translate: translation = result.translation?.text
-        case .add, .create, .remove:
-            if let error = result.clipError { message = error == "already-added" ? "追加済みです。" : "クリップの上限に達しました。" }
-            else { name = ""; message = "クリップを更新しました。" }
         default: break
+        }
+    }
+}
+
+private struct NativePeerClipPicker: View {
+    let source: NativePeerSource
+    @ObservedObject var session: NativeClientSession
+    let initial: NativePeerMenuState
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var request = NativeNoteRequest()
+    @State private var listing: NativePeerMenuState?
+    @State private var name = ""
+    @State private var notice: String?
+    // The API lists clips without membership. Only reflect acknowledged changes.
+    @State private var membership: [String: Bool] = [:]
+    private var canAdd: Bool { source.note.canQuoteOutside == true }
+    private var title: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let listing, listing.canWrite {
+                    Section {
+                        ForEach(listing.clips) { clip in
+                            HStack {
+                                Text(verbatim: clip.name)
+                                Spacer()
+                                if canAdd {
+                                    if membership[clip.id] == true {
+                                        Label("追加済み", systemImage: "checkmark").font(.caption)
+                                    } else {
+                                        Button("追加") { run(.add, clip.id) }
+                                            .accessibilityLabel("「\(clip.name)」に追加")
+                                    }
+                                }
+                                Button("外す", role: .destructive) { run(.remove, clip.id) }
+                                    .disabled(membership[clip.id] == false)
+                                    .accessibilityLabel("「\(clip.name)」から外す")
+                            }.buttonStyle(.borderless)
+                        }
+                        if listing.clips.isEmpty { Text("クリップはありません").foregroundStyle(.secondary) }
+                    } footer: {
+                        if !canAdd { Text("このノートは外す操作のみ可能です。外すと再追加できません。") }
+                    }
+                    if canAdd {
+                        Section {
+                            TextField("新しい非公開クリップ名", text: $name)
+                            Button("作成して追加") { run(.create, title) }
+                                .disabled(title.isEmpty || title.utf16.count > 100)
+                        }
+                    }
+                } else if listing != nil { Text("クリップを変更する権限がありません。") }
+                if request.busy { ProgressView() }
+            }
+            .disabled(request.busy)
+            .navigationTitle("連携先の非公開クリップ")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } } }
+            .safeAreaInset(edge: .bottom) {
+                if let error = request.error {
+                    NativeActionNotice(text: error, action: "一覧を更新") { run(.clips) }
+                }
+            }
+            .nativeNotice($notice)
+            .task { await load() }
+            .onChange(of: session.revision) { _ in dismiss() }
+        }
+    }
+
+    private func load() async {
+        listing = await request.perform(session) { try await $0.peerMenu(source, .clips, previous: initial) }
+    }
+
+    private func run(_ action: NativePeerMenuAction, _ value: String = "") {
+        guard !request.busy else { return }
+        notice = nil
+        Task {
+            if action == .clips { await load(); return }
+            guard let listing, let result = await request.perform(session, { api in
+                try await api.peerMenu(source, action, previous: listing, value: value)
+            }) else { return }
+            if let error = result.clipError {
+                if error == "already-added" { membership[value] = true; notice = "追加済みです。" }
+                else { notice = "クリップの上限に達しました。" }
+            } else if action == .create {
+                name = ""
+                notice = "クリップを作成して追加しました。"
+                await load()
+            } else {
+                membership[value] = action == .add
+                notice = action == .add ? "クリップに追加しました。" : "クリップから外しました。"
+            }
         }
     }
 }

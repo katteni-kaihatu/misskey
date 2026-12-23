@@ -85,6 +85,8 @@ struct NativeGridspaceQuotePreview: View {
     let open: (ClientRoute) -> Void
     let web: () -> Void
     var fullNote = false
+    @State private var refreshID = UUID()
+    @State private var expansionKey: [String] = []
     @State private var result: NativeGridspaceQuote?
     @State private var expanded = false
     @State private var failed = false
@@ -99,7 +101,7 @@ struct NativeGridspaceQuotePreview: View {
                     NativeNoteRow(note: local, session: session, open: open).id(local.id)
                 } else if fullNote, let peer = result.note, let source = peerSource(peer) {
                     NativePeerChannelRow(envelope: source, session: session, open: open,
-                        update: updatePeer, revoked: { clear(); failed = true }, posted: { session.refreshContent() })
+                        update: updatePeer, revoked: { clear(); failed = true }, posted: { refreshID = UUID() })
                         .id(peer.id)
                 } else if let note = result.note {
                     preview(name: note.author.name ?? note.author.username, host: note.author.host,
@@ -122,8 +124,8 @@ struct NativeGridspaceQuotePreview: View {
         .padding(fullNote ? 0 : 10).frame(maxWidth: .infinity, alignment: .leading)
         .overlay { if !fullNote { RoundedRectangle(cornerRadius: 12).stroke(.quaternary) } }
         .environment(\.nativeVisualMemory, nil)
-        .task(id: [value, session.revision.uuidString, String(session.active && scene == .active)]) { await refresh() }
-        .onDisappear { clear() }
+        .task(id: [value, refreshID.uuidString, session.revision.uuidString, String(session.active && scene != .background)]) { await refresh() }
+        .onDisappear { result = nil }
     }
 
     private var hasFullNote: Bool {
@@ -169,15 +171,15 @@ struct NativeGridspaceQuotePreview: View {
 
     private func clear() { result = nil; expanded = false; failed = false }
     private func refresh() async {
-        clear()
+        result = nil
+        failed = false
         let revision = session.revision
-        while session.accepts(revision) && session.signedIn && scene == .active && !Task.isCancelled {
+        while session.accepts(revision) && session.signedIn && scene != .background && !Task.isCancelled {
             do {
                 let current = try await session.api.linkedQuote(value)
                 guard session.accepts(revision), !Task.isCancelled else { return }
-                if current.note?.cw != result?.note?.cw || current.localNote?.cw != result?.localNote?.cw {
-                    expanded = false
-                }
+                let key = [revision.uuidString, value, current.note?.cw ?? "", current.localNote?.cw ?? ""]
+                if key != expansionKey { expanded = false; expansionKey = key }
                 result = current
             } catch {
                 guard !Task.isCancelled, session.accepts(revision) else { return }

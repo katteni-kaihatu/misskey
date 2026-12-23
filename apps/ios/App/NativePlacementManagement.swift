@@ -47,14 +47,16 @@ extension NativeAPI {
 
 struct NativePlacementManagement: View {
     let note: ClientNote
+    @State private var refreshed: ClientNote?
+    private var current: ClientNote { refreshed ?? note }
     @ObservedObject var session: NativeClientSession
     @State private var selection: NativePlacementChange?
-    @State private var web = false
+    @Environment(\.openURL) private var openURL
     @StateObject private var request = NativeNoteRequest()
-    private var items: [ClientNote.Placement] { note.channelPlacements ?? [] }
+    private var items: [ClientNote.Placement] { current.channelPlacements ?? [] }
     private func action(_ item: ClientNote.Placement, retry: Bool) -> NativePlacementChange? {
         guard let owner = session.accountID else { return nil }
-        return NativePlacementChange(item, note: note, owner: owner, local: session.origin, retry: retry)
+        return NativePlacementChange(item, note: current, owner: owner, local: session.origin, retry: retry)
     }
     private func status(_ item: ClientNote.Placement) -> String {
         switch item.state {
@@ -67,7 +69,7 @@ struct NativePlacementManagement: View {
     }
     var body: some View {
         List {
-            if note.channelPlacementsUnavailable == true || items.isEmpty { Text("投稿先を取得できませんでした。") }
+            if current.channelPlacementsUnavailable == true || items.isEmpty { Text("投稿先を取得できませんでした。") }
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 VStack(alignment: .leading, spacing: 6) {
                     Text(item.name ?? item.channelId)
@@ -82,11 +84,10 @@ struct NativePlacementManagement: View {
             }
             if request.busy { ProgressView() }
             if let error = request.error { Text(error).foregroundStyle(.secondary) }
-            Button("Web版でノートを確認") { web = true }
+            Button("Web版でノートを確認") { openURL.openWeb(note.localNoteURL(origin: session.origin), on: session.origin) }
         }
         .navigationTitle("投稿先の管理")
         .disabled(request.busy)
-        .sheet(isPresented: $web) { NativeNoteWebView(origin: session.origin, url: note.localNoteURL(origin: session.origin)) }
         .alert(item: $selection) { change in
             let confirm = {
                 guard let owner = session.accountID else { return }
@@ -94,7 +95,13 @@ struct NativePlacementManagement: View {
                     if await request.perform(session, { api in
                         try await api.changePlacement(change, noteID: note.id, owner: owner)
                         return true
-                    }) == true { session.refreshContent() }
+                    }) == true {
+                        let generation = session.revision
+                        let updated = await request.perform(session) { try await $0.note(note.id) }
+                        guard session.accepts(generation) else { return }
+                        if updated?.id == note.id { refreshed = updated }
+                        session.placementChanged(change, id: note.id, updated: updated)
+                    }
                 }
             }
             if change.retry {

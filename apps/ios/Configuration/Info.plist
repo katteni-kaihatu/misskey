@@ -4,6 +4,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <plist version="1.0">
 <dict>
+    <key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key><true/>
     <key>UTExportedTypeDeclarations</key>
     <array><dict>
         <key>UTTypeIdentifier</key><string>dev.gridspace.ios.channel-tab</string>

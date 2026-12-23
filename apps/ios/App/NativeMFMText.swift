@@ -14,9 +14,11 @@ struct NativeMFMText: View {
     let authorHost: String?
     let emojis: [String: String]
     var linkPreviews: NativeLinkPreviewStore? = nil
+    var openDetail: (() -> Void)? = nil
     let openLink: (URL) -> Void
     @State private var nodes: [MFMNode]?
     @State private var nodeKey: String?
+    @Environment(\.scenePhase) private var scene
     @Environment(\.nativeVisualMemory) private var visuals
     @Environment(\.nativeVisualGeneration) private var generation
     @State private var failed = false
@@ -31,8 +33,7 @@ struct NativeMFMText: View {
         VStack(alignment: .leading, spacing: 6) {
             if let nodes = parsed {
                 if nodes.allSatisfy({ ["text", "unicodeEmoji"].contains($0.type) }) {
-                    Text(verbatim: text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n"))
-                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    plainText
                 } else {
                     let renderer = NativeMFMRenderer(origin: origin, authorHost: authorHost, emojis: emojis,
                                                      fontSize: fontSize, revealed: nodeKey == key ? revealed : [])
@@ -61,10 +62,10 @@ struct NativeMFMText: View {
                 }
             } else if failed {
                 if text.contains("$[blur") { Text("本文を表示できません").foregroundStyle(.secondary) }
-                else { Text(verbatim: text).textSelection(.enabled) }
+                else { plainText }
             } else {
                 if text.contains("$[blur") { Text(" ").frame(maxWidth: .infinity, alignment: .leading) }
-                else { Text(verbatim: text).textSelection(.enabled) }
+                else { plainText }
             }
         }
         .contextMenu { Button("本文の原文をコピー") { UIPasteboard.general.string = text } }
@@ -80,11 +81,20 @@ struct NativeMFMText: View {
                 nodeKey = activeKey; visuals?.store(parsed, text: text)
             } catch { if !Task.isCancelled { failed = true } }
         }
+        .onChange(of: scene) { if $0 == .background, !revealed.isEmpty { revealed = [] } }
         .onDisappear { nodes = nil; rendering.clear() } // Parsed nodes return synchronously from the session cache.
     }
 
+    @ViewBuilder private var plainText: some View {
+        let value = Text(verbatim: text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n"))
+            .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+        if let openDetail {
+            value.contentShape(Rectangle()).onTapGesture(perform: openDetail)
+        } else { value }
+    }
+
     private func label(_ text: NSAttributedString) -> some View {
-        NativeMFMLabel(text: text, layoutRevision: layoutRevision, open: follow,
+        NativeMFMLabel(text: text, layoutRevision: layoutRevision, open: follow, openDetail: openDetail,
                        resized: { layoutRevision &+= 1 })
     }
 
@@ -372,6 +382,7 @@ private struct NativeMFMLabel: UIViewRepresentable {
     let text: NSAttributedString
     let layoutRevision: Int
     let open: (URL) -> Void
+    let openDetail: (() -> Void)?
     let resized: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -380,11 +391,16 @@ private struct NativeMFMLabel: UIViewRepresentable {
         view.isEditable = false; view.isSelectable = true; view.isScrollEnabled = false
         view.backgroundColor = .clear; view.textContainerInset = .zero; view.textContainer.lineFragmentPadding = 0
         view.dataDetectorTypes = []; view.delegate = context.coordinator
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapBody))
+        tap.cancelsTouchesInView = false
+        tap.delegate = context.coordinator
+        view.addGestureRecognizer(tap)
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return view
     }
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.open = open
+        context.coordinator.openDetail = openDetail
         guard context.coordinator.original?.isEqual(to: text) != true else { return }
         context.coordinator.task?.cancel()
         context.coordinator.original = text
@@ -418,14 +434,35 @@ private struct NativeMFMLabel: UIViewRepresentable {
         return uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
     }
     static func dismantleUIView(_ view: UITextView, coordinator: Coordinator) {
-        coordinator.task?.cancel(); coordinator.task = nil; coordinator.original = nil; coordinator.open = nil
+        coordinator.task?.cancel(); coordinator.task = nil; coordinator.original = nil; coordinator.open = nil; coordinator.openDetail = nil
         coordinator.generation = UUID(); view.attributedText = nil; view.accessibilityLabel = nil; view.delegate = nil
     }
-    @MainActor final class Coordinator: NSObject, UITextViewDelegate {
+    @MainActor final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
         var original: NSAttributedString?
         var task: Task<Void, Never>?
         var generation = UUID()
         var open: ((URL) -> Void)?
+        var openDetail: (() -> Void)?
+
+        @objc func tapBody() { openDetail?() }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard openDetail != nil, let view = gestureRecognizer.view as? UITextView,
+                  view.selectedRange.length == 0 else { return false }
+            // Leave links (including MFM reveal actions) to UITextView. TextKit
+            // returns the nearest glyph even in empty space after the last link.
+            let point = touch.location(in: view).applying(CGAffineTransform(
+                translationX: -view.textContainerInset.left, y: -view.textContainerInset.top))
+            let layout = view.layoutManager
+            let glyph = layout.glyphIndex(for: point, in: view.textContainer)
+            guard glyph < layout.numberOfGlyphs else { return true }
+            let index = layout.characterIndexForGlyph(at: glyph)
+            guard index < view.textStorage.length,
+                  view.textStorage.attribute(.link, at: index, effectiveRange: nil) != nil else { return true }
+            return !layout.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: view.textContainer)
+                .insetBy(dx: -4, dy: -4).contains(point)
+        }
+
         func textView(_ textView: UITextView, shouldInteractWith URL: URL, in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool {
             // Long-press previews must not make an automatic external request.
             if interaction == .invokeDefaultAction { open?(URL) }

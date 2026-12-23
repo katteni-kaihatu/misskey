@@ -33,7 +33,8 @@ struct NativePeerContent: View {
     let open: (ClientRoute) -> Void
     let revoked: () -> Void
     let update: (ClientPeerChannelNote) -> Void
-    @State private var showWeb = false
+    let openDetail: (() -> Void)?
+    @Environment(\.openURL) private var openURL
     @State private var showQuote = false
     @State private var showQuoteFiles = false
     @State private var showQuotePoll = false
@@ -48,7 +49,7 @@ struct NativePeerContent: View {
             } else if let quote = note.renote {
                 quoted(quote)
             } else if note.renoteId != nil {
-                Button("引用元をWeb版で確認") { showWeb = true }
+                Button("引用元をWeb版で確認") { openURL.openWeb(note.webURL(local: session.origin, channel: channel), on: session.origin) }
             }
             reference(note.gridspaceQuote)
             if !note.files.isEmpty { attachments(note.files, quoted: false) }
@@ -58,9 +59,6 @@ struct NativePeerContent: View {
         .environment(\.nativeVisualMemory, nil)
         .onChange(of: note.renote?.cw) { _ in resetQuote() }
         .onChange(of: note.renoteId) { _ in resetQuote() }
-        .sheet(isPresented: $showWeb) {
-            NativeNoteWebView(origin: session.origin, url: note.webURL(local: session.origin, channel: channel))
-        }
     }
 
     private func resetQuote() {
@@ -71,12 +69,12 @@ struct NativePeerContent: View {
 
     private func rendered(_ text: String, author: ClientPeerChannelNote.Author, emojis: [String: String]?) -> some View {
         NativeMFMText(text: text, origin: session.origin, authorHost: author.host, emojis: emojis ?? [:],
-                      linkPreviews: session.visuals.linkPreviews, openLink: { open(.link($0)) })
+                      linkPreviews: session.visuals.linkPreviews, openDetail: openDetail, openLink: { open(.link($0)) })
     }
 
     @ViewBuilder private func reference(_ value: String?) -> some View {
         if let value, !value.isEmpty {
-            NativeGridspaceQuotePreview(value: value, session: session, open: open, web: { showWeb = true })
+            NativeGridspaceQuotePreview(value: value, session: session, open: open, web: { openURL.openWeb(note.webURL(local: session.origin, channel: channel), on: session.origin) })
         }
     }
 
@@ -121,10 +119,10 @@ struct NativePeerContent: View {
                     ForEach(Array(files.enumerated()), id: \.element.id) { index, file in
                         Group {
                             if let source = NativePeerFile(note: note, channel: channel, origin: origin, quoted: quoted, fileID: file.id) {
-                                NativePeerFileCard(source: source, session: session, web: { showWeb = true }, revoked: revoked)
+                                NativePeerFileCard(source: source, session: session, web: { openURL.openWeb(note.webURL(local: session.origin, channel: channel), on: session.origin) }, revoked: revoked)
                                     .id([source.noteID, file.id, String(file.isSensitive), session.revision.uuidString])
                             } else {
-                                Button("添付をWeb版で確認") { showWeb = true }
+                                Button("添付をWeb版で確認") { openURL.openWeb(note.webURL(local: session.origin, channel: channel), on: session.origin) }
                             }
                         }
                         .frame(width: max(1, bounds.size.width * (files.count == 1 ? 1 : 0.88)), height: bounds.size.height - 8)
@@ -147,7 +145,7 @@ struct NativePeerContent: View {
         let target = NativePeerVoteTarget(note, channel: channel, origin: origin, quoted: quoted)
         return NativePeerPollView(initial: poll, target: target, author: quote?.author ?? note.author,
                                   emojis: quoted ? quote?.emojis : note.emojis,
-                                  session: session, open: open, web: { showWeb = true },
+                                  session: session, open: open, web: { openURL.openWeb(note.webURL(local: session.origin, channel: channel), on: session.origin) },
                                   update: { if !quoted { update($0) } })
             .id(target)
     }
@@ -276,9 +274,11 @@ private struct NativePeerMedia: View {
             .navigationTitle(source.file.name).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } } }
         }
-        .task { if source.isImage { await load() } }
+        .onChange(of: scenePhase) { if $0 == .background && source.isImage { clear() } }
+        .task(id: scenePhase == .background) {
+            if source.isImage && scenePhase != .background { await load() }
+        }
         .onChange(of: session.revision) { _ in close() }
-        .onChange(of: scenePhase) { if $0 != .active { close() } }
         .onDisappear { clear() }
     }
 
@@ -288,6 +288,7 @@ private struct NativePeerMedia: View {
         do {
             let value = try await source.image(api: session.api, preview: false)
             guard !Task.isCancelled, session.accepts(generation) else { return }
+            failed = false
             image = value
         } catch {
             guard !Task.isCancelled, session.accepts(generation) else { return }

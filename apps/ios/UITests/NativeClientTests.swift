@@ -6,6 +6,31 @@ import CryptoKit
 
 @MainActor
 final class NativeClientTests: XCTestCase {
+    func testTextGutterAndCustomEmojiBodyOpenTheRightNote() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--native-client-fixture", "--native-composer-fixture",
+                               "--native-reaction-sheet-fixture"]
+        app.launchEnvironment["GRIDSPACE_COMPOSER_TEST_STORE"] = UUID().uuidString
+        app.launchEnvironment["GRIDSPACE_FEED_TEST_STORE"] = UUID().uuidString
+        app.launch(); defer { app.terminate() }
+        let text = app.staticTexts["Short synthetic note"]
+        let bar = app.navigationBars["ノート"]
+        for gutter in [false, true] {
+            XCTAssertTrue(text.waitForExistence(timeout: 12))
+            if gutter {
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 32, dy: text.frame.midY)).tap()
+            } else { text.tap() }
+            XCTAssertTrue(app.staticTexts["native-note-time-detail:synthetic-reaction-sheet"].waitForExistence(timeout: 8))
+            bar.buttons.firstMatch.tap()
+            XCTAssertTrue(bar.waitForNonExistence(timeout: 5))
+        }
+        let rich = app.textViews.firstMatch
+        XCTAssertTrue(rich.waitForExistence(timeout: 8))
+        rich.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["native-note-time-detail:synthetic-reaction-sheet-second"].waitForExistence(timeout: 8))
+    }
+
     func testExternalLinkTapGoesDirectlyToOpenURL() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -20,6 +45,7 @@ final class NativeClientTests: XCTestCase {
         link.tap()
         XCTAssertTrue(opened.waitForExistence(timeout: 5))
         XCTAssertEqual(opened.label, "https://example.invalid/ios-test")
+        XCTAssertFalse(app.navigationBars["ノート"].exists)
         XCTAssertFalse(app.buttons["ブラウザで開く"].exists)
     }
 
@@ -54,7 +80,7 @@ final class NativeClientTests: XCTestCase {
         edit.element(boundBy: 1).tap()
         replace(app.textFields["native-attachment-name"].firstMatch, with: "native-second.txt")
         app.navigationBars["添付を編集"].buttons["完了"].tap()
-        app.navigationBars["投稿"].buttons["閉じる"].tap(); app.buttons["保存して閉じる"].tap()
+        app.navigationBars["投稿"].buttons["閉じる"].tap()
         app.terminate()
         let restartedAuthorization = try await PairedParityControl.perform("native-auth", environment: environment)
         environment["GRIDSPACE_PARITY_NATIVE_MIAUTH_SESSION"] = try XCTUnwrap(restartedAuthorization.session)
@@ -91,7 +117,7 @@ final class NativeClientTests: XCTestCase {
         await waitForBarToClose("ドライブから添付", app: app)
         XCTAssertTrue(app.staticTexts["native-first.txt"].waitForExistence(timeout: 10))
         app.navigationBars["投稿"].buttons["閉じる"].tap()
-        let discard = app.buttons["破棄して閉じる"]
+        let discard = app.buttons["破棄"]
         if !discard.waitForExistence(timeout: 5) { diagnose(app) }
         XCTAssertTrue(discard.exists); discard.tap()
         let final = try await PairedParityControl.perform("native-attachment-status", environment: environment)

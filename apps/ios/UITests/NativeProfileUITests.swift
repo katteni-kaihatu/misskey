@@ -43,18 +43,11 @@ final class NativeProfileUITests: XCTestCase {
         #endif
         XCTAssertTrue(element.exists && element.isHittable)
     }
-    private func confirm(_ title: String, app: XCUIApplication) {
-        if app.sheets.firstMatch.waitForExistence(timeout: 2) { app.sheets.firstMatch.buttons[title].tap() }
-        else {
-            let choices = app.buttons.matching(NSPredicate(format: "label == %@", title))
-            XCTAssertGreaterThan(choices.count, 0); choices.element(boundBy: choices.count - 1).tap()
-        }
-    }
     private func relationship(_ text: String, app: XCUIApplication) async {
         let action = app.buttons["native-profile-follow-action"]
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in action.exists && action.label.contains(text) && action.isEnabled }, object: app)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in action.exists && action.label == text && action.isEnabled }, object: app)
         await fulfillment(of: [ready], timeout: 20)
-        XCTAssertTrue(action.label.contains(text))
+        XCTAssertEqual(action.label, text)
     }
     func testPostsRepliesMediaAndNotePaginationRemainNative() async throws {
         let (app, fixture, _) = try await start(); defer { app.terminate() }
@@ -79,8 +72,8 @@ final class NativeProfileUITests: XCTestCase {
         let (app, fixture, environment) = try await start(); defer { app.terminate() }
         open("public", id: try XCTUnwrap(fixture.profilePublicID), tag: try XCTUnwrap(fixture.profileTag), app: app)
         let action = app.buttons["native-profile-follow-action"]
-        reveal(action, app: app); action.tap(); confirm("フォロー", app: app)
-        await relationship("解除", app: app)
+        reveal(action, app: app); action.tap()
+        await relationship("フォロー中 · 解除", app: app)
         var state = try await PairedParityControl.perform("native-profile-status", environment: environment)
         XCTAssertEqual(state.profileFollowing, true); XCTAssertEqual(state.profilePending, false)
         app.buttons["native-profile-followers"].tap()
@@ -91,8 +84,8 @@ final class NativeProfileUITests: XCTestCase {
         XCTAssertTrue(app.segmentedControls["native-profile-filter"].waitForExistence(timeout: 15))
         app.navigationBars.buttons["フォロワー"].firstMatch.tap()
         app.navigationBars.buttons["プロフィール"].firstMatch.tap()
-        await relationship("解除", app: app)
-        reveal(action, app: app); action.tap(); confirm("フォロー解除", app: app)
+        await relationship("フォロー中 · 解除", app: app)
+        reveal(action, app: app); action.tap()
         await relationship("フォロー", app: app)
         state = try await PairedParityControl.perform("native-profile-status", environment: environment)
         XCTAssertEqual(state.profileFollowing, false)
@@ -104,11 +97,11 @@ final class NativeProfileUITests: XCTestCase {
         let tag = try XCTUnwrap(fixture.profileTag)
         open("locked", id: try XCTUnwrap(fixture.profileLockedID), tag: tag, app: app)
         let action = app.buttons["native-profile-follow-action"]
-        reveal(action, app: app); action.tap(); confirm("フォロー申請", app: app)
-        await relationship("申請中", app: app)
+        reveal(action, app: app); action.tap()
+        await relationship("申請中 · 取り消し", app: app)
         var state = try await PairedParityControl.perform("native-profile-status", environment: environment)
         XCTAssertEqual(state.lockedFollowing, false); XCTAssertEqual(state.lockedPending, true)
-        action.tap(); confirm("申請を取り消す", app: app)
+        action.tap()
         await relationship("フォロー申請", app: app)
         state = try await PairedParityControl.perform("native-profile-status", environment: environment)
         XCTAssertEqual(state.lockedPending, false)

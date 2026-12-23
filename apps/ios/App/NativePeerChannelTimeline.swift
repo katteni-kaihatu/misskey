@@ -8,7 +8,8 @@ extension ClientPeerChannelNote {
     // Both servers allocate IDs independently. Never reuse a row (or its action
     // state) across origins, even when both notes share the same bare ID.
     var channelRowID: String {
-        ((try? ServerOrigin(origin).url.absoluteString) ?? origin) + "/notes/" + id
+        guard let server = try? ServerOrigin(origin) else { return origin + "/notes/" + id }
+        return server.url.appendingPathComponent("notes").appendingPathComponent(id).absoluteString
     }
 
     func isLocalPlacement(in channelID: String, on peer: ServerOrigin, local: ServerOrigin) -> Bool {
@@ -35,7 +36,15 @@ final class NativePeerChannelModel: ObservableObject {
     private(set) var generation: UUID?
     private(set) var cursor: String?
     private var requestID = UUID()
-    func clear() { requestID = UUID(); notes = []; cursor = nil; loading = false; error = nil; hasMore = false; needsLogin = false; generation = nil }
+    var readingAnchor: String?
+    func suspend() { requestID = UUID(); loading = false }
+    func clear() { readingAnchor = nil; requestID = UUID(); notes = []; cursor = nil; loading = false; error = nil; hasMore = false; needsLogin = false; generation = nil }
+    func remove(_ rowID: String) {
+        guard notes.contains(where: { $0.channelRowID == rowID }) else { return }
+        suspend()
+        notes.removeAll { $0.channelRowID == rowID }
+        if readingAnchor == rowID { readingAnchor = nil }
+    }
     func update(_ note: ClientPeerChannelNote) {
         guard let index = notes.firstIndex(where: { $0.channelRowID == note.channelRowID }) else { return }
         notes[index] = note
@@ -45,7 +54,7 @@ final class NativePeerChannelModel: ObservableObject {
               preloader: NativeFeedPreloader? = nil, accepts: () -> Bool) async {
         guard !loading, accepts(), !Task.isCancelled, reset || hasMore else { return }
         let request = UUID(); requestID = request; loading = true; error = nil
-        if reset { notes = []; cursor = nil; hasMore = false }
+        if reset { readingAnchor = nil; notes = []; cursor = nil; hasMore = false }
         defer { if requestID == request { loading = false } }
         do {
             let previous = reset ? [] : try await validated(id: id, origin: origin, api: api)
@@ -117,6 +126,7 @@ final class NativePeerChannelModel: ObservableObject {
         error = "連携先の閲覧権限を再確認してください。"
     }
     private func fail(_ error: Error) {
+        readingAnchor = nil
         notes = []; cursor = nil; hasMore = false
         needsLogin = error as? ClientAPIError == .notAuthenticated
         if case ClientAPIError.rejected(let status, let code) = error { needsLogin = status == 401 || (status == 403 && code == "PERMISSION_DENIED") }
@@ -140,29 +150,42 @@ struct NativePeerChannelTimeline: View {
     let open: (ClientRoute) -> Void
     let isSelected: Bool
     let scrollRequest: NativeTimelineScrollRequest?
-    @StateObject private var model = NativePeerChannelModel()
+    @ObservedObject var model: NativePeerChannelModel
+    @State private var validated = false
+    @State private var restoreAnchor = true
+    @Environment(\.scenePhase) private var scene
     @State private var atTop = true
     @State private var handledTopRequest: UUID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var visible: Bool { isSelected && session.active && model.generation == session.revision }
+    private var masked: Bool { session.signedIn && !model.notes.isEmpty && !visible }
+    private var current: Bool { session.active && model.generation == session.revision }
+    private var visible: Bool { isSelected && current && validated }
     var body: some View {
         ScrollViewReader { proxy in
         List {
             if !session.signedIn {
                 Button("ログインしてチャンネルを読む") { Task { await session.signIn() } }
-            } else if visible {
+            } else if current {
                 NativeTimelinePosition(generation: session.revision) { atTop = $0 }.frame(height: 1)
                     .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).id("native-peer-head").accessibilityHidden(true)
                 ForEach(model.notes, id: \.channelRowID) { note in
-                    if (try? ServerOrigin(note.origin)) == session.origin {
-                        NativeLocalPlacementRow(entry: note, channelID: channelID, peerOrigin: peerOrigin,
-                                                session: session, open: open)
-                    } else if let peer = try? ServerOrigin(peerOrigin) {
-                        NativePeerChannelRow(envelope: NativePeerSource(note: note, channel: channelID, peer: peer, local: session.origin, name: channelName),
-                                             session: session, open: open, update: model.update, revoked: model.revoke) {
-                            let generation = session.revision
-                            Task { await model.refreshHead(id: channelID, origin: peerOrigin, api: session.api, accepts: { session.accepts(generation) && isSelected }) }
+                    Group {
+                        if (try? ServerOrigin(note.origin)) == session.origin {
+                            NativeLocalPlacementRow(entry: note, channelID: channelID, peerOrigin: peerOrigin,
+                                                    session: session, open: open)
+                        } else if let peer = try? ServerOrigin(peerOrigin) {
+                            NativePeerChannelRow(envelope: NativePeerSource(note: note, channel: channelID, peer: peer, local: session.origin, name: channelName),
+                                                 session: session, open: open, update: model.update, revoked: model.revoke) {
+                                let generation = session.revision
+                                Task { await model.refreshHead(id: channelID, origin: peerOrigin, api: session.api, accepts: { session.accepts(generation) && isSelected }) }
+                            }
                         }
+                    }
+                    .onGeometryChange(for: Bool.self) { geometry in
+                        let frame = geometry.frame(in: .named("peer-list"))
+                        return frame.minY <= 2 && frame.maxY > 2
+                    } action: { first in
+                        if first && visible { model.readingAnchor = note.channelRowID }
                     }
                 }
                 if let error = model.error {
@@ -179,28 +202,46 @@ struct NativePeerChannelTimeline: View {
                 }
             }
         }
+        .coordinateSpace(name: "peer-list")
         .listStyle(.plain)
+        .opacity(masked ? 0 : 1)
+        .allowsHitTesting(!masked)
+        .overlay { if masked && isSelected { ProgressView() } }
         .environment(\.defaultMinListRowHeight, 1)
         // The horizontal pager extends below the custom navigation bar.
         // Keep the last row and pagination indicator above that overlay.
         .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 50) }
-        .modifier(NativeTimelineAutoplay(active: visible))
-        .accessibilityIdentifier("native-peer-channel-timeline").accessibilityHidden(!isSelected)
+        .modifier(NativeTimelineAutoplay(active: isSelected && current))
+        .accessibilityIdentifier("native-peer-channel-timeline").accessibilityHidden(!isSelected || masked)
         .refreshable { await load(reset: true) }
         .onChange(of: model.headRevision) { _ in if atTop { proxy.scrollTo("native-peer-head", anchor: .top) } }
         .task(id: (scrollRequest?.id.uuidString ?? "") + String(isSelected)) {
             let feed = ClientFeedTab.peerChannel(origin: peerOrigin, id: channelID, name: "")
-            guard visible, let request = scrollRequest, request.feedID == feed.id,
+            guard isSelected, session.active, let request = scrollRequest, request.feedID == feed.id,
                   handledTopRequest != request.id else { return }
             handledTopRequest = request.id
+            restoreAnchor = false
+            model.readingAnchor = nil
             proxy.returnToTimelineHead("native-peer-head", reduceMotion: reduceMotion)
         }
-        .task(id: session.revision.uuidString + String(isSelected)) {
+        .task(id: session.revision.uuidString + String(isSelected && scene != .background)) {
             let generation = session.revision
-            guard !Task.isCancelled, isSelected, session.accepts(generation), session.signedIn else { return }
+            guard !Task.isCancelled, isSelected, scene != .background, session.accepts(generation), session.signedIn else { return }
             model.activate(generation)
-            await model.load(id: channelID, origin: peerOrigin, reset: true, api: session.api,
-                             preloader: session.preloader, accepts: { session.accepts(generation) })
+            model.suspend()
+            if model.notes.isEmpty {
+                await model.load(id: channelID, origin: peerOrigin, reset: true, api: session.api,
+                                 preloader: session.preloader, accepts: { session.accepts(generation) })
+            } else {
+                // Validate retained rows in place so paging and the scroll anchor survive.
+                await model.revalidate(id: channelID, origin: peerOrigin, api: session.api, accepts: { session.accepts(generation) })
+            }
+            guard !Task.isCancelled, session.accepts(generation) else { return }
+            if restoreAnchor, let anchor = model.readingAnchor, model.notes.contains(where: { $0.channelRowID == anchor }) {
+                proxy.scrollTo(anchor, anchor: .top)
+            }
+            restoreAnchor = false
+            validated = true
             do {
                 while !Task.isCancelled && session.accepts(generation) {
                     try await Task.sleep(nanoseconds: 15_000_000_000)
@@ -214,9 +255,13 @@ struct NativePeerChannelTimeline: View {
         }
         .onChange(of: session.revision) { value in model.activate(value) }
         .onChange(of: session.active) { active in if !active { model.clear() } }
-        .onChange(of: isSelected) { selected in if !selected { model.clear() } }
-        .onDisappear { model.clear() }
+        .onChange(of: isSelected && scene != .background) { present in if !present { suspend() } }
+        .onDisappear { suspend() }
         }
+    }
+    private func suspend() {
+        validated = false
+        model.suspend()
     }
     private func load(reset: Bool) async {
         let generation = session.revision
@@ -284,6 +329,8 @@ struct NativePeerChannelRow: View {
     var inThread = false
     var detailed = false
     @State private var expanded = false
+    @Environment(\.openURL) private var openURL
+    private func openWeb() { openURL.openWeb(source.url, on: session.origin) }
     @State private var intent: NativePeerIntent?
     @State private var channelIntent: NativePeerIntent?
     @State private var external = false
@@ -293,17 +340,29 @@ struct NativePeerChannelRow: View {
     @State private var deleteRequest = UUID()
     @State private var thread = false
     @State private var resolving = false
-    @State private var resolveFailed = false
+    @State private var retryRoute: ((String) -> ClientRoute)?
+    private var webReply: Bool { !source.canPost || (!source.isPublicCopy && !source.needsDelegation) }
+    private var nativeThread: Bool { source.local == session.origin && NativePeerThreadQuery(source, older: false) != nil }
+    private var detailAction: (() -> Void)? {
+        guard !detailed, !resolving else { return nil }
+        return {
+            if nativeThread { thread = true }
+            else if source.isPublicCopy { resolveOriginal { .note($0) } }
+            else { openWeb() }
+        }
+    }
     private var note: ClientPeerChannelNote { source.note }
     private var origin: String { source.peer.url.absoluteString }
     @State private var revealed = false
 
     var body: some View {
-        switch NativeNoteMute.match(envelope.note, account: session.user, local: session.origin) {
-        case .hard: EmptyView()
-        case .soft where !revealed:
-            Button("ミュートしたノートを表示") { revealed = true }
-        default: content
+        if !session.removedPeerNotes.contains(envelope.note.channelRowID), !session.removedPeerNotes.contains(note.channelRowID) {
+            switch NativeNoteMute.match(envelope.note, account: session.user, local: session.origin) {
+            case .hard: EmptyView()
+            case .soft where !revealed:
+                Button("ミュートしたノートを表示") { revealed = true }
+            default: content
+            }
         }
     }
 
@@ -327,27 +386,35 @@ struct NativePeerChannelRow: View {
             }
             if let value = note.renoteReference {
                 NativeGridspaceQuotePreview(value: value, session: session, open: open,
-                                            web: { intent = .web }, fullNote: true)
+                                            web: openWeb, fullNote: true)
             } else {
                 article(showChannel: !isRenote)
+            }
+            if let retryRoute {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("元ノートを読み込めませんでした").foregroundStyle(.secondary)
+                    HStack(spacing: 18) {
+                        Button("再試行") { resolveOriginal(retryRoute) }.disabled(resolving)
+                        Button(action: openWeb) { Label("Web版で開く", systemImage: "arrow.up.right") }
+                    }.buttonStyle(.borderless)
+                }.font(.subheadline)
             }
             if deleteFailed {
                 Label("削除を確認できませんでした", systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 4, trailing: 12))
+        .padding(EdgeInsets(top: 10, leading: 12, bottom: 4, trailing: 12))
+        .nativeNoteBackground(detailAction)
+        .listRowInsets(EdgeInsets())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("native-peer-note:" + note.id)
         .onChange(of: envelope.note.renote.map(ObjectIdentifier.init)) { _ in liveOriginal = nil }
         .onChange(of: note.cw) { _ in expanded = false }
-        .sheet(item: $intent) { action in
-            if action == .web { NativeNoteWebView(origin: source.local, url: source.url) }
-            else {
-                NativePeerPostView(source: source, intent: action, external: external, session: session, generation: session.revision, posted: posted)
-            }
+        .sheet(item: $intent, onDismiss: session.finishDraft) { action in
+            NativePeerPostView(source: source, intent: action, external: external, session: session, generation: session.revision, posted: posted)
         }
-        .sheet(item: $channelIntent) { action in
+        .sheet(item: $channelIntent, onDismiss: session.finishDraft) { action in
             NativePeerChannelRenoteView(source: source, intent: action, session: session, generation: session.revision, posted: posted)
         }
         .sheet(isPresented: $thread) { NativePeerThreadView(source: source, session: session, open: open, revoked: revoked) }
@@ -362,15 +429,12 @@ struct NativePeerChannelRow: View {
                     guard session.accepts(generation) else { return }
                     do {
                         try await api.deletePeerPost(envelope, owner: owner, id: deleteRequest)
-                        if session.accepts(generation) { session.refreshContent() }
+                        if session.accepts(generation) { session.removePeerRow(envelope.note.channelRowID) }
                     } catch { if session.accepts(generation) { deleteFailed = true } }
                 }
             }
         }
-        .alert("元ノートを確認できませんでした", isPresented: $resolveFailed) {
-            Button("Web版で確認") { intent = .web }
-            Button("閉じる", role: .cancel) {}
-        } message: { Text("連携先のノートをWeb版で開いて操作できます。") }
+        .onChange(of: note.channelRowID) { _ in retryRoute = nil }
     }
 
     private func article(showChannel: Bool) -> some View {
@@ -392,7 +456,7 @@ struct NativePeerChannelRow: View {
                 }
                 if let cw = note.cw { Text(cw); Button(expanded ? "閉じる" : "内容を表示") { expanded.toggle() }.buttonStyle(.borderless) }
                 if note.cw == nil || expanded {
-                    NativePeerContent(note: note, channel: source.channel, origin: origin, session: session, open: open, revoked: revoked, update: apply)
+                    NativePeerContent(note: note, channel: source.channel, origin: origin, session: session, open: open, revoked: revoked, update: apply, openDetail: detailAction)
                 }
                 if detailed, let created { NativeTime(created, mode: .detail).font(.caption) }
                 // When only a read-only snapshot is available, don't send the
@@ -407,8 +471,8 @@ struct NativePeerChannelRow: View {
 
     private func actions(_ reacting: Bool, react: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
-            Button { begin(.reply) } label: { NativeNoteActionLabel(symbol: "arrowshape.turn.up.left") }
-                .accessibilityLabel("返信").accessibilityIdentifier("native-peer-reply:" + note.id)
+            Button { begin(.reply) } label: { NativeNoteActionLabel(symbol: "arrowshape.turn.up.left", web: webReply) }
+                .accessibilityLabel(webReply ? "Web版で返信" : "返信").accessibilityIdentifier("native-peer-reply:" + note.id)
             Menu {
                 if source.canRenote && (source.original || source.reference != nil) {
                     Button { session.quickRenote(.peer(source), posted: posted, resume: { begin(.renote) }) } label: {
@@ -424,7 +488,7 @@ struct NativePeerChannelRow: View {
                     Button("通常の投稿先へリノート") { begin(.renote, outside: true) }
                     Button("通常の投稿先へ引用リノート") { begin(.quote, outside: true) }
                 }
-                Button("Web版で確認") { intent = .web }
+                Button("Web版で確認", action: openWeb)
             } label: { NativeNoteActionLabel(symbol: "repeat") }
                 .accessibilityLabel("リノート・引用").accessibilityIdentifier("native-peer-renote:" + note.id)
             Button(action: react) {
@@ -439,7 +503,10 @@ struct NativePeerChannelRow: View {
 
     private var noteMenu: some View {
         Menu {
-            if !inThread { Button("会話とノートの詳細") { thread = true } }
+            if !inThread {
+                if nativeThread { Button("会話とノートの詳細") { thread = true } }
+                else { Button(action: openWeb) { Label("Web版で会話とノートの詳細", systemImage: "arrow.up.right") } }
+            }
             if source.isPublicCopy {
                 Button("ぐりすぺで元ノートを開く") { resolveOriginal { .note($0) } }
             }
@@ -449,7 +516,7 @@ struct NativePeerChannelRow: View {
                     UIPasteboard.general.setItems([["public.utf8-plain-text": text]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(60)])
                 } }
             ShareLink(item: source.url)
-            Button("Web版で操作") { intent = .web }
+            Button("Web版で操作", action: openWeb)
             if envelope.canDelete(owner: session.accountID) {
                 Button(note.id == envelope.note.id ? "自分の投稿を削除" : "自分のリノートを取り消す", role: .destructive) { confirmDelete = true }
             }
@@ -458,11 +525,11 @@ struct NativePeerChannelRow: View {
     }
 
     private func begin(_ action: NativePeerIntent, outside: Bool = false) {
-        guard source.canPost else { intent = .web; return }
+        guard source.canPost else { openWeb(); return }
         external = outside
         if source.isPublicCopy && (outside || action == .reply) {
             resolveOriginal { action == .reply ? .reply($0) : .renote($0) }
-        } else if action == .reply && !source.needsDelegation { intent = .web }
+        } else if action == .reply && webReply { openWeb() }
         else { intent = action }
     }
 
@@ -477,8 +544,11 @@ struct NativePeerChannelRow: View {
             do {
                 let id = try await api.resolvePeer(selected)
                 guard session.accepts(generation), note.id == selected.note.id, note.uri == selected.note.uri else { return }
+                retryRoute = nil
                 open(route(id))
-            } catch { if session.accepts(generation) { resolveFailed = true } }
+            } catch {
+                if session.accepts(generation), note.id == selected.note.id, note.uri == selected.note.uri { retryRoute = route }
+            }
         }
     }
 }

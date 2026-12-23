@@ -31,6 +31,8 @@ struct NativeComposerView: View {
     @State private var confirmsRedraft = false
     @Environment(\.dismiss) private var dismiss
     @StateObject private var attachments = NativeAttachments(files: NativeAttachmentFiles(testing: AppSession.isTesting))
+    @State private var photoPanel = false
+    @FocusState private var editingCW: Bool
     @State private var camera = false
     @State private var picker: NativeAttachmentPickerKind?
     @State private var editingAttachment: NativeAttachmentDraft?
@@ -52,7 +54,12 @@ struct NativeComposerView: View {
     @State private var sending = false
     @State private var uncertain = false
     @State private var error: String?
-    @State private var confirmsClose = false
+    @State private var lastSaved: NativeDraft?
+    private var draft: NativeDraft {
+        NativeDraft(text: text, cw: cw, useCW: useCW, visibility: visibility,
+                    outcomeUnknown: uncertain || sending, attachments: attachments.entries,
+                    destinations: destinations, requestID: pendingPostID, options: options)
+    }
     @State private var replyTarget: ClientNote?
     @State private var preparingReply = false
     @State private var draftOwner: String?
@@ -104,7 +111,7 @@ struct NativeComposerView: View {
         return nil
     }
     private var canSend: Bool {
-        guard settingsIssue == nil, destinations.issue(visibility: visibility) == nil, !busy, !uncertain, !preparingReply,
+        guard !photoPanel, settingsIssue == nil, destinations.issue(visibility: visibility) == nil, !busy, !uncertain, !preparingReply,
               !attachments.entries.contains(where: \.outcomeUnknown), targetID == nil || replyTarget != nil,
               allowedVisibilities.contains(visibility), session.signedIn, let id = session.user?.id, id == draftOwner else { return false }
         return renoteId != nil || !options.content(text).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
@@ -224,7 +231,7 @@ struct NativeComposerView: View {
                     if useCW {
                         HStack(alignment: .top) {
                             Image(systemName: "eye.slash").foregroundStyle(ClientStyle.accent).padding(.top, 12)
-                            TextField("内容の警告", text: $cw, axis: .vertical)
+                            TextField("内容の警告", text: $cw, axis: .vertical).focused($editingCW)
                                 .padding(.vertical, 10).accessibilityIdentifier("native-compose-cw").disabled(busy || uncertain)
                             Button { useCW = false } label: { Image(systemName: "xmark.circle.fill") }
                                 .accessibilityLabel("内容の警告を外す").padding(.top, 12).disabled(busy || uncertain)
@@ -254,14 +261,29 @@ struct NativeComposerView: View {
             }.padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 28)
         }
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom, spacing: 0) { composerTools }
+        .safeAreaInset(edge: .bottom, spacing: 0) { if !photoPanel { composerTools } }
+        .modifier(NativePhotoSheet(presented: $photoPanel, limit: 16 - attachments.entries.count, albums: {
+            if session.active, !busy, !uncertain { picker = .photos }
+        }) { sources in
+            guard !busy, !uncertain, session.active, let owner = draftOwner, session.user?.id == owner else { return }
+            attachments.importPhotos(sources, maximum: maximumFileBytes, persist: saveDraft)
+        })
+        .animation(.easeInOut(duration: 0.25), value: photoPanel)
         .background(Color(uiColor: .systemBackground))
         .disabled(sending || !session.active || unreadableDraft || (redraft != nil && draftOwner == nil))
         .navigationTitle(renoteId != nil ? "リノート・引用" : replyId == nil ? "投稿" : "返信")
         .navigationBarTitleDisplayMode(.inline)
-        .interactiveDismissDisabled(busy || hasDraft)
+        .interactiveDismissDisabled(busy || unreadableDraft || (hasDraft && lastSaved != draft))
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("閉じる") { if !hasDraft || draftOwner == nil { dismiss() } else { confirmsClose = true } }.disabled(busy) }
+            ToolbarItem(placement: .cancellationAction) {
+                Button("閉じる") {
+                    if hasDraft, draftOwner != nil {
+                        saveDraft()
+                        guard !unreadableDraft, lastSaved == draft else { return }
+                    }
+                    dismiss()
+                }.disabled(busy)
+            }
             ToolbarItem(placement: .confirmationAction) { Button(sending || checkingFiles ? "送信中…" : options.scheduledAt == nil ? "投稿" : "予約") {
                 textState.view?.resignFirstResponder()
                 let lease = editLease
@@ -282,11 +304,6 @@ struct NativeComposerView: View {
         }
         .onChange(of: options) { _ in saveDraft() }
         .onChange(of: uncertain) { _ in saveDraft() }
-        .confirmationDialog("下書きの保存", isPresented: $confirmsClose, titleVisibility: .visible) {
-            Button("保存して閉じる") { saveDraft(); dismiss() }
-            Button("破棄して閉じる", role: .destructive) { removeDraft(); dismiss() }
-            Button("編集を続ける", role: .cancel) {}
-        }
         .confirmationDialog("同じ投稿が送信済みでないことを確認しましたか？", isPresented: $confirmsRetry, titleVisibility: .visible) {
             Button("未投稿を確認した") { pendingPostID = nil; uncertain = false; error = nil }
             Button("戻る", role: .cancel) {}
@@ -337,7 +354,11 @@ struct NativeComposerView: View {
         VStack(spacing: 0) {
             Divider()
             HStack(spacing: 6) {
-                Button { textState.view?.resignFirstResponder(); picker = .photos } label: { Image(systemName: "photo") }
+                Button {
+                    editingCW = false
+                    textState.view?.resignFirstResponder()
+                    photoPanel = true
+                } label: { Image(systemName: "photo") }
                     .accessibilityLabel("写真・動画を選ぶ").accessibilityIdentifier("native-compose-photos")
                     .disabled(busy || uncertain || attachments.entries.count >= 16)
                 Button {
@@ -422,7 +443,7 @@ struct NativeComposerView: View {
             NativePhotoPicker(limit: 16 - attachments.entries.count) { providers in
                 picker = nil
                 guard session.active, session.user?.id == draftOwner else { return }
-                if !providers.isEmpty { attachments.importPhotos(providers, maximum: maximumFileBytes, persist: saveDraft) }
+                if !providers.isEmpty { attachments.importPhotos(providers.map(PhotoSource.provider), maximum: maximumFileBytes, persist: saveDraft) }
             }.presentationDetents([.large]).presentationDragIndicator(.visible)
         case .files:
             NativeFilePicker { urls in
@@ -457,12 +478,14 @@ struct NativeComposerView: View {
             confirmsRedraft = true
             return
         }
+        session.beginDraft()
         draftOwner = id
         guard let draft = drafts.read(origin: session.origin, account: id, reply: replyId, renote: renoteId) else {
             if drafts.contains(origin: session.origin, account: id, reply: replyId, renote: renoteId) { unreadableDraft = true }
             return
         }
         applyDraft(draft)
+        if hasDraft { saveDraft() }
     }
     private func applyDraft(_ draft: NativeDraft) {
         options = draft.options
@@ -475,13 +498,25 @@ struct NativeComposerView: View {
     }
     private func saveDraft() {
         guard let id = draftOwner, !unreadableDraft else { return }
-        if initialChannel != nil, !hasDraft, !sending {
+        session.editingDraft = nil
+        if !hasDraft, !sending {
+            lastSaved = nil
             drafts.remove(origin: session.origin, account: id, reply: replyId, renote: renoteId)
             return
         }
-        if !drafts.write(NativeDraft(text: text, cw: cw, useCW: useCW, visibility: visibility, outcomeUnknown: uncertain || sending, attachments: attachments.entries, destinations: destinations, requestID: pendingPostID, options: options), origin: session.origin, account: id, reply: replyId, renote: renoteId) { unreadableDraft = true }
+        let snapshot = draft
+        guard drafts.write(snapshot, origin: session.origin, account: id, reply: replyId, renote: renoteId) else {
+            lastSaved = nil
+            unreadableDraft = true
+            return
+        }
+        lastSaved = snapshot
+        session.editingDraft = NativeSavedDraft(store: drafts, origin: session.origin, owner: id,
+                                               reply: replyId, renote: renoteId, snapshot: snapshot)
     }
     private func removeDraft() {
+        session.editingDraft = nil
+        lastSaved = nil
         let ids = attachments.entries.map(\.id)
         attachments.cancel(); attachments.entries = []
         Task { await attachments.files.remove(ids) }
@@ -513,13 +548,14 @@ struct NativeComposerView: View {
                   drafts.write(draft, origin: session.origin, account: id, reply: nil) else {
                 error = "元の投稿を安全に下書きへ移せないため、削除を中止しました。"; return
             }
-            draftOwner = id; applyDraft(draft)
+            session.beginDraft()
+            draftOwner = id; applyDraft(draft); saveDraft()
             do { try await session.api.deleteNote(fresh.id) }
             catch {
                 if session.accepts(generation) { self.error = "削除を確認できません。下書きは保存しました。投稿履歴で元のノートを確認してください。"; uncertain = true }
                 return
             }
-            if session.accepts(generation) { session.refreshContent() }
+            if session.accepts(generation) { session.removeNote(fresh.id) }
         } catch { if session.accepts(generation) { self.error = "元のノートを読み込めません。削除はしていません。" } }
     }
     private func prepareReply() async {
