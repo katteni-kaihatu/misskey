@@ -35,6 +35,31 @@ final class NativeFeedPreferencesTests: XCTestCase {
         XCTAssertEqual(model.visible(signedIn: false), [.timeline(.local)])
         model.replace((0..<20).map { .channel(id: "c\($0)", name: "Channel") })
         XCTAssertFalse(model.add(.timeline(.global))); XCTAssertEqual(model.tabs.count, 20)
+        let peer = ClientFeedTab.peerChannel(origin: "https://peer.example", id: "c2", name: "Remote")
+        XCTAssertFalse(model.toggleChannel(peer))
+        XCTAssertTrue(model.toggleChannel(.channel(id: "c1", name: "Renamed")))
+        XCTAssertTrue(model.toggleChannel(peer))
+        XCTAssertTrue(model.tabs.contains { $0.id == "channel:c2" })
+        XCTAssertTrue(model.toggleChannel(peer))
+        XCTAssertEqual(model.tabs.count, 19)
+        XCTAssertFalse(model.toggleChannel(.timeline(.global)))
+    }
+    func testMovingOnlyChannelsPreservesIDsAndPersistsTheNewOrder() throws {
+        let suite = "FeedPreferences." + UUID().uuidString, defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = NativeFeedStore(defaults: defaults), origin = try ServerOrigin("https://synthetic.example")
+        let model = NativeFeedPreferences(store: store)
+        model.activate(origin: origin, account: "first")
+        let local = ClientFeedTab.channel(id: "music", name: "音楽")
+        let peer = ClientFeedTab.peerChannel(origin: "https://peer.example/", id: "music", name: "音楽")
+        model.replace([.timeline(.home), .timeline(.local), local, peer])
+        model.moveChannel(peer.id, to: "local")
+        XCTAssertEqual(model.tabs, [.timeline(.home), peer, .timeline(.local), local])
+        model.moveChannel("home", to: peer.id)
+        model.moveChannel(local.id, to: "missing")
+        XCTAssertEqual(store.read(origin: origin, account: "first"), [.timeline(.home), peer, .timeline(.local), local])
+        model.moveChannel(peer.id, to: local.id)
+        XCTAssertEqual(store.read(origin: origin, account: "first"), [.timeline(.home), .timeline(.local), local, peer])
     }
     func testDamagedStoredDataRestoresDefaults() throws {
         let suite = "FeedPreferences." + UUID().uuidString, defaults = UserDefaults(suiteName: suite)!

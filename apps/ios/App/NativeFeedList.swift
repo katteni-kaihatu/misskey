@@ -9,7 +9,9 @@ struct NativeFeedList: View {
     @ObservedObject var session: NativeClientSession
     @ObservedObject var favorites: NativeChannelBrowserModel
     @ObservedObject var servers: NativeChannelBrowserModel
-    let tabs: [ClientFeedTab]
+    let preferences: NativeFeedPreferences
+    // Preserve row positions while multiple stars are changed in one presentation.
+    @State var openingTabs: [ClientFeedTab]
     let selected: String
     let choose: (ClientFeedTab) -> Void
     let close: () -> Void
@@ -50,7 +52,7 @@ struct NativeFeedList: View {
         }
         for choice in favorites.peerChannels { add(choice.tab, to: &result.favorites) }
         // Registered tabs stay available offline and appear first on each server.
-        for tab in tabs {
+        for tab in openingTabs {
             switch tab {
             case .timeline: add(tab, to: &result.timelines)
             case .channel: add(tab, to: &result.local)
@@ -133,13 +135,17 @@ struct NativeFeedList: View {
 
     @ViewBuilder private func sections(_ values: Groups) -> some View {
         if !values.favorites.isEmpty {
-            heading("お気に入り", icon: "star.fill")
+            heading("お気に入り", icon: "bookmark.fill")
             ForEach(values.favorites) { tab in row(tab, showServer: true).id(tab.id) }
         }
         if favorites.peerHasMore && !favorites.peerLoading {
             more("お気に入りをもっと見る") { await loadFavorites(peerOnly: true) }
         }
-        if favorites.error != nil || favorites.peerError != nil {
+        if favorites.peerNeedsLogin || directory.peerNeedsLogin {
+            Button("連携先を見るにはログインを更新") { Task { await session.signIn() } }
+                .frame(minHeight: 44).accessibilityIdentifier("native-peer-channel-login")
+        }
+        if favorites.error != nil || (favorites.peerError != nil && !favorites.peerNeedsLogin) {
             more("お気に入りを再読み込み") { await loadFavorites() }
         }
         if !session.signedIn && !values.timelines.isEmpty {
@@ -157,10 +163,10 @@ struct NativeFeedList: View {
     }
 
     @ViewBuilder private func server(_ choices: [ClientFeedTab], peer: Bool) -> some View {
-        let error = peer ? directory.peerError : directory.error
+        let error = peer ? (directory.peerNeedsLogin ? nil : directory.peerError) : directory.error
         let hasMore = peer ? directory.peerHasMore : directory.hasMore
         let expanded = peer ? peerExpanded : localExpanded
-        let registered = choices.prefix { choice in tabs.contains { $0.id == choice.id } }.count
+        let registered = choices.prefix { choice in openingTabs.contains { $0.id == choice.id } }.count
         let limit = expanded || !term.isEmpty ? choices.count : max(registered, 5)
         if !choices.isEmpty || error != nil || hasMore {
             heading(serverName(choices, peer: peer), icon: peer ? "link" : "server.rack")
@@ -185,7 +191,7 @@ struct NativeFeedList: View {
 
     private func heading(_ title: String, icon: String) -> some View {
         Label(title, systemImage: icon)
-            .font(.subheadline.weight(.semibold)).foregroundStyle(icon == "star.fill" ? Color.orange : Color.secondary)
+            .font(.subheadline.weight(.semibold)).foregroundStyle(icon == "bookmark.fill" ? Color.orange : Color.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 4)
     }
@@ -248,32 +254,37 @@ struct NativeFeedList: View {
 
     private func row(_ tab: ClientFeedTab, showServer: Bool = false) -> some View {
         let current = selected == tab.id
-        return Button { choose(tab) } label: {
-            HStack(spacing: 12) {
-                Image(systemName: symbol(tab)).frame(width: 24)
-                    .foregroundStyle(current ? ClientStyle.accent : Color.secondary)
-                VStack(alignment: .leading, spacing: 2) {
-                    if case .peerChannel(let origin, _, let name) = tab {
-                        Text(verbatim: name)
-                        if showServer {
-                            Text(verbatim: (try? ServerOrigin(origin).authority) ?? origin)
-                                .font(.caption).foregroundStyle(.secondary)
+        return HStack(spacing: 0) {
+            Button { choose(tab) } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: symbol(tab)).frame(width: 24)
+                        .foregroundStyle(current ? ClientStyle.accent : Color.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        if case .peerChannel(let origin, _, let name) = tab {
+                            Text(verbatim: name)
+                            if showServer {
+                                Text(verbatim: (try? ServerOrigin(origin).authority) ?? origin)
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        } else {
+                            Text(verbatim: tab.title)
                         }
-                    } else {
-                        Text(verbatim: tab.title)
                     }
+                    .font(.body.weight(current ? .semibold : .regular)).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    if current { Image(systemName: "checkmark").font(.body.bold()).foregroundStyle(ClientStyle.accent) }
                 }
-                .font(.body.weight(current ? .semibold : .regular)).multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                if current { Image(systemName: "checkmark").font(.body.bold()).foregroundStyle(ClientStyle.accent) }
+                .padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 46)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 46)
-            .background(current ? ClientStyle.accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 12))
-            .contentShape(Rectangle())
+            .buttonStyle(.plain).accessibilityLabel(tab.title)
+            .accessibilityAddTraits(current ? .isSelected : [])
+            .accessibilityIdentifier("native-feed-list-row:" + tab.id)
+            if tab.isChannel {
+                NativeChannelStar(tab: tab, preferences: preferences, session: session)
+            }
         }
-        .buttonStyle(.plain).accessibilityLabel(tab.title)
-        .accessibilityAddTraits(current ? .isSelected : [])
-        .accessibilityIdentifier("native-feed-list-row:" + tab.id)
+        .background(current ? ClientStyle.accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func symbol(_ tab: ClientFeedTab) -> String {

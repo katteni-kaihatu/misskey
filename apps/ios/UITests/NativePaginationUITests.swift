@@ -56,12 +56,14 @@ final class NativePaginationUITests: XCTestCase {
     }
     func testAddedLocalChannelAlsoLoadsOnScroll() {
         let app = start(); defer { app.terminate() }
-        app.buttons["native-feed-edit"].tap(); app.buttons["native-feed-add-channel"].tap()
-        let search = app.textFields["native-channel-search"]
+        app.buttons["native-feed-list-open"].tap()
+        let search = app.textFields["native-feed-list-search"]
         XCTAssertTrue(search.waitForExistence(timeout: 10)); search.tap(); search.typeText("music")
-        let add = app.buttons["native-channel-add:fixture-music"]
-        XCTAssertTrue(add.waitForExistence(timeout: 10)); add.tap()
-        app.buttons["native-feed-editor-done"].tap()
+        let star = app.buttons["native-channel-star:channel:fixture-music"]
+        XCTAssertTrue(star.waitForExistence(timeout: 10)); star.tap()
+        XCTAssertTrue(star.isSelected)
+        XCTAssertTrue(search.exists)
+        app.buttons["native-feed-list-row:channel:fixture-music"].tap()
         XCTAssertTrue(app.buttons["native-feed-tab:channel:fixture-music"].isSelected)
         XCTAssertTrue(app.staticTexts["Auto timeline row 0"].waitForExistence(timeout: 15))
         scroll(app.collectionViews["native-timeline"], to: app.staticTexts["Auto timeline row 30"])

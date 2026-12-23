@@ -54,21 +54,55 @@ final class NativeFeedTabsUITests: XCTestCase {
         XCTAssertFalse(search.exists)
     }
 
-    func testChannelSearchAdditionSwipeRefreshPersistenceReorderAndRemoval() async {
+    func testLongPressMovesTheSelectedChannelAndPersistsSwipeOrder() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--native-client-fixture", "--native-refresh-fixture"]
+        app.launchEnvironment["GRIDSPACE_FEED_TEST_STORE"] = UUID().uuidString
+        app.launch()
+        defer { app.terminate() }
+        let open = app.buttons["native-feed-list-open"]
+        XCTAssertTrue(open.waitForExistence(timeout: 15))
+        open.tap()
+        let first = app.buttons["native-channel-star:channel:fixture-channel-0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        first.tap()
+        app.buttons["native-channel-star:channel:fixture-channel-1"].tap()
+        app.buttons["native-feed-list-row:channel:fixture-channel-1"].tap()
+        let a = app.buttons["native-feed-tab:channel:fixture-channel-0"]
+        let b = app.buttons["native-feed-tab:channel:fixture-channel-1"]
+        XCTAssertTrue(b.waitForExistence(timeout: 8))
+        XCTAssertTrue(b.isSelected)
+        XCTAssertLessThan(a.frame.midX, b.frame.midX)
+        let center = CGVector(dx: 0.5, dy: 0.5)
+        b.coordinate(withNormalizedOffset: center).press(forDuration: 0.8,
+            thenDragTo: a.coordinate(withNormalizedOffset: center), withVelocity: .slow, thenHoldForDuration: 0.35)
+        XCTAssertLessThan(b.frame.midX, a.frame.midX)
+        XCTAssertTrue(b.isSelected)
+        XCTAssertFalse(app.textFields["native-feed-list-search"].exists)
+        app.collectionViews["native-timeline"].swipeLeft()
+        XCTAssertTrue(a.isSelected)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(a.waitForExistence(timeout: 15))
+        XCTAssertLessThan(b.frame.midX, a.frame.midX)
+    }
+
+    func testStarredChannelSupportsSwipingRefreshAndPersistentRemoval() async {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--native-client-fixture", "--native-refresh-fixture"]
         app.launchEnvironment["GRIDSPACE_FEED_TEST_STORE"] = UUID().uuidString
         app.launch(); defer { app.terminate() }
         XCTAssertTrue(app.staticTexts["Synthetic refresh batch 1"].waitForExistence(timeout: 20))
-        app.buttons["native-feed-edit"].tap()
-        XCTAssertTrue(app.buttons["native-feed-add-channel"].isEnabled)
-        app.buttons["native-feed-add-channel"].tap()
-        let search = app.textFields["native-channel-search"]
+        app.buttons["native-feed-list-open"].tap()
+        let search = app.textFields["native-feed-list-search"]
         XCTAssertTrue(search.waitForExistence(timeout: 10)); search.tap(); search.typeText("music")
-        let addButton = app.buttons["native-channel-add:fixture-music"]
-        XCTAssertTrue(addButton.waitForExistence(timeout: 10)); addButton.tap()
-        app.buttons["native-feed-editor-done"].tap()
+        let star = app.buttons["native-channel-star:channel:fixture-music"]
+        XCTAssertTrue(star.waitForExistence(timeout: 10)); star.tap()
+        XCTAssertTrue(star.isSelected)
+        XCTAssertTrue(search.exists)
+        app.buttons["native-feed-list-row:channel:fixture-music"].tap()
         let channel = app.buttons["native-feed-tab:channel:fixture-music"]
         XCTAssertTrue(channel.waitForExistence(timeout: 10)); XCTAssertTrue(channel.isSelected)
         XCTAssertTrue(app.staticTexts["Synthetic channel timeline batch 1"].waitForExistence(timeout: 15))
@@ -85,33 +119,20 @@ final class NativeFeedTabsUITests: XCTestCase {
             thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)))
         let refreshed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in channelTop.exists && channelTop.label != beforeRefresh }, object: nil)
         await fulfillment(of: [refreshed], timeout: 15)
-        app.buttons["native-feed-edit"].tap()
-        let channelRow = app.cells.containing(.any, identifier: "native-feed-editor:channel:fixture-music").firstMatch
-        let localRow = app.cells.containing(.any, identifier: "native-feed-editor:local").firstMatch
-        XCTAssertTrue(channelRow.waitForExistence(timeout: 10)); XCTAssertTrue(localRow.exists)
-        let handle = channelRow.buttons.matching(NSPredicate(format: "label CONTAINS 'Reorder' OR label CONTAINS '並べ替え'")).firstMatch
-        XCTAssertTrue(handle.exists)
-        handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.5,
-            thenDragTo: localRow.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.05)), withVelocity: .slow, thenHoldForDuration: 0.5)
-        let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in channelRow.frame.minY < localRow.frame.minY }, object: nil)
-        await fulfillment(of: [moved], timeout: 5)
-        app.buttons["native-feed-editor-done"].tap()
-        XCTAssertLessThan(channel.frame.minX, app.buttons["native-feed-tab:local"].frame.minX)
         app.terminate(); app.launch()
         XCTAssertTrue(channel.waitForExistence(timeout: 20))
         channel.tap()
         XCTAssertTrue(app.staticTexts["Synthetic channel timeline batch 1"].waitForExistence(timeout: 15))
-        XCTAssertLessThan(channel.frame.minX, app.buttons["native-feed-tab:local"].frame.minX)
-        app.buttons["native-feed-edit"].tap()
-        channelRow.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)).tap()
-        let delete = app.buttons.matching(NSPredicate(format: "label == 'Delete' OR label == '削除'")).firstMatch
-        let deletionReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !channelRow.exists || delete.exists }, object: nil)
-        await fulfillment(of: [deletionReady], timeout: 5)
-        if delete.exists { delete.tap() }
-        app.buttons["native-feed-editor-done"].tap()
-        let removed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !channel.exists }, object: nil)
-        await fulfillment(of: [removed], timeout: 10)
+        app.buttons["native-feed-list-open"].tap()
+        XCTAssertTrue(star.waitForExistence(timeout: 8))
+        XCTAssertTrue(star.isSelected)
+        star.tap()
+        XCTAssertFalse(star.isSelected)
+        app.buttons["native-feed-list-close"].tap()
+        XCTAssertTrue(channel.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["native-feed-tab:local"].isSelected)
         app.terminate(); app.launch()
-        XCTAssertTrue(app.buttons["native-feed-tab:local"].waitForExistence(timeout: 20)); XCTAssertFalse(channel.exists)
+        XCTAssertTrue(app.buttons["native-feed-tab:local"].waitForExistence(timeout: 15))
+        XCTAssertFalse(channel.exists)
     }
 }

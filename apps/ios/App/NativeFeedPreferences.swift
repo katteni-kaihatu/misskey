@@ -58,8 +58,66 @@ final class NativeFeedPreferences: ObservableObject {
         guard scope != nil, tabs.count < 20, ClientFeedTab.normalized([tab]).first?.id == tab.id, !tabs.contains(where: { $0.id == tab.id }) else { return false }
         replace(tabs + [tab]); return true
     }
+    func toggleChannel(_ tab: ClientFeedTab) -> Bool {
+        guard tab.isChannel, scope != nil else { return false }
+        if tabs.contains(where: { $0.id == tab.id }) {
+            replace(tabs.filter { $0.id != tab.id })
+            return true
+        }
+        return add(tab)
+    }
+    func moveChannel(_ id: String, to target: String) {
+        let updated = tabs.movingChannel(id, to: target)
+        if updated != tabs { replace(updated) }
+    }
     func visible(signedIn: Bool) -> [ClientFeedTab] {
         let values = tabs.filter { signedIn || $0 != .timeline(.home) }
         return values.isEmpty ? [.timeline(.local)] : values
+    }
+}
+
+extension Array where Element == ClientFeedTab {
+    /// The destination is a slot in the original ordering, in either direction.
+    func movingChannel(_ id: String, to target: String) -> Self {
+        guard id != target, let from = firstIndex(where: { $0.id == id }), self[from].isChannel,
+              let to = firstIndex(where: { $0.id == target }) else { return self }
+        var result = self
+        result.insert(result.remove(at: from), at: to)
+        return result
+    }
+}
+
+extension ClientFeedTab {
+    var isChannel: Bool {
+        switch self {
+        case .channel, .peerChannel: true
+        case .timeline: false
+        }
+    }
+}
+
+struct NativeChannelStar: View {
+    let tab: ClientFeedTab
+    @ObservedObject var preferences: NativeFeedPreferences
+    let session: NativeClientSession
+
+    var body: some View {
+        let saved = preferences.tabs.contains { $0.id == tab.id }
+        Button {
+            preferences.activate(origin: session.origin, account: session.accountID)
+            if !preferences.toggleChannel(tab) {
+                session.message = "タブは20個までです。ほかのチャンネルの星を外すと追加できます。"
+            }
+        } label: {
+            Image(systemName: saved ? "star.fill" : "star")
+                .font(.body.weight(.medium))
+                .foregroundStyle(saved ? Color.orange : Color.secondary)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(session.signedIn && session.accountID == nil)
+        .accessibilityLabel(tab.title + (saved ? "をタブから外す" : "をタブに追加"))
+        .accessibilityAddTraits(saved ? .isSelected : [])
+        .accessibilityIdentifier("native-channel-star:" + tab.id)
     }
 }

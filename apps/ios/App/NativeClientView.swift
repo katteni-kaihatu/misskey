@@ -7,6 +7,7 @@ import ImageIO
 
 struct NativeClientView: View {
     @StateObject private var session: NativeClientSession
+    @StateObject private var preferences = NativeFeedPreferences(store: .current())
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @State private var sheet: ClientSheet?
@@ -48,6 +49,7 @@ struct NativeClientView: View {
             .overlay { authenticationCover }
             .sheet(item: $sheet, content: sheetContent)
             .task { await session.restore() }
+            .task(id: session.accountID) { preferences.activate(origin: session.origin, account: session.accountID) }
             .onChange(of: session.accountID) { id in
                 // Initial restoration identifies the current session. Treating
                 // it as an account switch can close the first composer just
@@ -144,7 +146,7 @@ struct NativeClientView: View {
 
     private var timelineStack: some View {
         NavigationStack(path: $timelinePath) {
-            NativeTimelineView(session: session, kind: $timelineFeed, scrollRequest: $timelineTopRequest,
+            NativeTimelineView(session: session, preferences: preferences, kind: $timelineFeed, scrollRequest: $timelineTopRequest,
                                showingFeedList: $showingFeedList, isActive: selectedTab == .timeline, open: open)
                 .navigationDestination(for: ClientDestination.self, destination: destination)
                 .navigationTitle("ぐりすぺ")
@@ -230,6 +232,11 @@ struct NativeClientView: View {
             NativeChannelPage(session: session, feed: feed, open: open)
                 .overlay(alignment: .bottomTrailing) {
                     if selectedTab != .timeline { composeButton.padding(.bottom, 12) }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        NativeChannelStar(tab: feed, preferences: preferences, session: session)
+                    }
                 }
                 .navigationTitle(feed.title)
                 .navigationBarTitleDisplayMode(.inline)
@@ -357,21 +364,20 @@ private struct NativeChannelPage: View {
 
 private struct NativeTimelineView: View {
     @ObservedObject var session: NativeClientSession
+    @ObservedObject var preferences: NativeFeedPreferences
     @Binding var kind: ClientFeedTab
     @Binding var scrollRequest: NativeTimelineScrollRequest?
     @Binding var showingFeedList: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let isActive: Bool
     let open: (ClientRoute) -> Void
-    @State private var editing = false
     // Keep only the unfiltered lists while the timeline is active. Search results
     // belong to the individual presentation of the switcher.
     @State private var favorites = NativeChannelBrowserModel()
     @State private var servers = NativeChannelBrowserModel()
-    @StateObject private var preferences = NativeFeedPreferences(store: .current())
     private var tabs: [ClientFeedTab] { preferences.visible(signedIn: session.signedIn) }
     private var preloadKey: [String] {
-        guard isActive, session.active, !editing, !session.signedIn || session.accountID != nil else { return [] }
+        guard isActive, session.active, !session.signedIn || session.accountID != nil else { return [] }
         return [session.revision.uuidString, selection.wrappedValue] + tabs.map(\.id)
     }
     private var selection: Binding<String> {
@@ -383,7 +389,7 @@ private struct NativeTimelineView: View {
         VStack(spacing: 0) {
             ClientFeedTabs(selection: selection, tabs: tabs, reselect: {
                 scrollRequest = NativeTimelineScrollRequest(feedID: selection.wrappedValue)
-            }, edit: { editing = true }, showList: { setFeedList(true) })
+            }, showList: { setFeedList(true) }, move: preferences.moveChannel)
             TabView(selection: selection) {
                 ForEach(tabs) { feed in
                     Group {
@@ -400,13 +406,13 @@ private struct NativeTimelineView: View {
             // Authentication can insert the home tab before the initial page
             // finishes loading. Recreate the pager with the new session so
             // its selected page doesn't retain a cancelled anonymous task.
-            .id([session.revision.uuidString] + tabs.map(\.id))
+            .id([session.revision.uuidString] + tabs.map(\.id).sorted())
         }
         .allowsHitTesting(!showingFeedList)
         .accessibilityHidden(showingFeedList)
         .overlay(alignment: .top) {
             if showingFeedList {
-                NativeFeedList(session: session, favorites: favorites, servers: servers, tabs: tabs, selected: selection.wrappedValue, choose: { tab in
+                NativeFeedList(session: session, favorites: favorites, servers: servers, preferences: preferences, openingTabs: tabs, selected: selection.wrappedValue, choose: { tab in
                     setFeedList(false)
                     if tabs.contains(where: { $0.id == tab.id }) { selection.wrappedValue = tab.id }
                     else { open(.channel(tab)) }
@@ -414,7 +420,6 @@ private struct NativeTimelineView: View {
                 .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
         }
-        .task(id: session.accountID) { preferences.activate(origin: session.origin, account: session.accountID) }
         .task(id: tabs.map(\.id)) { session.retainTimelines(Set(tabs.map(\.id))) }
         .task(id: preloadKey) {
             guard !Task.isCancelled else { return }
@@ -428,16 +433,13 @@ private struct NativeTimelineView: View {
             }
         }
         .onDisappear { showingFeedList = false; session.preloader.clear() }
-        .sheet(isPresented: $editing) {
-            NativeFeedEditor(preferences: preferences, session: session) { feed in kind = feed }
-        }
         .onChange(of: session.revision) { _ in
             showingFeedList = false
             favorites = NativeChannelBrowserModel()
             servers = NativeChannelBrowserModel()
         }
-        .onChange(of: session.accountID) { _ in editing = false; showingFeedList = false }
-        .onChange(of: session.active) { active in if !active { editing = false; showingFeedList = false } }
+        .onChange(of: session.accountID) { _ in showingFeedList = false }
+        .onChange(of: session.active) { active in if !active { showingFeedList = false } }
         .onChange(of: isActive) { if !$0 { showingFeedList = false } }
         .onChange(of: tabs) { updated in
             kind = updated.first { $0.id == kind.id } ?? updated[0]

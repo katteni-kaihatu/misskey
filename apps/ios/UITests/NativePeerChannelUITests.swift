@@ -5,7 +5,7 @@ import XCTest
 
 @MainActor
 final class NativePeerChannelUITests: XCTestCase {
-    private enum StartScreen { case timeline, editor, peer }
+    private enum StartScreen { case timeline, directory, peer }
 
     private func start(_ flag: String? = nil, at screen: StartScreen = .peer) -> XCUIApplication {
         continueAfterFailure = false
@@ -22,10 +22,9 @@ final class NativePeerChannelUITests: XCTestCase {
         XCTAssertTrue(app.buttons["native-feed-tab:home"].waitForExistence(timeout: 20))
         switch screen {
         case .timeline: break
-        case .editor:
-            app.buttons["native-feed-edit"].tap()
-            app.buttons["native-feed-add-channel"].tap()
-            XCTAssertTrue(app.buttons["native-channel-add:collision1"].waitForExistence(timeout: 10))
+        case .directory:
+            app.buttons["native-feed-list-open"].tap()
+            XCTAssertTrue(app.buttons["native-feed-list-row:channel:collision1"].waitForExistence(timeout: 10))
         case .peer:
             let tab = app.buttons["native-feed-tab:peer-channel:https://peer.ios.test/:collision1"]
             XCTAssertTrue(tab.waitForExistence(timeout: 10))
@@ -264,12 +263,13 @@ final class NativePeerChannelUITests: XCTestCase {
     }
 
     func testPeerAndLocalSameIDRemainDistinctAndPeerTabRestores() async {
-        let app = start(at: .editor); defer { app.terminate() }
-        XCTAssertTrue(app.staticTexts["peer.ios.test"].waitForExistence(timeout: 10))
-        app.segmentedControls.buttons["連携先"].tap()
-        let peer = app.buttons["native-peer-channel-add:collision1"]
-        XCTAssertTrue(peer.waitForExistence(timeout: 15)); peer.tap()
-        app.buttons["native-feed-editor-done"].tap()
+        let app = start(at: .directory); defer { app.terminate() }
+        let star = app.buttons["native-channel-star:peer-channel:https://peer.ios.test/:collision1"]
+        XCTAssertTrue(star.waitForExistence(timeout: 10))
+        star.tap()
+        XCTAssertTrue(star.isSelected)
+        XCTAssertFalse(app.buttons["native-channel-star:channel:collision1"].isSelected)
+        app.buttons["native-feed-list-row:peer-channel:https://peer.ios.test/:collision1"].tap()
         assertPeerLoaded(app)
         let originalY = app.staticTexts["PEER CHANNEL NOTE peerNote0"].frame.minY
         let list = app.collectionViews["native-peer-channel-timeline"]
@@ -427,14 +427,28 @@ final class NativePeerChannelUITests: XCTestCase {
         XCTAssertLessThan(peer.frame.midY, photos.frame.midY)
         XCTAssertLessThan(photos.frame.midY, books.frame.midY)
         XCTAssertEqual(app.buttons.matching(identifier: peer.identifier).count, 1)
+        let localStar = app.buttons["native-channel-star:channel:collision1"]
+        let peerStar = app.buttons["native-channel-star:peer-channel:https://peer.ios.test/:collision1"]
+        localStar.tap()
+        XCTAssertTrue(localStar.isSelected)
+        XCTAssertFalse(peerStar.isSelected)
+        XCTAssertLessThan(local.frame.maxX, localStar.frame.midX)
+        app.buttons["native-channel-star:peer-channel:https://peer.ios.test/:second2"].tap()
+        XCTAssertTrue(localStar.isSelected)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.lifetime = .keepAlways
         add(shot)
         peer.tap()
         XCTAssertTrue(app.staticTexts["PEER CHANNEL NOTE peerNote0"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["LOCAL CHANNEL NOTE"].exists)
-        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(peerStar.waitForExistence(timeout: 5))
+        XCTAssertFalse(peerStar.isSelected)
+        peerStar.tap()
+        XCTAssertTrue(peerStar.isSelected)
+        peerStar.tap()
+        app.navigationBars.buttons["ぐりすぺ"].tap()
         XCTAssertTrue(app.buttons["native-feed-tab:home"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["native-feed-tab:channel:collision1"].exists)
         XCTAssertFalse(app.buttons["native-feed-tab:peer-channel:https://peer.ios.test/:collision1"].exists)
     }
 
@@ -511,10 +525,11 @@ final class NativePeerChannelUITests: XCTestCase {
         attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
     }
     func testPermissionFailureLeavesLocalCatalogAndShowsLoginUpdate() {
-        let app = start("--native-peer-permission-fixture", at: .editor); defer { app.terminate() }
+        let app = start("--native-peer-permission-fixture", at: .directory); defer { app.terminate() }
         XCTAssertTrue(app.buttons["native-peer-channel-login"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["native-channel-add:collision1"].isEnabled)
-        app.buttons["native-channel-add:collision1"].tap(); app.buttons["native-feed-editor-done"].tap()
+        let local = app.buttons["native-feed-list-row:channel:collision1"]
+        XCTAssertTrue(local.isEnabled)
+        local.tap()
         XCTAssertTrue(app.staticTexts["LOCAL CHANNEL NOTE"].waitForExistence(timeout: 15))
     }
     func testRevocationDuringDisplayErasesPeerText() async {
