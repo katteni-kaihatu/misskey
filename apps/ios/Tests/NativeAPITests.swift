@@ -330,11 +330,14 @@ final class NativeAPITests: XCTestCase {
         var body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(NativeAPIStub.lastBody())) as? [String: Any])
         XCTAssertEqual(NativeAPIStub.lastRequest()?.url?.path, "/api/channels/search")
         XCTAssertEqual(body["query"] as? String, "Synthetic music"); XCTAssertEqual(body["untilId"] as? String, "channel-cursor")
+        _ = try await client.channelTimeline("channel-a")
+        body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(NativeAPIStub.lastBody())) as? [String: Any])
+        XCTAssertEqual(body["allowPartial"] as? Bool, true); XCTAssertNil(body["untilId"])
         _ = try await client.channelTimeline("channel-a", until: "note-cursor")
         body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(NativeAPIStub.lastBody())) as? [String: Any])
         XCTAssertEqual(NativeAPIStub.lastRequest()?.url?.path, "/api/channels/timeline")
         XCTAssertEqual(body["channelId"] as? String, "channel-a"); XCTAssertEqual(body["untilId"] as? String, "note-cursor")
-        XCTAssertNil(body["query"]); XCTAssertEqual(body["limit"] as? Int, 30)
+        XCTAssertNil(body["query"]); XCTAssertEqual(body["limit"] as? Int, 30); XCTAssertNil(body["allowPartial"])
         NativeAPIStub.respond(status: 200, body: #"[{"id":"note","createdAt":"2026-11-16T00:00:00Z","visibility":"public","channelId":"other","user":{"id":"user","username":"synthetic"}}]"#)
         do { _ = try await client.channelTimeline("channel-a"); XCTFail("Reject a different channel's notes") }
         catch { XCTAssertEqual(error as? ClientAPIError, .invalidResponse) }

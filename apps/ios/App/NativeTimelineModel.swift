@@ -12,6 +12,14 @@ extension NativeTimelineAPI {
     func channelTimeline(_ id: String, until: String?) async throws -> [ClientNote] { throw ClientAPIError.invalidResponse }
 }
 
+private extension ClientFeedTab {
+    // A channel head can end at the Redis boundary even when older notes exist.
+    func couldHaveOlderNotes(afterHeadCount count: Int) -> Bool {
+        if case .channel = self { return count > 0 }
+        return count >= 30
+    }
+}
+
 @MainActor
 final class NativeTimelineModel: ObservableObject {
     private(set) var initialized = false
@@ -75,7 +83,9 @@ final class NativeTimelineModel: ObservableObject {
             initialized = true
             // A full page containing only retained IDs cannot advance the
             // cursor. Stop rather than repeatedly downloading the same page.
-            hasMore = page.count >= 30 && (reset || notes.last?.id != cursor)
+            hasMore = reset
+                ? feed.couldHaveOlderNotes(afterHeadCount: page.count)
+                : page.count >= 30 && notes.last?.id != cursor
         } catch {
             guard requestID == request, accepts(), !Task.isCancelled else { return }
             // Cancellation is a lifecycle event, not a failed refresh. In both
@@ -91,14 +101,14 @@ final class NativeTimelineModel: ObservableObject {
     func setAtTop(_ value: Bool) { if atTop != value { atTop = value }; if value && !loading { releasePending() } }
     func releasePending() {
         guard !queued.isEmpty || replacement != nil else { return }
-        if let replacement { hasMore = replacement.count >= 30 }
+        if replacement != nil { hasMore = true }
         let combined = appendClientNotes(replacement ?? notes, to: queued)
         if combined.count > 500 { hasMore = true }
         notes = Array(combined.prefix(500))
         queued = []; replacement = nil; pendingCount = 0; topRevision += 1
     }
     func receiveLive(_ incoming: [ClientNote], replacingHead: Bool = false) {
-        if replacingHead && !notes.isEmpty && incoming.count >= 30 && !incoming.contains(where: { fresh in notes.contains { $0.id == fresh.id } }) {
+        if replacingHead && !incoming.isEmpty && !incoming.contains(where: { fresh in notes.contains { $0.id == fresh.id } }) {
             replacement = incoming; queued = []
         }
         let retained = Set(notes.map(\.id))
@@ -135,12 +145,14 @@ final class NativeTimelineModel: ObservableObject {
                     switch event {
                     case .noteChanged, .emojiCatalogChanged: break // The session's visible-note subscription owns these updates.
                     case .connected:
-                        retry = 1
                         // The initial head was already loaded. Returning to a
                         // retained tab resumes future events without another
                         // REST read; a real connection interruption still heals
                         // the missed interval on the next connection.
-                        guard reconcile else { continue }
+                        guard reconcile else { retry = 1; continue }
+                        // A failed initial load already has a retry button. Connecting
+                        // the socket must not turn it into an automatic REST retry loop.
+                        if case .channel = feed, !initialized, error != nil || loading { continue }
                         let head: [ClientNote]
                         switch feed {
                         case .timeline(let kind): head = try await api.timeline(kind, until: nil)
@@ -150,7 +162,7 @@ final class NativeTimelineModel: ObservableObject {
                         guard liveID == lease, accepts(), !Task.isCancelled else { return }
                         retry = 1
                         initialized = true
-                        receiveLive(head, replacingHead: true)
+                        receiveLive(head, replacingHead: feed.couldHaveOlderNotes(afterHeadCount: head.count))
                     case .note(let note):
                         // The server's LTL includes gridspaceShared peer posts.
                         // Never replace its paired-server filter with host == nil.

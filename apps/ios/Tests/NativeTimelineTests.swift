@@ -115,6 +115,16 @@ final class NativeTimelineTests: XCTestCase {
         XCTAssertEqual(model.notes.count, 30); XCTAssertEqual(model.notes.first?.id, "fresh-0")
         let cursors = await api.cursors; XCTAssertEqual(cursors[1], "first-29"); XCTAssertNil(cursors[2])
     }
+    func testShortChannelHeadCanContinueIntoHistoryAndStopsAfterTheLastPage() async throws {
+        let api = ChannelTimelineStub(first: try page("recent", count: 5), older: try page("older", count: 2))
+        let model = NativeTimelineModel(), feed = ClientFeedTab.channel(id: "trpg", name: "TRPG")
+        await model.load(feed: feed, reset: true, api: api, accepts: { true })
+        XCTAssertEqual(model.notes.count, 5); XCTAssertTrue(model.hasMore)
+        await model.load(feed: feed, reset: false, api: api, accepts: { true })
+        let calls = await api.calls
+        XCTAssertEqual(calls.map { $0.1 }, [nil, "recent-4"])
+        XCTAssertEqual(model.notes.count, 7); XCTAssertFalse(model.hasMore)
+    }
     func testChannelPageKeepsItsOwnCursorAndRefreshUsesTheChannelEndpoint() async throws {
         let api = ChannelTimelineStub(first: try page("channel")), model = NativeTimelineModel()
         let feed = ClientFeedTab.channel(id: "music", name: "Music")
@@ -157,8 +167,9 @@ private actor TimelineStub: NativeTimelineAPI {
 
 private actor ChannelTimelineStub: NativeTimelineAPI {
     let first: [ClientNote]
+    let older: [ClientNote]
     var calls: [(String, String?)] = []
-    init(first: [ClientNote]) { self.first = first }
+    init(first: [ClientNote], older: [ClientNote] = []) { self.first = first; self.older = older }
     func timeline(_ kind: ClientTimeline, until: String?) throws -> [ClientNote] { throw ClientAPIError.invalidResponse }
-    func channelTimeline(_ id: String, until: String?) -> [ClientNote] { calls.append((id, until)); return until == nil ? first : [] }
+    func channelTimeline(_ id: String, until: String?) -> [ClientNote] { calls.append((id, until)); return until == nil ? first : older }
 }

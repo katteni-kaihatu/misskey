@@ -54,6 +54,22 @@ final class NativeLiveTimelineTests: XCTestCase {
         XCTAssertEqual(model.notes.map(\.id), ["incoming"])
         model.stopLive(); current.cancel(); await current.value
     }
+    func testFailedChannelReadWaitsForManualRetryWhenTheSocketConnects() async throws {
+        let api = RetainedStreamAPI(), model = NativeTimelineModel()
+        let feed = ClientFeedTab.channel(id: "trpg", name: "TRPG")
+        await model.load(feed: feed, reset: true, api: api, accepts: { true })
+        XCTAssertNotNil(model.error); XCTAssertFalse(model.initialized)
+        let task = Task { await model.listen(feed: feed, api: api, accepts: { true }) }
+        for _ in 0..<500 { if await api.waiting { break }; try await Task.sleep(nanoseconds: 2_000_000) }
+        let connected = await api.waiting
+        XCTAssertTrue(connected)
+        try await Task.sleep(nanoseconds: 20_000_000)
+        let reads = await api.reads
+        XCTAssertEqual(reads, 1); XCTAssertNotNil(model.error)
+        await model.load(feed: feed, reset: true, api: api, accepts: { true })
+        XCTAssertTrue(model.initialized); XCTAssertNil(model.error); XCTAssertFalse(model.hasMore)
+        model.stopLive(); task.cancel(); await task.value
+    }
     func testRetainedFeedDoesNotReadTheHeadOnTabReturnButReconnectStillReconciles() async throws {
         let api = RetainedStreamAPI(), model = NativeTimelineModel()
         model.activate("owner/local")
@@ -149,6 +165,11 @@ private actor RetainedStreamAPI: NativeTimelineLiveAPI {
     var waiting: Bool { continuation != nil }
     private(set) var reads = 0
     func timeline(_ kind: ClientTimeline, until: String?) -> [ClientNote] { reads += 1; return [] }
+    func channelTimeline(_ id: String, until: String?) async throws -> [ClientNote] {
+        reads += 1
+        if reads == 1 { throw ClientAPIError.rejected(status: 500, code: "INTERNAL_ERROR") }
+        return []
+    }
     func timelineEvents(_ feed: ClientFeedTab) -> NativeTimelineSubscription {
         let (events, continuation) = AsyncThrowingStream<NativeTimelineEvent, Error>.makeStream()
         self.continuation = continuation; continuation.yield(.connected)

@@ -221,6 +221,7 @@ actor NativeAPI: NativeTimelineLiveAPI, NativeAttachmentAPI, NativeThreadAPI, Na
         guard ClientFeedTab.validChannelID(id) else { throw ClientAPIError.invalidResponse }
         var body: [String: Any] = ["channelId": id, "limit": 30]
         if let until { body["untilId"] = until }
+        else { body["allowPartial"] = true }
         let notes: [ClientNote] = try await request("channels/timeline", body)
         guard notes.allSatisfy({ $0.isHidden == true || $0.belongsToChannel(id, local: origin) }) else { throw ClientAPIError.invalidResponse }
         return try await hydrateReactions(notes)
