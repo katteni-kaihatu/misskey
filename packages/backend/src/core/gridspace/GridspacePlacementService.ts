@@ -260,10 +260,10 @@ export class GridspacePlacementService implements OnModuleInit, OnApplicationShu
 		return new Set(hidden.map(row => row.uri));
 	}
 
-	private async liveTargets(rows: MiGridspacePlacementTarget[], viewer: Pick<MiUser, 'id'> | null | undefined, result: PackedPlacementMap): Promise<Map<string, PlacementLookupRow>> {
+	private async liveTargets(rows: MiGridspacePlacementTarget[], viewer: Pick<MiUser, 'id'> | null | undefined, result: PackedPlacementMap, linkedId?: string): Promise<Map<string, PlacementLookupRow>> {
 		const visible = new Map<string, PlacementLookupRow>();
 		if (!rows.length) return visible;
-		const identity = await this.lookupViewer(viewer);
+		const identity = linkedId ? { viewerActorUri: `${this.peer!.peerOrigin}/users/${linkedId}` } : await this.lookupViewer(viewer);
 		if (!identity) return visible;
 		for (let i = 0; i < rows.length; i += 100) {
 			const batch = rows.slice(i, i + 100);
@@ -284,6 +284,30 @@ export class GridspacePlacementService implements OnModuleInit, OnApplicationShu
 			}
 		}
 		return visible;
+	}
+
+	/** Only the requested placement may authorize a channel-only original.
+	 * Check both the local actor and the linked channel reader when they differ. */
+	public async dedicatedChannelTargets(noteIds: string[], channelId: string, viewer: MiLocalUser, linkedId: string) {
+		const result: PackedPlacementMap = new Map();
+		if (!this.enabled || !noteIds.length) return result;
+		const rows = await this.db.getRepository(MiGridspacePlacementTarget).findBy({
+			noteId: In(noteIds), peerOrigin: this.peer!.peerOrigin, channelId, state: 'active', includeDefault: false,
+		});
+		const [live, linked] = await Promise.all([
+			this.liveTargets(rows, viewer, result),
+			linkedId ? this.liveTargets(rows, viewer, result, linkedId) : null,
+		]);
+		if (result.unavailableNoteIds?.size) throw unavailable();
+		for (const row of rows) {
+			if (!row.placementId || row.canonicalUri !== `${this.peer!.origin}/notes/${row.noteId}`) continue;
+			const current = live.get(row.placementId);
+			if (!current || (linked && !linked.has(row.placementId))) continue;
+			result.set(row.noteId, [{ origin: row.peerOrigin, channelId, canonicalUri: row.canonicalUri, state: 'active',
+				name: current.name, color: current.color, isArchived: current.isArchived, isSensitive: current.isSensitive,
+				allowRenoteToExternal: current.allowRenoteToExternal, canRemove: row.authorId === viewer.id, placementId: row.placementId }]);
+		}
+		return result;
 	}
 
 	private readableSharedNotes(noteIds: string[], viewer?: Pick<MiUser, 'id'> | null) {

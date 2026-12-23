@@ -46,6 +46,8 @@ import { supportsGridspaceReactions } from './reaction-protocol.js';
 import { canSelfRenote } from './reply-protocol.js';
 import { GridspaceHistoryService } from './GridspaceHistoryService.js';
 import { decodeHistoryCursor, encodeHistoryCursor } from './history-protocol.js';
+import { GridspacePlacementService } from './GridspacePlacementService.js';
+import { mergeChannelPages, type ChannelCursor } from './private-channel-merge.js';
 import { gridspaceHash } from './link-crypto.js';
 import { resolveGridspaceConfig, type GridspacePeerConfig } from './peer-protocol.js';
 import { searchNoteTimeSql } from './search-visibility.js';
@@ -92,6 +94,7 @@ export class GridspacePrivateService {
 		private placementActions?: GridspacePlacementActionService,
 		private notePlacements?: NotePlacementService,
 		private driveFiles?: DriveFileEntityService,
+		private placements?: GridspacePlacementService,
 	) {
 		this.peer = resolveGridspaceConfig(config.gridspace, config.url, process.env);
 		this.noteTime = searchNoteTimeSql(config.id);
@@ -683,9 +686,15 @@ export class GridspacePrivateService {
 			if (note.replyId && !relatedAllowed.has(note.replyId)) note.replyId = null;
 			if (note.renoteId && !relatedAllowed.has(note.renoteId)) { note.renoteId = null; delete note.renote; }
 		}
+		const validForMs = this.policyLifetime([...fresh, ...freshRelated], link.localUserId, observedAt);
+		return { notes: packed.filter(note => allowed.has(note.id)), next: homePage ? homePage.next : rows.length > limit ? this.collectionId(selected.at(-1)!) ?? selected.at(-1)!.id : null, head: homePage ? homePage.head : input.head ?? (selected[0] ? this.collectionId(selected[0]) ?? selected[0].id : null),
+											scannedThrough: homePage ? homePage.scannedThrough : selected.length ? this.ids.parse(this.collectionId(selected.at(-1)!) ?? selected.at(-1)!.id).date.toISOString() : null, observedAt, validForMs };
+	}
+
+	private policyLifetime(notes: MiNote[], viewerId: string, observedAt: string) {
 		let validForMs = Math.max(0, TIMELINE_AUTHORIZATION_TTL_MS - (Date.now() - Date.parse(observedAt)));
-		for (const note of [...fresh, ...freshRelated]) {
-			if (note.userId === link.localUserId) continue;
+		for (const note of notes) {
+			if (note.userId === viewerId) continue;
 			for (const [kind, policy] of [['hidden', note.user?.makeNotesHiddenBefore], ['followers', note.user?.makeNotesFollowersOnlyBefore]] as const) {
 				if (policy != null && policy <= 0) {
 					const cutoff = this.ids.parse(note.id).date.getTime() - policy * 1000;
@@ -695,8 +704,7 @@ export class GridspacePrivateService {
 				}
 			}
 		}
-		return { notes: packed.filter(note => allowed.has(note.id)), next: homePage ? homePage.next : rows.length > limit ? this.collectionId(selected.at(-1)!) ?? selected.at(-1)!.id : null, head: homePage ? homePage.head : input.head ?? (selected[0] ? this.collectionId(selected[0]) ?? selected[0].id : null),
-											scannedThrough: homePage ? homePage.scannedThrough : selected.length ? this.ids.parse(this.collectionId(selected.at(-1)!) ?? selected.at(-1)!.id).date.toISOString() : null, observedAt, validForMs };
+		return validForMs;
 	}
 
 	public async localActorAllows(viewer: MiLocalUser, actor: PrivateWireNote['author'] | PrivateWireNote['filterActors'][number]) {
@@ -825,6 +833,77 @@ export class GridspacePrivateService {
 		return { notes, validForMs: Math.max(0, validForMs - (Date.now() - startedAt)) };
 	}
 
+	/** A channel-only original stays here. The peer owns the placement, not a
+	 * mirror. Never use an unqualified local channel ID or send its body there. */
+	private async dedicatedChannelPage(viewer: MiLocalUser, linkedId: string, input: PrivatePeerRequest, state: ChannelCursor, observedAt: string) {
+		const validating = input.mode === 'validate';
+		const limit = validating ? 100 : input.limit ?? 10;
+		const empty = { notes: [] as PrivateWireNote[], head: state.localHead, next: null, scannedThrough: null, validForMs: TIMELINE_AUTHORIZATION_TTL_MS };
+		if (state.localDone || !this.placements?.enabled) return empty;
+		const candidates = await this.db.query<{ id: string; rootId: string }[]>(`
+			WITH roots AS (
+				SELECT p."noteId" AS id FROM gridspace_placement_target p
+				WHERE p."peerOrigin" = $1 AND p."channelId" = $2 AND p.state = 'active' AND NOT p."includeDefault"
+			)
+			SELECT * FROM (
+				SELECT id, id AS "rootId" FROM roots
+				UNION ALL
+				SELECT n.id, r.id FROM roots r JOIN note n ON n."threadId" = r.id AND n."multiNoteRootId" = r.id
+				WHERE $3 AND n."multiNoteKind" = 'conversation-reply'
+			) entries WHERE ($4::varchar IS NULL OR id < $4) AND ($5::varchar IS NULL OR id <= $5)
+				AND ($6::varchar[] IS NULL OR id = ANY($6)) ORDER BY id DESC LIMIT 101`,
+		[this.peer!.peerOrigin, input.channelId, input.withReplies !== false, state.local, state.localHead, validating ? input.ids : null]);
+		if (!candidates.length) return empty;
+		const window = candidates.slice(0, 100);
+		const roots = new Map(window.map(row => [row.id, row.rootId]));
+		// Reuse the source visibility, block, mute, search and range filters.
+		// The placement is checked against the remote origin separately below.
+		const read = (ids: string[]) => this.search.read(this.query(viewer.id, { ...input, mode: 'show', channelId: undefined }, undefined, true)
+			.andWhere(`note.id IN (:...dedicatedIds) AND note.uri IS NULL AND note."userHost" IS NULL
+				AND note."localOnly" AND note."channelId" IS NULL AND NOT note."includeDefault"
+				AND EXISTS (SELECT 1 FROM gridspace_placement_target current_target
+					WHERE current_target."noteId" = CASE WHEN note."multiNoteKind" = 'root' THEN note.id ELSE note."multiNoteRootId" END
+					AND current_target."peerOrigin" = :targetOrigin AND current_target."channelId" = :targetChannel
+					AND current_target.state = 'active' AND NOT current_target."includeDefault")`,
+			{ dedicatedIds: ids, targetOrigin: this.peer!.peerOrigin, targetChannel: input.channelId }));
+		const matchesRoute = (note: MiNote) => dedicatedOriginal(note) && note.userHost == null &&
+			(note.multiNoteKind === 'root' ? note.id === roots.get(note.id) : note.multiNoteRootId === roots.get(note.id) && note.threadId === note.multiNoteRootId);
+		const rows = (await read([...roots.keys()])).filter(matchesRoute);
+		const selected = rows.slice(0, limit);
+		const boundary = rows.length > limit ? selected.at(-1)!.id : window.at(-1)!.id;
+		const page = { ...empty, head: state.localHead ?? window[0].id,
+			next: !validating && (rows.length > limit || candidates.length > window.length) ? boundary : null,
+			scannedThrough: this.ids.parse(boundary).date.toISOString() };
+		if (!selected.length) return page;
+		const ids = selected.map(note => note.id);
+		const rootIds = [...new Set(ids.map(id => roots.get(id)!))];
+		const reactions = new Map((await this.extendedReactions.show(ids, viewer, true)).map(row => [row.noteId, row]));
+		const authors = new Map<string, Promise<Packed<'UserLite'>>>();
+		const packed = await Promise.all(selected.map(note => this.pack(note, viewer.id, new Set(), reactions.get(note.id), authors)));
+		const placements = await this.placements.dedicatedChannelTargets(rootIds, input.channelId!, viewer, linkedId);
+		// A reply must still have a readable root, independent of any date or
+		// search filter applied to the reply. Recheck after all peer lookups.
+		const [fresh, parents] = await Promise.all([
+			read(ids),
+			rootIds.some(id => !ids.includes(id)) ? this.search.read(this.query(viewer.id, { mode: 'show' })
+				.andWhere('note.id IN (:...parentIds)', { parentIds: rootIds })) : [],
+		]);
+		const allowed = new Map([...parents, ...fresh].map(note => [note.id, note]));
+		const current = new Set(fresh.filter(matchesRoute).map(note => note.id));
+		for (const body of packed) {
+			const rootId = roots.get(body.id)!;
+			const root = allowed.get(rootId);
+			const chip = placements.get(rootId)?.[0];
+			if (!current.has(body.id) || !root || !dedicatedOriginal(root) || root.userHost != null || root.multiNoteKind !== 'root' ||
+				chip?.state !== 'active' || chip.origin !== this.peer!.peerOrigin || chip.channelId !== input.channelId ||
+				chip.canonicalUri !== `${this.peer!.origin}/notes/${rootId}`) continue;
+			body.channelPlacements = body.id === rootId ? [chip] : [{ ...chip, canonicalUri: body.uri, placementId: undefined, canRemove: false }];
+			page.notes.push(body);
+		}
+		page.validForMs = this.policyLifetime([...allowed.values()], viewer.id, observedAt);
+		return page;
+	}
+
 	public async notes(viewer: MiLocalUser, input: PrivateOptions, limit: number, cursor?: string, deadline?: number) {
 		const startedAt = Date.now();
 		if (input.mode !== 'validate' && input.contextMode) throw new GridspaceLinkError('INVALID_REQUEST');
@@ -841,7 +920,7 @@ export class GridspacePrivateService {
 		};
 		const targetUris = input.userId ? await this.targets(input.userId) : undefined;
 		const context = `private:${viewer.id}:${channel?.key ?? `${link!.id}:${link!.generation}:${gridspaceHash(link!.privateTokenCipher!)}`}:${JSON.stringify({ options, targetUris })}`;
-		let state;
+		let state: ChannelCursor;
 		try { state = cursor ? decodeHistoryCursor(this.peer!, cursor, context) : { local: null, remote: null, localHead: null, remoteHead: null, expires: Date.now() + 3600_000 }; } catch { throw new GridspaceLinkError('INVALID_CURSOR'); }
 		const { userId: _userId, ...peerOptions } = options;
 		const request = {
@@ -852,6 +931,18 @@ export class GridspacePrivateService {
 		if (!Array.isArray(page.notes) || page.notes.length > (input.mode === 'validate' ? 100 : limit) || page.notes.some(note => note.origin !== this.peer!.peerOrigin)) throw new GridspaceLinkError('PEER_UNAVAILABLE');
 		if (page.validForMs != null && (!Number.isFinite(page.validForMs) || page.validForMs < 0)) throw new GridspaceLinkError('PEER_UNAVAILABLE');
 		if (!Number.isFinite(Date.parse(page.observedAt)) || (page.next && !Number.isFinite(Date.parse(page.scannedThrough ?? '')))) throw new GridspaceLinkError('PEER_UNAVAILABLE');
+		let continuation: ChannelCursor | null = page.next ? { ...state, remote: page.next, remoteHead: page.head } : null;
+		if (channel && input.channelId && !input.conversationUri && (input.contextMode ?? input.mode) === 'channel' && this.channelAuth.isClient) {
+			// Old cursors have already advanced through a peer-only stream.
+			if (cursor && !state.localHead) state.localDone = true;
+			const local = await this.dedicatedChannelPage(viewer, channel.peerUserId, request, state, page.observedAt);
+			const remote = state.remoteDone ? { notes: [], head: state.remoteHead, next: null, scannedThrough: null } : page;
+			const merged = mergeChannelPages(state, local, remote, input.mode === 'validate' ? 100 : limit);
+			page.notes = merged.notes;
+			page.scannedThrough = merged.scannedThrough;
+			page.validForMs = Math.min(page.validForMs ?? TIMELINE_AUTHORIZATION_TTL_MS, local.validForMs);
+			continuation = input.mode === 'validate' ? null : merged.cursor;
+		}
 		const notes: PrivateNote[] = [];
 		const actorAllows = await this.localActorChecker(viewer, this.actorsForNotes(page.notes));
 		for (const note of page.notes) if (await this.localAllows(viewer, note, (input.contextMode ?? input.mode) === 'home', channel?.peerUserId ?? link!.peerUserId, actorAllows)) {
@@ -859,7 +950,7 @@ export class GridspacePrivateService {
 			notes.push(await this.filterChannelRenote(viewer, display, channel?.peerUserId ?? link!.peerUserId, actorAllows));
 		}
 		if (channel) await channel.check(); else await this.links.checkPrivateUnchanged(link!);
-		const next = page.next ? encodeHistoryCursor(this.peer!, { ...state, remote: page.next, remoteHead: page.head }, context) : null;
+		const next = continuation ? encodeHistoryCursor(this.peer!, continuation, context) : null;
 		return { notes, cursor: next, scannedThrough: page.scannedThrough, observedAt: page.observedAt,
 			validForMs: Math.max(0, Math.min(TIMELINE_AUTHORIZATION_TTL_MS, page.validForMs ?? TIMELINE_AUTHORIZATION_TTL_MS) - (Date.now() - startedAt)) };
 	}
