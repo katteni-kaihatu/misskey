@@ -41,6 +41,17 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+it('allows only the original channels for a dedicated conversation and keeps same IDs on different sites distinct', async () => {
+	const routes = [localOrigin, peerOrigin].map(origin => ({ origin, channelId: 'talk', name: 'Talk', color: '#333' }));
+	const view = render(MkNoteDestinations, { props: { modelValue: { includeDefault: false, channels: routes },
+		replyChannels: routes, localOrigin, visibility: 'public' } });
+	expect(view.queryByText('Regular')).toBeNull();
+	expect(view.queryByText('Choose channels')).toBeNull();
+	await fireEvent.click(view.getByRole('checkbox', { name: 'Talk れぞらぶ' }));
+	expect(view.emitted()['update:modelValue']).toEqual([[{ includeDefault: false, channels: [routes[1]] }]]);
+	expect(api).not.toHaveBeenCalled();
+});
+
 it.each(['followers', 'specified'])('explains the mixed audience restriction for %s', async visibility => {
 	api.mockResolvedValue([channel('one', 'Talk')]);
 	const view = picker({ peerEnabled: false, visibility });

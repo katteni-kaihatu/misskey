@@ -301,7 +301,11 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 					createdNote: await this.noteEntityService.pack(note, me),
 				};
 			} catch (err) {
-				if (err instanceof PlacementError || (err instanceof GridspaceLinkError && !ps.gridspaceQuote)) throw new ApiError(meta.errors.invalidPlacement, { reason: err.message });
+				if (err instanceof PlacementError || (err instanceof GridspaceLinkError && !ps.gridspaceQuote)) {
+					// Echo only a destination supplied by this caller, never the source's private routes.
+					const destination = ps.replyId && err instanceof PlacementError ? err.destination : undefined;
+					throw new ApiError(meta.errors.invalidPlacement, { reason: err.message, ...(destination && { destination }) });
+				}
 				if (err instanceof GridspaceLinkError) throw new ApiError(meta.errors.cannotRenoteOutsideOfChannel);
 				// TODO: 他のErrorもここでキャッチしてエラーメッセージを当てるようにしたい
 				if (err instanceof IdentifiableError) {

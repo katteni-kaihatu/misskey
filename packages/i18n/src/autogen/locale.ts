@@ -17120,6 +17120,26 @@ export interface Locale extends ILocale {
          */
         "noDestinations": string;
         /**
+         * 「{names}」はアーカイブ済みです。投稿先から外してください。
+         */
+        "archivedDestinations": ParameterizedString<"names">;
+        /**
+         * 返信先のチャンネルをすべて確認できませんでした。送信前に投稿先を確認してください。
+         */
+        "replyChannelsUnavailable": string;
+        /**
+         * 返信先の掲載状態が変わりました。元の投稿を開き直して、投稿先を確認してください。
+         */
+        "replyChannelsChanged": string;
+        /**
+         * ホーム公開の投稿にチャンネルを指定して返信するには、「通常投稿」も選んでください。
+         */
+        "replyHomeRequired": string;
+        /**
+         * 選んだチャンネルに投稿する権限がありません。投稿先を確認してください。
+         */
+        "replyChannelDenied": string;
+        /**
          * 通常投稿と{count}件のチャンネルに掲載します。通常投稿の連合はオフです。
          */
         "mixedLocal": ParameterizedString<"count">;

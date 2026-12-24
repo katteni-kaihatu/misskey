@@ -5,7 +5,7 @@
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/vue';
-import { nextTick } from 'vue';
+import { nextTick, reactive } from 'vue';
 import type { entities } from 'misskey-js';
 import type { PostFormProps } from '@/types/post-form.js';
 import { prefer } from '@/preferences.js';
@@ -29,7 +29,7 @@ vi.mock('@/store.js', async () => {
 	const { ref } = await import('vue');
 	return { store: { set: vi.fn(), s: { reactionAcceptance: null, visibility: 'public', localOnly: false, noRelay: false }, r: { tips: ref({ postForm: true }) }, model: (key: string) => ref(key === 'postFormHashtags' ? '' : false) } };
 });
-vi.mock('@/i18n.js', () => ({ i18n: { ts: { quoteAttached: 'Quote attached', quoteQuestion: 'Quote?', invisibleNote: 'Unavailable', schedulePost: 'Schedule', _drafts: {}, _visibility: { public: 'Public', home: 'Home', followers: 'Followers', delivery: 'Delivery', deliveryPublic: 'Federate', noRelay: 'Skip relays', disableFederation: 'Local only' }, _multiNote: { channelVisibility: 'Channel publication', singleQuoteDestination: 'Choose one channel for this quote', pendingCreate: 'Pending', confirmed: 'Confirmed', checkResult: 'Check' }, _channel: {}, _postForm: { _placeholders: {} } } } }));
+vi.mock('@/i18n.js', () => ({ i18n: { ts: { quoteAttached: 'Quote attached', quoteQuestion: 'Quote?', invisibleNote: 'Unavailable', schedulePost: 'Schedule', _drafts: {}, _visibility: { public: 'Public', home: 'Home', followers: 'Followers', delivery: 'Delivery', deliveryPublic: 'Federate', noRelay: 'Skip relays', disableFederation: 'Local only' }, _multiNote: { replyChannelDenied: 'Permission denied', channelVisibility: 'Channel publication', singleQuoteDestination: 'Choose one channel for this quote', pendingCreate: 'Pending', confirmed: 'Confirmed', checkResult: 'Check' }, _channel: {}, _postForm: { _placeholders: {} } } } }));
 vi.mock('@/plugin.js', () => ({ getPluginHandlers: handlers }));
 vi.mock('@/accounts.js', () => ({ getAccounts: async () => [], getAccountMenu: vi.fn() }));
 vi.mock('@/utility/autocomplete.js', () => ({ Autocomplete: class { detach() {} } }));
@@ -62,6 +62,7 @@ vi.mock('@/components/MkNoteDestinations.vue', () => ({ default: {
 		<button data-testid="mixed-destinations" :disabled="disabled" @click="$emit('update:modelValue', { includeDefault: true, channels: [...modelValue.channels, channel] })">Add regular and peer</button>
 		<button data-testid="mixed-current-destination" :disabled="disabled" @click="$emit('update:modelValue', { ...modelValue, includeDefault: true })">Add regular</button>
 		<button data-testid="empty-destinations" @click="$emit('update:modelValue', { includeDefault: false, channels: [] })">Clear</button>
+		<button data-testid="ordinary-only" @click="$emit('update:modelValue', { includeDefault: true, channels: [] })">Regular only</button>
 		<span data-testid="has-default">{{ modelValue.includeDefault }}</span>
 		<span v-if="modelValue.channels.length" data-testid="selected-channel">{{ modelValue.channels[0].name }}</span>
 	</div>`,
@@ -712,6 +713,121 @@ it.each([false, true])('submits one sensitive channel note with optional shared 
 		channelIds: ['sensitive'], channelTargets: mixed ? [{ origin: channel.origin, channelId: channel.channelId }] : [],
 	});
 	expect(request.channelId).toBeUndefined();
+});
+
+function replyParent(id: string, includeDefault = true): entities.Note {
+	const route = { ...channel, canonicalUri: url + '/notes/' + id, state: 'active' as const };
+	return { id, text: 'Parent', visibility: 'public', userId: 'author', user: { id: 'author', username: 'author', host: null },
+		includeDefault, multiNoteKind: 'root', channelPlacements: [
+			{ ...route, name: 'Local', origin: new URL(url).origin }, route,
+			{ ...route, channelId: 'removed', state: 'removed' }, { ...route, channelId: 'failed', state: 'failed' },
+		] } as entities.Note;
+}
+
+it.each(['both', 'ordinary-only', 'channel-only'] as const)('starts with the immediate reply targets and sends %s', async selection => {
+	const reply = replyParent('mixed' + selection);
+	api.mockResolvedValue({ createdNote: { id: 'sent' } });
+	const form = openComposer(false, { reply });
+	await nextTick();
+	expect(form.getByTestId('has-default').textContent).toBe('true');
+	expect(form.getByTestId('selected-channel').textContent).toBe('Local');
+	if (selection !== 'both') await fireEvent.click(form.getByTestId(selection));
+	await fireEvent.update(form.getByTestId('post-form-text'), 'Reply');
+	await fireEvent.click(form.getByTestId('post-form-submit'));
+	await waitFor(() => expect(form.emitted().posted).toHaveLength(1));
+	const [path, input] = api.mock.calls[0];
+	expect(path).toBe('notes/create');
+	expect(input.replyId).toBe(reply.id);
+	if (selection === 'ordinary-only') {
+		expect(input.channelIds).toBeUndefined();
+		expect(input.clientRequestId).toBeUndefined();
+	} else {
+		expect(input).toMatchObject({ includeDefault: selection === 'both', localOnly: selection === 'channel-only',
+			channelIds: selection === 'both' ? ['talk'] : [], channelTargets: [{ origin: channel.origin, channelId: channel.channelId }], clientRequestId: expect.any(String) });
+	}
+});
+
+it.each([true, false])('keeps dedicated conversations channel-only, including after narrowing (narrow=%s)', async narrow => {
+	const reply = replyParent('dedicated' + narrow, false);
+	reply.multiNoteKind = 'conversation-reply';
+	api.mockResolvedValue({ createdNote: { id: 'sent' } });
+	const form = openComposer(false, { reply });
+	await nextTick();
+	expect(form.getByTestId('has-default').textContent).toBe('false');
+	if (narrow) await fireEvent.click(form.getByTestId('channel-only'));
+	await fireEvent.update(form.getByTestId('post-form-text'), 'Reply');
+	await fireEvent.click(form.getByTestId('post-form-submit'));
+	await waitFor(() => expect(form.emitted().posted).toHaveLength(1));
+	const input = api.mock.calls[0][1];
+	expect(input).toMatchObject({ replyId: reply.id, localOnly: true });
+	expect(input).toMatchObject({ includeDefault: false, channelIds: narrow ? [] : ['talk'], channelTargets: [{ origin: channel.origin, channelId: channel.channelId }] });
+});
+
+it('sends only the visible dedicated channel even when every displayed channel is selected', async () => {
+	const reply = replyParent('single', false);
+	reply.channelPlacements = reply.channelPlacements!.slice(0, 1);
+	api.mockResolvedValue({ createdNote: { id: 'sent' } });
+	const form = openComposer(false, { reply });
+	await nextTick();
+	await fireEvent.update(form.getByTestId('post-form-text'), 'Reply');
+	await fireEvent.click(form.getByTestId('post-form-submit'));
+	await waitFor(() => expect(form.emitted().posted).toHaveLength(1));
+	expect(api.mock.calls[0][1]).toMatchObject({ replyId: reply.id, channelIds: ['talk'], channelTargets: [], includeDefault: false });
+});
+
+it('preserves an ordinary-only draft and an ordinary-only edit instead of restoring all parent channels', async () => {
+	const reply = replyParent('draftregular');
+	const form = openComposer(false, { reply });
+	await nextTick();
+	await fireEvent.click(form.getByTestId('ordinary-only'));
+	await fireEvent.update(form.getByTestId('post-form-text'), 'Keep regular');
+	await waitFor(() => expect(miLocalStorage.getItem('drafts')).toContain('Keep regular'));
+	form.unmount();
+	const restored = openComposer(false, { reply });
+	await waitFor(() => expect(restored.queryByTestId('selected-channel')).toBeNull());
+	restored.unmount();
+	const edited = openComposer(false, { reply: replyParent('otherparent'), initialNote: { ...quoteSource, replyId: 'otherparent', includeDefault: true } });
+	await waitFor(() => expect(edited.queryByTestId('selected-channel')).toBeNull());
+});
+
+it.each([false, true])('removes a vanished dedicated selection without silently adding another (restore=%s)', async restore => {
+	const reply = reactive(replyParent('draftdedicated' + restore, false));
+	let form = openComposer(false, { reply });
+	await nextTick();
+	await fireEvent.click(form.getByTestId('channel-only'));
+	await fireEvent.update(form.getByTestId('post-form-text'), 'Dedicated draft');
+	await waitFor(() => expect(miLocalStorage.getItem('drafts')).toContain('Dedicated draft'));
+	if (restore) form.unmount();
+	reply.channelPlacements = reply.channelPlacements!.slice(0, 1);
+	if (restore) form = openComposer(false, { reply });
+	await waitFor(() => expect(form.queryByTestId('selected-channel')).toBeNull());
+	expect((form.getByTestId('post-form-submit') as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('does not allow a private reply to gain channels', async () => {
+	const reply = replyParent('restricted');
+	reply.visibility = 'followers';
+	const form = openComposer(false, { reply });
+	await nextTick();
+	expect(form.queryByTestId('channel-only')).toBeNull();
+});
+
+it('names a denied destination and rechecks a changed parent when sending fails', async () => {
+	const reply = reactive(replyParent('denyremote', false));
+	const result = Promise.withResolvers<never>();
+	api.mockReturnValueOnce(result.promise).mockResolvedValueOnce({ status: 'missing', createdNote: null });
+	const form = openComposer(false, { reply });
+	await nextTick();
+	await fireEvent.click(form.getByTestId('channel-only'));
+	await fireEvent.update(form.getByTestId('post-form-text'), 'Keep this reply');
+	await fireEvent.click(form.getByTestId('post-form-submit'));
+	await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
+	reply.channelPlacements = reply.channelPlacements!.slice(0, 1);
+	result.reject({ code: 'INVALID_NOTE_PLACEMENT', kind: 'client', httpStatus: 400, info: { reason: 'AUTHORIZATION_REVOKED', destination: channel } });
+	await waitFor(() => expect(alert).toHaveBeenCalledWith({ type: 'error', text: 'Talk · https://peer.example\nPermission denied' }));
+	await waitFor(() => expect(form.queryByTestId('selected-channel')).toBeNull());
+	expect((form.getByTestId('post-form-submit') as HTMLButtonElement).disabled).toBe(true);
+	expect((form.getByTestId('post-form-text') as HTMLTextAreaElement).value).toBe('Keep this reply');
 });
 
 it.each(['reply', 'renote'] as const)('preserves the legacy local channel for a fixed %s target', async kind => {

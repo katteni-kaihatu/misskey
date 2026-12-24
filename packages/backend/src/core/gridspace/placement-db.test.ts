@@ -215,7 +215,7 @@ test.each([['g', origin, peerOrigin], ['r', peerOrigin, origin]])('%s lists, pla
 	}) as GridspacePlacementService;
 	const prepare = (id: string, text: string, cw: string | null) => sender.prepare({ id: author } as MiLocalUser, [{ origin: target, channelId: id }], true, { text, cw });
 	await expect(prepare(archived, 'post', null)).rejects.toThrow('CHANNEL_UNAVAILABLE');
-	await expect(prepare(blocked, 'post', null)).rejects.toThrow('AUTHORIZATION_REVOKED');
+	await expect(prepare(blocked, 'post', null)).rejects.toMatchObject({ message: 'AUTHORIZATION_REVOKED', destination: { origin: target, channelId: blocked } });
 	await expect(prepare(channelId, 'moderated', null)).rejects.toThrow('CHANNEL_UNAVAILABLE');
 
 	for (const [index, cw] of [null, 'Author CW'].entries()) {

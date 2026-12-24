@@ -10,7 +10,8 @@ import { DataSource, In, type EntityManager, type SelectQueryBuilder } from 'typ
 import type { Config } from '@/config.js';
 import { DI } from '@/di-symbols.js';
 import { canonicalGridspaceNoteUri } from '@/core/gridspace/note-protocol.js';
-import { MiGridspacePlacement } from '@/models/GridspacePlacement.js';
+import { MiGridspacePlacement, MiGridspacePlacementTarget } from '@/models/GridspacePlacement.js';
+import { includesDefault } from '@/misc/note-distribution.js';
 import { MiBlocking } from '@/models/Blocking.js';
 import { MiChannel } from '@/models/Channel.js';
 import { MiNote } from '@/models/Note.js';
@@ -59,7 +60,11 @@ export type PreparedPlacements = {
 	remote: Awaited<ReturnType<GridspacePlacementService['prepare']>>;
 };
 
-export class PlacementError extends Error {}
+export class PlacementError extends Error {
+	constructor(message: string, public readonly destination?: { origin: string; channelId: string }) {
+		super(message);
+	}
+}
 
 /** Called on validated API fields before resolving relative times or looking up peer state. */
 export function createInputHash(input: Record<string, unknown>): string {
@@ -177,17 +182,50 @@ export class NotePlacementService {
 		await this.peer.authorizeConversationWrite(user, root, 'reply', manager);
 	}
 
+	/** Return a conversation root only when it represents exactly the selected routes. */
+	public async authorizePlacedReply(manager: EntityManager, userId: string, parent: MiNote, prepared: PreparedPlacements): Promise<string | null> {
+		if (includesDefault(parent)) {
+			await this.lockConversation(manager, parent.id, parent.id);
+			if (!await this.readable(userId, parent.id, manager)) throw new PlacementError('invalid-conversation-parent');
+			return null;
+		}
+
+		// A dedicated conversation may be narrowed, never exported to another
+		// channel or the regular timeline. Check the live routes under the write lock.
+		const rootId = parent.multiNoteKind === 'root' ? parent.id : parent.multiNoteRootId;
+		if (!rootId || prepared.request.includeDefault) throw new PlacementError('incompatible-reply-destination');
+		await this.lockConversation(manager, rootId, parent.id);
+		await this.authorizeReply(manager, userId, rootId, parent.id);
+		const active = await manager.find(MiNoteChannelPlacement, {
+			where: { noteId: rootId, state: 'active' }, lock: { mode: 'pessimistic_read' },
+		});
+		const targets = await manager.find(MiGridspacePlacementTarget, {
+			where: { noteId: rootId }, lock: { mode: 'pessimistic_read' },
+		});
+		if (prepared.localIds.some(id => !active.some(item => item.channelId === id)) ||
+			prepared.remote.some(route => !targets.some(item => item.state === 'active' && item.peerOrigin === route.origin && item.channelId === route.channelId))) {
+			throw new PlacementError('incompatible-reply-destination');
+		}
+		// A pending or failed remote target could become active later. In that
+		// case keep this reply independent so its audience never grows implicitly.
+		return active.every(item => prepared.localIds.includes(item.channelId)) &&
+			targets.every(item => item.state === 'active' && prepared.remote.some(route => route.origin === item.peerOrigin && route.channelId === item.channelId))
+			? rootId : null;
+	}
+
 	public async stage(manager: EntityManager, note: MiNote, prepared?: PreparedPlacements, placementQuote = false) {
 		const canonicalUri = note.uri ?? this.origin + '/notes/' + note.id;
 		const ids = prepared?.localIds ?? (note.channelId ? [note.channelId] : []);
 		const checkDestination = prepared != null || placementQuote;
 		for (const channelId of ids) {
+			const destination = { origin: this.origin, channelId };
 			const channel = await manager.findOne(MiChannel, { where: { id: channelId }, lock: { mode: 'for_no_key_update' } });
-			if (!channel || (checkDestination && channel.isArchived)) throw new PlacementError('channel-unavailable');
+			if (!channel || (checkDestination && channel.isArchived)) throw new PlacementError('channel-unavailable', destination);
 			if (checkDestination && channel.userId && await manager.existsBy(MiBlocking, [
 				{ blockerId: channel.userId, blockeeId: note.userId }, { blockerId: note.userId, blockeeId: channel.userId },
-			])) throw new PlacementError('channel-unavailable');
-			if (prepared?.request.includeDefault && !channel.allowRenoteToExternal) throw new PlacementError('channel-disallows-external-renotes');
+			])) throw new PlacementError('channel-unavailable', destination);
+			if (prepared?.request.includeDefault && !channel.allowRenoteToExternal) throw new PlacementError('channel-disallows-external-renotes', destination);
+			if (note.multiNoteKind === 'conversation-reply') continue;
 			await manager.insert(MiNoteChannelPlacement, {
 				id: randomUUID(), noteId: note.id, channelId, canonicalUri,
 				sortAt: this.idService.parse(note.id).date, state: 'active',
@@ -198,7 +236,7 @@ export class NotePlacementService {
 		if (!prepared) return;
 		const { clientRequestId, inputHash } = prepared.request;
 		await manager.insert(MiNoteCreateReceipt, { userId: note.userId, clientRequestId, inputHash, canonicalUri, noteId: note.id, deleted: false });
-		if (prepared.remote.length > 0) await this.peer.stage(manager, note, prepared.remote);
+		if (prepared.remote.length > 0 && note.multiNoteKind !== 'conversation-reply') await this.peer.stage(manager, note, prepared.remote);
 	}
 
 	/** Backfill replies from placed threads without scanning the global note timeline. */

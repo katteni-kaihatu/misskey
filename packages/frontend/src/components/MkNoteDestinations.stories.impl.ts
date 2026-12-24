@@ -36,3 +36,13 @@ export const Default = {
 		] },
 	},
 } satisfies StoryObj<typeof MkNoteDestinations>;
+
+const replyChannels = [
+	{ ...channels[0], origin: 'https://local.example', channelId: channels[0].id },
+	{ ...peerChannels[0], origin: 'https://peer.community.example', channelId: peerChannels[0].id },
+];
+
+export const ChannelReply = {
+	...Default,
+	args: { ...Default.args, replyChannels, modelValue: { includeDefault: false, channels: replyChannels } },
+} satisfies StoryObj<typeof MkNoteDestinations>;

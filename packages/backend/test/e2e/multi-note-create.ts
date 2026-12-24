@@ -18,6 +18,12 @@ import { getValidator } from '../prelude/get-api-validator.js';
 import { MiUser } from '@/models/User.js';
 import { api, initTestDb, origin, role, signup, successfulApiCall, uploadFile } from '../utils.js';
 
+// The first signup owns the role APIs, regardless of which suite runs first.
+let admin: misskey.entities.SignupResponse;
+beforeAll(async () => {
+	admin = await signup({ username: 'root' });
+});
+
 describe('Channel-targeted native renotes', () => {
 	test('quotes a public note to the ordinary timeline and one channel', async () => {
 		const owner = await signup({ username: 'mixedquoteowner' });
@@ -198,8 +204,8 @@ describe('Multi-note creation', () => {
 		const db = await initTestDb(true);
 		const subscriber = new Redis(config.redisForPubsub);
 		try {
-			const assigned = await role(author);
-			expect((await api('admin/roles/assign', { userId: other.id, roleId: assigned.id }, author)).status).toBe(204);
+			const assigned = await role(admin);
+			expect((await api('admin/roles/assign', { userId: other.id, roleId: assigned.id }, admin)).status).toBe(204);
 			const antenna = await api('antennas/create', { name: 'dispatch', src: 'all', keywords: [['stream-replay']],
 				excludeKeywords: [], users: [], caseSensitive: false, withReplies: true, withFile: false }, author);
 			expect(antenna.status).toBe(200);
@@ -379,16 +385,68 @@ describe('Multi-note creation', () => {
 		const owner = await signup({ username: 'sensitiveowner' });
 		const archived = (await api('channels/create', { name: 'archived', isSensitive: true }, owner)).body.id;
 		const blocked = (await api('channels/create', { name: 'blocked', isSensitive: true }, owner)).body.id;
+		const parent = (await api('notes/create', { text: 'public parent', channelIds: [first], includeDefault: true, clientRequestId: randomUUID() }, other)).body.createdNote;
 		expect((await api('channels/update', { channelId: archived, isArchived: true }, owner)).status).toBe(200);
 		const reject = async (channelId: string) => {
 			const clientRequestId = randomUUID();
 			const response = await api('notes/create', { text: 'must not publish', includeDefault: true, channelIds: [first, channelId], clientRequestId }, author);
 			expect(response.status).toBe(400);
+			const reply = await api('notes/create', { text: 'reply', replyId: parent.id, includeDefault: true, channelIds: [first, channelId], clientRequestId }, author);
+			expect(reply.body).toMatchObject({ error: { code: 'INVALID_NOTE_PLACEMENT', info: { reason: 'channel-unavailable', destination: { channelId } } } });
+			expect((await api('notes/show', { noteId: parent.id }, other)).body.repliesCount).toBe(0);
 			expect((await api('notes/create-status', { clientRequestId }, author)).body.status).toBe('missing');
 		};
 		await reject(archived);
 		expect((await api('blocking/create', { userId: author.id }, owner)).status).toBe(200);
 		await reject(blocked);
+	});
+
+	test('keeps one reply across selected timelines, supports a narrower next reply and preserves the reply chain', async () => {
+		const post = async (parameters: misskey.entities.NotesCreateRequest, user = author) =>
+			(await successfulApiCall({ endpoint: 'notes/create', user, parameters })).createdNote;
+		const parent = await post({ text: 'mixed parent', channelIds: [first, second], includeDefault: true, localOnly: true, clientRequestId: randomUUID() });
+		const request = { text: 'mixed reply', replyId: parent.id, channelIds: [first, second], includeDefault: true, clientRequestId: randomUUID() };
+		const child = await post(request, other);
+		expect(child).toMatchObject({ replyId: parent.id, includeDefault: true, multiNoteKind: 'root', localOnly: true });
+		expect((await post(request, other)).id).toBe(child.id);
+		expect((await api('notes/show', { noteId: parent.id }, author)).body.repliesCount).toBe(1);
+		const nested = await post({ ...request, replyId: child.id, channelIds: [second], clientRequestId: randomUUID() });
+		expect(nested.channelPlacements?.map(p => p.channelId)).toEqual([second]);
+		const only = await post({ ...request, replyId: nested.id, includeDefault: false, clientRequestId: randomUUID() });
+		expect(only).toMatchObject({ replyId: nested.id, includeDefault: false, localOnly: true });
+		const inherited = await post({ text: 'dedicated continuation', replyId: only.id }, other);
+		expect(inherited.channelPlacements?.map(p => p.channelId).sort()).toEqual([first, second].sort());
+		const all = { ...request, replyId: inherited.id, includeDefault: false, clientRequestId: randomUUID() };
+		const continuation = await post(all);
+		expect(continuation).toMatchObject({ multiNoteKind: 'conversation-reply', replyId: inherited.id, includeDefault: false });
+		expect((await post(all)).id).toBe(continuation.id);
+		const subset = await post({ ...request, replyId: inherited.id, channelIds: [first], includeDefault: false, clientRequestId: randomUUID() });
+		expect(subset.channelPlacements?.map(p => p.channelId)).toEqual([first]);
+		const ordinary = await post({ text: 'ordinary only', replyId: parent.id }, other);
+		expect(ordinary.channelPlacements).toBeUndefined();
+		for (const channelId of [first, second]) {
+			const ids = (await successfulApiCall({ endpoint: 'channels/timeline', user: other, parameters: { channelId, limit: 100 } })).map(n => n.id);
+			expect(ids.filter(id => id === child.id)).toHaveLength(1);
+			expect(ids.includes(nested.id)).toBe(channelId === second);
+			expect(ids.includes(subset.id)).toBe(channelId === first);
+			expect(ids).not.toContain(ordinary.id);
+		}
+	});
+
+	test('does not export private or dedicated conversations or combine a placed reply with a quote', async () => {
+		const dedicated = (await api('notes/create', { text: 'only', includeDefault: false, channelIds: [first], clientRequestId: randomUUID() }, author)).body.createdNote;
+		const restricted = (await api('notes/create', { text: 'limited', visibility: 'followers' }, author)).body.createdNote;
+		for (const opts of [
+			{ replyId: dedicated.id, includeDefault: true, channelIds: [first] },
+			{ replyId: dedicated.id, includeDefault: false, channelIds: [second] },
+			{ replyId: restricted.id, includeDefault: true, channelIds: [first] },
+			{ replyId: restricted.id, includeDefault: true, channelIds: [first], renoteId: dedicated.id },
+		]) {
+			const clientRequestId = randomUUID();
+			const result = await api('notes/create', { ...opts, text: 'must not publish', clientRequestId }, author);
+			expect(result.status).toBe(400);
+			expect((await api('notes/create-status', { clientRequestId }, author)).body.status).toBe('missing');
+		}
 	});
 
 	test('checks descendant writes and inherits active channels without ordinary distribution', async () => {

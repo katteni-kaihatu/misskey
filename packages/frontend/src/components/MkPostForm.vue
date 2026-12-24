@@ -44,7 +44,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 		</button>
 	</MkPostFormHeader>
-	<MkNoteDestinations v-if="placementForm" v-model="destinations" :localOrigin="localOrigin" :localOnly="effectiveLocalOnly" :visibility="postVisibility" :disabled="posting || preparing || posted || legacyPlacementQuote" :peerEnabled="instance.features?.multiNotePeer === true" :token="candidateToken"/>
+	<MkNoteDestinations v-if="placementForm" :modelValue="destinations" :replyChannels="replyChannels" :localOrigin="localOrigin" :localOnly="effectiveLocalOnly" :visibility="postVisibility" :disabled="posting || preparing || posted || legacyPlacementQuote" :peerEnabled="instance.features?.multiNotePeer === true" :token="candidateToken" @update:modelValue="selectDestinations"/>
+	<MkInfo v-if="placementForm && replyIncomplete" warn>{{ i18n.ts._multiNote.replyChannelsUnavailable }}</MkInfo>
+	<MkInfo v-if="placementForm && replySelectionChanged" warn>{{ i18n.ts._multiNote.replyChannelsChanged }}</MkInfo>
+	<MkInfo v-if="invalidReplyHome" warn>{{ i18n.ts._multiNote.replyHomeRequired }}</MkInfo>
 	<MkInfo v-for="key in otherPendingDrafts" :key="key">
 		<button type="button" class="_textButton" @click="openPendingDraft(key)">{{ i18n.ts._multiNote.openPendingDraft }}</button>
 	</MkInfo>
@@ -117,7 +120,7 @@ import type { PollEditorModelValue } from '@/components/MkPollEditor.vue';
 import type { UploaderItem } from '@/composables/use-uploader.js';
 import MkPostFormActionBar from '@/components/MkPostFormActionBar.vue';
 import MkNoteDestinations from '@/components/MkNoteDestinations.vue';
-import { sameChannel, canUseDestinations, getDestinationVisibility, initialDestinations, noteInputHash, placementParams, recoverNoteCreate, startNoteCreate, withDraftLock } from '@/utility/multi-note.js';
+import { sameChannel, canUseDestinations, getDestinationVisibility, initialDestinations, noteInputHash, placementParams, recoverNoteCreate, replyDestinations, startNoteCreate, withDraftLock } from '@/utility/multi-note.js';
 import type { NoteDestinations, PendingNoteCreate } from '@/utility/multi-note.js';
 import MkPostFormFields from '@/components/MkPostFormFields.vue';
 import MkPostFormHeader from '@/components/MkPostFormHeader.vue';
@@ -244,7 +247,30 @@ const initialChannel = props.fixedQuoteDestination ?? props.initialChannelDestin
 	origin: localOrigin, channelId: props.channel.id, name: props.channel.name, color: props.channel.color,
 	isSensitive: props.channel.isSensitive, allowRenoteToExternal: props.channel.allowRenoteToExternal,
 } : null);
-const destinations = ref(initialDestinations(initialChannel));
+const replyDefaults = computed(() => replyTargetNote.value && !targetChannel.value && instance.features?.multiNote === true && !props.instant
+	? replyDestinations(replyTargetNote.value) : null);
+const replyChannels = computed(() => replyDefaults.value?.includeDefault === false ? replyDefaults.value.channels : undefined);
+const replyIncomplete = computed(() => replyTargetNote.value?.channelPlacementsUnavailable ||
+	replyTargetNote.value?.channelPlacements?.some(item => item.state === 'pending'));
+const destinations = ref(replyDefaults.value ?? initialDestinations(initialChannel));
+let editedDestinations = false;
+const replySelectionChanged = ref(false);
+
+function selectDestinations(value: NoteDestinations) {
+	editedDestinations = true;
+	replySelectionChanged.value = false;
+	destinations.value = value;
+}
+
+function updateReplySelection() {
+	const allowed = replyChannels.value;
+	if (!allowed || pendingCreate.value) return;
+	const selected = destinations.value.channels;
+	const channels = allowed.filter(item => selected.some(choice => sameChannel(item, choice)));
+	if (channels.length !== selected.length || destinations.value.includeDefault) replySelectionChanged.value = true;
+	destinations.value = { includeDefault: false, channels };
+}
+
 const pendingCreate = shallowRef<PendingNoteCreate | null>(null);
 const preparing = ref(false);
 const otherPendingDrafts = ref<string[]>([]);
@@ -257,6 +283,13 @@ const initiallyPlaced = !props.reply && !props.fixedQuoteDestination && !props.i
 	((!props.renote && !props.gridspaceQuote && initialChannel != null && (props.initialChannelDestination != null || instance.features?.multiNote === true)) ||
 		((selectableQuote || selectablePlacementQuote) && instance.features?.multiNote === true));
 const keepDestinationSelection = ref(initiallyPlaced);
+// A channel can be confirmed while the form is open. Never replace a manual
+// choice or a restored draft with a later update to the parent.
+watch([replyDefaults, () => preparing.value || posting.value || !!pendingCreate.value], ([value, busy]) => {
+	if (!value || busy || posted.value) return;
+	if (editedDestinations) updateReplySelection();
+	else destinations.value = value;
+});
 const hasQuote = computed(() => !!renoteTargetNote.value || !!quoteId.value || !!gridspaceQuote.value);
 const legacyPlacementQuote = computed(() => keepDestinationSelection.value && !!gridspaceQuote.value && !parsePlacementReference(gridspaceQuote.value));
 const unsupportedQuoteDestination = computed(() => legacyPlacementQuote.value && destinations.value.channels.some(channel => channel.origin !== localOrigin));
@@ -273,19 +306,21 @@ watch(destinations, value => {
 	if (!props.instant && !replyTargetNote.value && !renoteTargetNote.value && !quoteId.value && !gridspaceQuote.value && !scheduledAt.value && (value.channels.length || !value.includeDefault)) keepDestinationSelection.value = true;
 }, { deep: true, flush: 'sync' });
 const placementForm = computed(() => !fixedQuoteDestination.value && (instance.features?.multiNote === true || keepDestinationSelection.value) && !props.instant &&
-	!replyTargetNote.value && (!hasQuote.value || keepDestinationSelection.value) && !scheduledAt.value);
+	(!replyTargetNote.value || replyDefaults.value != null) && (!hasQuote.value || keepDestinationSelection.value) && !scheduledAt.value);
 const fixedReference = computed(() => !!fixedQuoteDestination.value && !!gridspaceQuote.value && !!parsePlacementReference(gridspaceQuote.value) &&
 	!replyTargetNote.value && !renoteTargetNote.value && !quoteId.value && !scheduledAt.value &&
 	!destinations.value.includeDefault && destinations.value.channels.length === 1 && sameChannel(destinations.value.channels[0], fixedQuoteDestination.value));
 const placementSubmission = computed(() => placementForm.value || fixedReference.value);
 const channelOnlyPost = computed(() => placementSubmission.value && !destinations.value.includeDefault && destinations.value.channels.length > 0);
 const postVisibility = computed(() => placementSubmission.value ? getDestinationVisibility(destinations.value, visibility.value) : visibility.value);
-const explicitDestinations = computed(() => !!fixedQuoteDestination.value || (keepDestinationSelection.value && (!destinations.value.includeDefault || destinations.value.channels.length > 0)));
+const invalidReplyHome = computed(() => channelOnlyPost.value && replyTargetNote.value?.visibility === 'home');
+const explicitDestinations = computed(() => !!fixedQuoteDestination.value || ((keepDestinationSelection.value || replyDefaults.value != null) && (!destinations.value.includeDefault || destinations.value.channels.length > 0)));
 const hasPlacements = computed(() => placementSubmission.value && destinations.value.channels.length > 0);
 const placementsUnavailable = computed(() => hasPlacements.value && (instance.features?.multiNote !== true ||
 	(destinations.value.channels.some(item => item.origin !== localOrigin) && instance.features?.multiNotePeer !== true)));
 const serverDraftChannel = computed(() => {
 	if (!placementForm.value) return targetChannel.value?.id ?? null;
+	if (replyTargetNote.value) return null;
 	const [only] = destinations.value.channels;
 	return !destinations.value.includeDefault && destinations.value.channels.length === 1 && only.origin === localOrigin ? only.channelId : null;
 });
@@ -393,6 +428,8 @@ const cwTextLength = computed((): number => {
 const maxCwTextLength = 100;
 
 const canPost = computed((): boolean => {
+	if (invalidReplyHome.value || (replyChannels.value && (destinations.value.includeDefault ||
+		destinations.value.channels.some(item => !replyChannels.value?.some(allowed => sameChannel(allowed, item)))))) return false;
 	return !missingDraftAccountId.value && !placementsUnavailable.value && !unsupportedQuoteDestination.value && !invalidQuoteDestinations.value && (!explicitDestinations.value || placementSubmission.value) && (!placementSubmission.value || canUseDestinations(destinations.value, postVisibility.value)) && !preparing.value &&
 		!props.mock && !resolvingLinkedQuote.value && !posting.value && !posted.value && !uploader.uploading.value && (uploader.items.value.length === 0 || uploader.readyForUpload.value) &&
 		(
@@ -818,7 +855,9 @@ function removeVisibleUser(id: string) {
 }
 
 function clear(options: { resetHashtags?: boolean } = {}) {
-	destinations.value = initialDestinations(initialChannel);
+	editedDestinations = false;
+	replySelectionChanged.value = false;
+	destinations.value = replyDefaults.value ?? initialDestinations(initialChannel);
 	keepDestinationSelection.value = initiallyPlaced;
 	text.value = '';
 	cw.value = null;
@@ -1418,6 +1457,8 @@ async function sendPost(ev?: PointerEvent) {
 		}
 	}
 
+	// Always send exactly the checked destinations. The parent may have other
+	// placements the viewer cannot see, even when every visible box is checked.
 	const submittedDraft = hasPlacements.value ? snapshotDraft() : null;
 	const skipRelays = relayDeliveryDisabled.value;
 	let postData = {
@@ -1571,11 +1612,30 @@ async function sendPost(ev?: PointerEvent) {
 	}).catch(async err => {
 		posting.value = false;
 		if (placementRequest && pendingCreate.value) await releaseRejectedCreate(pendingCreate.value, err, token);
-		os.alert({
-			type: 'error',
-			text: err.message + '\n' + (err as any).id,
-		});
+		const replyError = replyTargetNote.value && err.code === 'INVALID_NOTE_PLACEMENT' ? replyPlacementError(err.info?.reason) : null;
+		const failed = err.info?.destination && submittedDraft?.destinations?.channels.find(item => sameChannel(item, err.info.destination));
+		const label = failed ? failed.name + ' · ' + failed.origin + '\n' : '';
+		os.alert({ type: 'error', text: replyError ? label + replyError : err.message + '\n' + (err as any).id });
 	});
+}
+
+function replyPlacementError(reason?: string) {
+	switch (reason) {
+		case 'incompatible-reply-destination':
+		case 'invalid-conversation-parent':
+		case 'invalid-conversation-root':
+			return i18n.ts._multiNote.replyChannelsChanged;
+		case 'channel-disallows-external-renotes':
+			return i18n.ts._multiNote.externalRenoteRestricted;
+		case 'channel-unavailable':
+		case 'CHANNEL_UNAVAILABLE':
+			return i18n.ts._gridspace.channelPostUnavailable;
+		case 'public-post-permission-required':
+		case 'AUTHORIZATION_REVOKED':
+			return i18n.ts._multiNote.replyChannelDenied;
+		default:
+			return null;
+	}
 }
 
 async function postAsScheduled() {
@@ -1772,7 +1832,9 @@ async function openAccountMenu(ev: PointerEvent) {
 				scheduledAt.value = draft.scheduledAt ?? null;
 				keepDestinationSelection.value = false;
 				targetChannel.value = draft.channel as PostFormProps['channel'];
-				destinations.value = initialDestinations(draft.channel ? { origin: localOrigin, channelId: draft.channel.id, name: draft.channel.name, color: draft.channel.color } : null);
+				// Server drafts only store a single channel or a regular post.
+				selectDestinations(replyChannels.value ? { includeDefault: false, channels: replyChannels.value } :
+					initialDestinations(draft.channel ? { origin: localOrigin, channelId: draft.channel.id, name: draft.channel.name, color: draft.channel.color } : null));
 
 				serverDraftId.value = draft.id;
 			},
@@ -1930,10 +1992,13 @@ onMounted(() => {
 				scheduledAt.value = draft.data.scheduledAt ?? null;
 				fixedQuoteDestination.value = draft.data.fixedQuoteDestination ?? props.fixedQuoteDestination;
 				if (draft.data.destinations) {
-					destinations.value = draft.data.destinations;
+					selectDestinations(draft.data.destinations);
 					keepDestinationSelection.value = draft.data.destinations.channels.length > 0 || !draft.data.destinations.includeDefault;
+				} else if (replyDefaults.value?.includeDefault) {
+					selectDestinations(initialDestinations());
 				}
 				pendingCreate.value = draft.data.pendingCreate ?? null;
+				if (draft.data.destinations) updateReplySelection();
 				if (draft.data.postAccountId) {
 					postAccount.value = store.s.accountInfos[host + '/' + draft.data.postAccountId] ?? null;
 					if (!postAccount.value) missingDraftAccountId.value = draft.data.postAccountId;
@@ -1946,10 +2011,14 @@ onMounted(() => {
 			const init = props.initialNote;
 			gridspaceQuote.value = init.gridspaceQuote ?? null;
 			if (init.multiNoteKind === 'root') {
+				editedDestinations = true;
 				keepDestinationSelection.value = true;
 				destinations.value = { includeDefault: init.includeDefault === true, channels: (init.channelPlacements ?? [])
 					.filter(item => item.state === 'active' || item.state === 'pending' || item.state === 'failed')
-					.map(({ origin, channelId, color, name }) => ({ origin, channelId, color, name })) };
+					.map(({ origin, channelId, color, name, isArchived, allowRenoteToExternal }) => ({ origin, channelId, color, name, isArchived, allowRenoteToExternal })) };
+				updateReplySelection();
+			} else if (replyDefaults.value?.includeDefault) {
+				selectDestinations(initialDestinations());
 			}
 			text.value = init.text ? init.text : '';
 			useCw.value = init.cw != null;

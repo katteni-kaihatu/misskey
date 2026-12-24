@@ -344,7 +344,8 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 			const existing = await this.notePlacementService.status(user.id, data.multiNote.clientRequestId, data.multiNote.inputHash);
 			if (existing.status === 'deleted') throw new PlacementError('request-note-deleted');
 			if (existing.note) return existing.note;
-			if (data.channelId || data.replyId || (data.renoteId && data.multiNote.channelIds.length + data.multiNote.channelTargets.length !== 1)) throw new PlacementError('incompatible-destination');
+			if (data.channelId || (data.replyId && (data.renoteId || data.prepareGridspaceQuote || data.multiNoteConversationRootId)) ||
+				(data.renoteId && data.multiNote.channelIds.length + data.multiNote.channelTargets.length !== 1)) throw new PlacementError('incompatible-destination');
 			if (data.prepareGridspaceQuote && ((data.multiNote.includeDefault && !quoteWithContent) || data.multiNote.channelIds.length + data.multiNote.channelTargets.length !== 1)) {
 				throw new PlacementError('incompatible-destination');
 			}
@@ -543,7 +544,15 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 		isCat: MiUser['isCat'];
 	}, data: Option, silent = false): Promise<MiNote> {
 		if (data.renote?.multiNoteKind && !includesDefault(data.renote)) throw new PlacementError('dedicated-note-renote');
-		if (data.reply?.multiNoteKind && !includesDefault(data.reply)) {
+		if (data.reply && data.multiNote) {
+			// An explicitly placed reply owns its own destinations, independent of
+			// the thread root. Never turn a restricted reply into a public placement.
+			if (data.reply.channelId || !['public', 'home'].includes(data.reply.visibility) ||
+				(data.reply.visibility === 'home' && !data.multiNote.includeDefault) ||
+				(!includesDefault(data.reply) && (!data.reply.multiNoteKind || data.multiNote.includeDefault))) {
+				throw new PlacementError('incompatible-reply-destination');
+			}
+		} else if (data.reply?.multiNoteKind && !includesDefault(data.reply)) {
 			const rootId = data.reply.multiNoteKind === 'root' ? data.reply.id : data.reply.multiNoteRootId;
 			if (!rootId || (data.multiNoteConversationRootId && data.multiNoteConversationRootId !== rootId)) throw new PlacementError('invalid-conversation-root');
 			data.multiNoteConversationRootId = rootId;
@@ -803,11 +812,8 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 			replyId: data.reply ? data.reply.id : null,
 			renoteId: data.renote ? data.renote.id : null,
 			channelId: data.channel ? data.channel.id : null,
-			threadId: data.reply
-				? data.reply.threadId
-					? data.reply.threadId
-					: data.reply.id
-				: null,
+			// A channel-only branch can start part way through an ordinary thread.
+			threadId: data.multiNoteConversationRootId ?? data.reply?.threadId ?? data.reply?.id ?? null,
 			name: data.name,
 			postingClient: user.host == null ? data.postingClient ?? null : null,
 			text: data.text,
@@ -867,6 +873,14 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 					if (data.placements) {
 						const existing = await this.notePlacementService.lockRequest(transactionalEntityManager, insert, data.placements);
 						if (existing) return existing;
+					}
+					if (data.placements && data.reply) {
+						const rootId = await this.notePlacementService.authorizePlacedReply(transactionalEntityManager, user.id, data.reply, data.placements);
+						if (rootId) {
+							insert.multiNoteKind = 'conversation-reply';
+							insert.multiNoteRootId = rootId;
+							insert.threadId = rootId;
+						}
 					}
 					if (data.multiNoteConversationRootId) {
 						await this.notePlacementService.lockConversation(transactionalEntityManager, data.multiNoteConversationRootId, data.reply!.id);

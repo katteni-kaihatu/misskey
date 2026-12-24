@@ -13,6 +13,7 @@ export type PostingChannel = {
 	color: string;
 	isSensitive?: boolean;
 	allowRenoteToExternal?: boolean;
+	isArchived?: boolean;
 };
 
 export type ChannelRoute = Pick<PostingChannel, 'origin' | 'channelId'>;
@@ -68,6 +69,19 @@ export function initialDestinations(channel?: PostingChannel | null): NoteDestin
 	return { includeDefault: channel == null, channels: channel ? [channel] : [] };
 }
 
+// Use the immediate parent, not the first note in the thread. A failed or
+// removed placement must not silently be re-created by someone else's reply.
+export function replyDestinations(parent: entities.Note): NoteDestinations | null {
+	if (parent.channelId || parent.isHidden || !['public', 'home'].includes(parent.visibility)) return null;
+	const channels: PostingChannel[] = [];
+	for (const item of parent.channelPlacements ?? []) {
+		if (item.state !== 'active' || channels.some(selected => sameChannel(selected, item))) continue;
+		const { origin, channelId, name, color, isSensitive, allowRenoteToExternal, isArchived } = item;
+		channels.push({ origin, channelId, name, color, isSensitive, allowRenoteToExternal, isArchived });
+	}
+	return { includeDefault: parent.includeDefault !== false, channels };
+}
+
 export function sameChannel(a: ChannelRoute, b: ChannelRoute): boolean {
 	return a.origin === b.origin && a.channelId === b.channelId;
 }
@@ -85,6 +99,7 @@ export function placementParams(destinations: NoteDestinations, localOrigin: str
 
 export function canUseDestinations(destinations: NoteDestinations, visibility: string): boolean {
 	if (!destinations.channels.length) return destinations.includeDefault;
+	if (destinations.channels.some(channel => channel.isArchived)) return false;
 	return (visibility === 'public' || (destinations.includeDefault && visibility === 'home')) &&
 		(!destinations.includeDefault || destinations.channels.every(channel => channel.allowRenoteToExternal !== false));
 }

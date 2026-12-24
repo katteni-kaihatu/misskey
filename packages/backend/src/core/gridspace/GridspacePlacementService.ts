@@ -23,7 +23,7 @@ import type { ChannelUpdate } from './channel-protocol.js';
 import { MiNoteChannelPlacement, MiNoteCreateReceipt } from '@/models/NotePlacement.js';
 import { MiGridspaceNoteTombstone } from '@/models/Gridspace.js';
 import { MiGridspacePlacement, MiGridspacePlacementTarget } from '@/models/GridspacePlacement.js';
-import { NotePlacementService, type PlacementMap } from '@/core/NotePlacementService.js';
+import { NotePlacementService, PlacementError, type PlacementMap } from '@/core/NotePlacementService.js';
 import type { GridspaceSearchService } from './GridspaceSearchService.js';
 import { IdService } from '@/core/IdService.js';
 import { RoleService } from '@/core/RoleService.js';
@@ -177,7 +177,12 @@ export class GridspacePlacementService implements OnModuleInit, OnApplicationShu
 		const hash = previewHash(preview);
 		const prepared = [];
 		for (const { channelId } of targets) {
-			const row = await this.call<'prepare', PreparedRemotePlacement>('prepare', { ...credential, preview, hash, includeDefault, channelId });
+			const row = await this.call<'prepare', PreparedRemotePlacement>('prepare', { ...credential, preview, hash, includeDefault, channelId }).catch(error => {
+				if (error instanceof GridspaceLinkError && ['AUTHORIZATION_REVOKED', 'CHANNEL_UNAVAILABLE'].includes(error.code)) {
+					throw new PlacementError(error.code, { origin: this.peer!.peerOrigin, channelId });
+				}
+				throw error;
+			});
 			if (row.origin !== this.peer!.peerOrigin || row.channelId !== channelId || typeof row.name !== 'string' || typeof row.color !== 'string') throw unavailable();
 			prepared.push(row);
 		}

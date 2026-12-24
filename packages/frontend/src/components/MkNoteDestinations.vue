@@ -6,7 +6,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
 <fieldset :class="$style.root" :disabled="disabled">
 	<legend>{{ i18n.ts._multiNote.destinations }}</legend>
-	<div :class="$style.row">
+	<div v-if="replyChannels" :class="$style.results">
+		<label v-for="item in replyChannels" :key="channelKey(item)" :class="$style.option">
+			<input type="checkbox" :checked="model.channels.some(selected => sameChannel(selected, item))" @change="toggle(item)">
+			<i class="ti ti-device-tv" :style="{ color: item.color }" aria-hidden="true"></i>
+			<span :class="$style.name">{{ item.name }}</span>
+			<small :class="$style.site">{{ siteName(item.origin) }}</small>
+			<small v-if="item.isArchived">{{ i18n.ts.archived }}</small>
+		</label>
+	</div>
+	<div v-else :class="$style.row">
 		<label :class="$style.chip"><input type="checkbox" :checked="model.includeDefault" @change="model = { ...model, includeDefault: !model.includeDefault }">{{ i18n.ts._multiNote.defaultDestination }}</label>
 		<button v-for="item in visibleChannels" :key="channelKey(item)" type="button" class="_button" :class="$style.chip" :title="item.name + ' · ' + item.origin" :aria-label="i18n.tsx._multiNote.removeSelection({ name: item.name + ' · ' + siteName(item.origin) })" @click="toggle(item)">
 			<i class="ti ti-device-tv" :style="{ color: item.color }" aria-hidden="true"></i>
@@ -16,7 +25,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<button v-if="model.channels.length > 3" type="button" class="_textButton" :aria-expanded="expanded" @click="expanded = !expanded">{{ expanded ? i18n.ts.showLess : i18n.tsx._multiNote.moreChannels({ count: model.channels.length - 3 }) }}</button>
 		<button type="button" class="_textButton" :aria-expanded="open" @click="open = !open"><i class="ti ti-plus" aria-hidden="true"></i> {{ i18n.ts._multiNote.chooseChannels }}</button>
 	</div>
-	<div v-if="open" :class="$style.picker">
+	<div v-if="open && !replyChannels" :class="$style.picker">
 		<div :class="$style.filters">
 			<MkButton small :disabled="disabled" aria-haspopup="menu" :aria-expanded="menuOpen" :aria-label="i18n.ts._multiNote.channelList + ' · ' + groupLabel" @click="chooseGroup">
 				{{ groupLabel }} <i class="ti ti-chevron-down" aria-hidden="true"></i>
@@ -47,7 +56,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</button>
 		</div>
 	</div>
-	<p v-if="!model.channels.length && !model.includeDefault" role="status">{{ i18n.ts._multiNote.noDestinations }}</p>
+	<p v-if="replyChannels?.length === 0" role="status">{{ i18n.ts._multiNote.unavailable }}</p>
+	<p v-else-if="!model.channels.length && !model.includeDefault" role="status">{{ i18n.ts._multiNote.noDestinations }}</p>
+	<p v-else-if="archivedNames.length" role="status">{{ i18n.tsx._multiNote.archivedDestinations({ names: archivedNames.join('、') }) }}</p>
 	<p v-else-if="model.channels.length && visibility !== 'public' && (!model.includeDefault || visibility !== 'home')" role="status">{{ model.includeDefault ? i18n.ts._multiNote.requiresPublicOrHome : i18n.ts._multiNote.requiresPublic }}</p>
 	<p v-else-if="model.includeDefault && model.channels.some(item => item.allowRenoteToExternal === false)" role="status">{{ i18n.ts._multiNote.externalRenoteRestricted }}</p>
 	<p v-else-if="!model.includeDefault">{{ i18n.ts._multiNote.channelOnly }}</p>
@@ -65,8 +76,9 @@ import { misskeyApi } from '@/utility/misskey-api.js';
 import { sameChannel } from '@/utility/multi-note.js';
 import type { NoteDestinations, PostingChannel } from '@/utility/multi-note.js';
 
-const props = defineProps<{ visibility: string; disabled?: boolean; localOnly?: boolean; localOrigin: string; peerEnabled?: boolean; token?: string }>();
+const props = defineProps<{ visibility: string; disabled?: boolean; localOnly?: boolean; localOrigin: string; peerEnabled?: boolean; token?: string; replyChannels?: PostingChannel[] }>();
 const model = defineModel<NoteDestinations>({ required: true });
+const archivedNames = computed(() => model.value.channels.filter(item => item.isArchived).map(item => item.name));
 const open = ref(false);
 const expanded = ref(false);
 const query = ref('');
