@@ -11,6 +11,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<MkA v-if="item.state === 'active'" :class="$style.chip" :to="channelPath(item)" @click.stop>
 				<i class="ti ti-device-tv" :style="{ color: item.color ?? undefined }" aria-hidden="true"></i> {{ label(item) }}
 			</MkA>
+			<span v-else-if="item.state === 'pending'" :class="$style.chip">{{ label(item) }}</span>
 			<span v-else :class="$style.chip">{{ label(item) }} · {{ i18n.ts._multiNote[item.state] }}</span>
 		</template>
 		<button v-if="placements.length > 3" type="button" class="_textButton" :aria-expanded="expanded" @click.stop="expanded = !expanded">

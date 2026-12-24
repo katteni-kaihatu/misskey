@@ -30,6 +30,7 @@ import { claimAchievement } from '@/utility/achievements.js';
 import { showMovedDialog } from '@/utility/show-moved-dialog.js';
 import { getAppearNote } from '@/utility/get-appear-note.js';
 import { prefer } from '@/preferences.js';
+import { store } from '@/store.js';
 import { applyNoteViewPlugins } from '@/utility/note-view-plugins.js';
 import { $i } from '@/i.js';
 import { i18n } from '@/i18n.js';
@@ -95,30 +96,45 @@ export function checkBuiltinSoftMute(
 	return false;
 }
 
-// A card can receive the initial snapshot before the peer confirms placement.
-// Only refresh placement data, including after a manual retry from the menu.
-function watchPendingPlacements(note: Misskey.entities.Note, deleted: Ref<boolean>) {
-	const hasPending = () => !deleted.value && note.channelPlacements?.some(item => item.state === 'pending');
-	watch(hasPending, (pending, _, onCleanup) => {
-		if (!pending) return;
+// Ordinary viewers don't receive pending targets. A confirmation can also land
+// between packing the timeline and subscribing to this note.
+function watchChannelPlacements(note: Misskey.entities.Note, deleted: Ref<boolean>) {
+	const revision = ref(0);
+	const hasPending = () => note.channelPlacements?.some(item => item.state === 'pending') ?? false;
+	const age = Date.now() - Date.parse(note.createdAt);
+	// A visible local channel can be followed by a second, remote destination.
+	// Allow longer for an empty list (including queued timeline rows).
+	const initialCount = note.channelPlacements?.length ?? 0;
+	const realtime = $i && store.s.realtimeMode;
+	const initialCheck = note.userId !== $i?.id && note.includeDefault && age >= 0 &&
+		age < (initialCount && realtime ? 10000 : 120000);
+	watch([revision, hasPending, deleted], ([version, pending, removed], [previousVersion], onCleanup) => {
+		const notified = previousVersion != null && version !== previousVersion;
+		const checkSnapshot = previousVersion == null && initialCheck;
+		if (removed || (!notified && !pending && !checkSnapshot)) return;
 		const controller = new AbortController();
-		// Allow one 3-second delivery cycle before checking. Back off if the peer is slow.
-		let delay = 4000;
+		// Group concurrent confirmations. Without an event allow one delivery cycle.
+		let delay = notified ? 100 : 4000;
 		let timer = window.setTimeout(check, delay);
 
 		async function check() {
 			const previous = note.channelPlacements;
 			const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]);
 			const latest = await misskeyApi('notes/show', { noteId: note.id }, undefined, signal).catch(() => null);
-			if (controller.signal.aborted || !hasPending()) return;
+			if (controller.signal.aborted || deleted.value || version !== revision.value) return;
 			// A menu action may have replaced the placements while this request was in flight.
-			if (previous === note.channelPlacements && latest?.id === note.id &&
-				!latest.isHidden && latest.channelPlacements && !latest.channelPlacementsUnavailable) {
+			if (previous !== note.channelPlacements) {
+				if (!hasPending()) return;
+			} else if (latest?.id === note.id && !latest.isHidden && latest.channelPlacements && !latest.channelPlacementsUnavailable) {
 				note.channelPlacements = latest.channelPlacements;
 				note.channelPlacementsUnavailable = latest.channelPlacementsUnavailable;
+				// Without a live subscription, allow a slow peer the same bounded retries
+				// even if the initial list already had a local destination.
+				const waitingForPeer = checkSnapshot && !pending && latest.channelPlacements.length <= (realtime ? 0 : initialCount);
+				if (!hasPending() && !waitingForPeer) return;
 			}
-			delay *= 2;
-			if (hasPending() && delay <= 64000) timer = window.setTimeout(check, delay);
+			delay = Math.max(4000, delay * 2);
+			if (delay <= 64000) timer = window.setTimeout(check, delay);
 		}
 
 		onCleanup(() => {
@@ -126,6 +142,7 @@ function watchPendingPlacements(note: Misskey.entities.Note, deleted: Ref<boolea
 			controller.abort();
 		});
 	}, { immediate: true });
+	return () => { revision.value++; };
 }
 
 /** MkNote, MkNoteDetailedの共通ロジック */
@@ -149,23 +166,21 @@ export function useNote(
 	// 基本状態
 	const isRenote = Misskey.note.isPureRenote(rawNote);
 	const appearNote = getAppearNote(rawNote) ?? rawNote;
+	const isDeleted = ref(false);
 
 	// キャプチャ（ストリーム購読）
 	const { $note: $appearNote, subscribe: subscribeManuallyToNoteCapture } = useNoteCapture({
 		note: appearNote,
 		parentNote: rawNote,
 		mock: props.mock,
+		onPlacementsUpdated: !props.mock && !hideByPlugin && !appearNote.isHidden && appearNote.multiNoteKind === 'root'
+			? watchChannelPlacements(appearNote, isDeleted) : undefined,
 	});
 
 	// 各種フラグ状態
 	const showContent = ref(false);
-	const isDeleted = ref(false);
 	const translating = ref(false);
 	const translation = ref<Misskey.entities.NotesTranslateResponse | null>(null);
-
-	if ($i && !props.mock && !hideByPlugin && !appearNote.isHidden && appearNote.multiNoteKind === 'root' && appearNote.userId === $i.id) {
-		watchPendingPlacements(appearNote, isDeleted);
-	}
 
 	// ミュート判定
 	// mutedはミュート解除の操作で書き換わるのでrefだが、hardMutedは解除できないのでリアクティブにしない

@@ -4,6 +4,7 @@
  */
 
 import { afterEach, expect, test, vi } from 'vitest';
+import ts from 'typescript';
 import * as Vue from 'vue';
 import { h } from 'vue';
 import { compileTemplate, parse } from 'vue/compiler-sfc';
@@ -38,9 +39,13 @@ test.each([
 		id: 'local-mirror', uri: canonicalUri + '/activity', createdAt: '2026-11-14T00:00:00Z',
 		user: { ...user, host: 'source.example' }, channelId: null, channel: null, text: 'Native body', cw: null, files: [], visibility: 'public',
 		multiNoteKind: 'root', includeDefault: true,
-		channelPlacements: ['General', 'Music'].map((name, index) => ({ origin, canonicalUri, channelId: name.toLowerCase(), name, color: index === 0 ? '#ff0000' : '#0000ff', state: 'active' })),
+		channelPlacements: [
+			{ origin, canonicalUri, channelId: 'waiting', name: 'Waiting', state: 'pending', color: '#eeeeee' },
+			...['General', 'Music'].map((name, index) => ({ origin, canonicalUri, channelId: name.toLowerCase(), name, color: index === 0 ? '#ff0000' : '#0000ff', state: 'active' as const })),
+		],
 	} satisfies Partial<entities.Note>;
-	const Native = Vue.defineComponent({ render: new Function('Vue', compiled.code)(Vue), setup: () => ({
+	const renderCode = ts.transpileModule(compiled.code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
+	const Native = Vue.defineComponent({ render: new Function('Vue', renderCode)(Vue), setup: () => ({
 		hardMuted: false, hideByPlugin: false, muted: false, prefer: { s: {} }, keymap: {}, isRenote: false, renoteCollapsed: false, isGridspaceReferenceRenote,
 		note, appearNote: note, inChannel: null, notePage: () => '/notes/local-mirror', mock: true, showContent: true, canRenote: true, reply, isUnavailableGridspaceNote: () => false, i18n: { ts: {} },
 	}) });
@@ -51,6 +56,7 @@ test.each([
 	} });
 	const article = view.getByRole('article');
 	expect(article.contains(view.getByText('Regular timeline'))).toBe(true);
+	expect(view.getByText('Waiting @source.example').tagName).toBe('SPAN');
 	for (const name of ['General', 'Music']) {
 		const link = view.getByRole('link', { name: name + ' @source.example' });
 		expect(article.contains(link)).toBe(true);

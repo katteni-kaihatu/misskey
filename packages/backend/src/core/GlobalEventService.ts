@@ -115,6 +115,7 @@ export interface DriveEventTypes {
 }
 
 export interface NoteEventTypes {
+	channelPlacementsUpdated: Record<string, never>;
 	extendedReactionUpdated: Record<string, never>;
 	pollVoted: {
 		choice: number;

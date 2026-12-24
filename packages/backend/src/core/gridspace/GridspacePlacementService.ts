@@ -606,19 +606,32 @@ export class GridspacePlacementService implements OnModuleInit, OnApplicationShu
 
 	private async receiveStatus(input: PlacementStatus): Promise<{ ok: boolean }> {
 		ownedId(input.canonicalUri, this.config.url, 'notes');
-		return this.db.transaction(async manager => {
+		const changedNoteId = await this.db.transaction(async manager => {
 			const repo = manager.getRepository(MiGridspacePlacementTarget);
 			const row = await repo.findOne({ where: { canonicalUri: input.canonicalUri, channelId: input.channelId, peerOrigin: this.peer!.peerOrigin }, lock: { mode: 'pessimistic_write' } });
-			if (!row || input.sourceRevision !== row.sourceRevision || input.targetRevision < row.targetRevision || row.state === 'origin-deleted') return { ok: true };
-			if (row.state === 'removed' && input.state !== 'removed') return { ok: true };
-			if (row.permanentFailure && input.state === 'active') return { ok: true };
-			if (row.state === input.state && row.targetRevision === input.targetRevision && row.retryAt === null) return { ok: true };
+			if (!row || input.sourceRevision !== row.sourceRevision || input.targetRevision < row.targetRevision || row.state === 'origin-deleted') return null;
+			if (row.state === 'removed' && input.state !== 'removed') return null;
+			if (row.permanentFailure && input.state === 'active') return null;
+			if (row.state === input.state && row.targetRevision === input.targetRevision && row.retryAt === null) return null;
 			if (input.state === 'active' && !input.placementId) throw unavailable();
 			await repo.update(row.id, { state: input.state, placementId: input.placementId, targetRevision: input.targetRevision, version: randomUUID(), retryAt: null, attempts: 0 });
 			await recordPlacementChange(manager, { kind: input.state === 'active' ? 'place-add' : input.state === 'removed' ? 'place-remove' : 'origin-delete',
 				canonicalUri: row.canonicalUri, channelOrigin: row.peerOrigin, channelId: row.channelId, sourceRevision: row.sourceRevision, targetRevision: input.targetRevision, noteId: row.noteId });
-			return { ok: true };
+			return row.includeDefault && input.state !== 'origin-deleted' ? row.noteId : null;
 		});
+		// Only signal after commit. Each subscriber must resolve the channel list with their own permissions.
+		if (changedNoteId) {
+			try {
+				const note = await this.db.getRepository(MiNote).findOne({
+					where: { id: changedNoteId, multiNoteKind: 'root', includeDefault: true },
+					select: { id: true, userId: true, visibility: true, visibleUserIds: true, mentions: true, replyUserId: true },
+				});
+				if (note) await this.modules.get(GlobalEventService, { strict: false }).publishNoteStream(note, 'channelPlacementsUpdated', {});
+			} catch {
+				// A missed live update must not turn a committed placement into a delivery retry.
+			}
+		}
+		return { ok: true };
 	}
 
 	private async lockAppOriginal(manager: EntityManager, user: MiLocalUser, noteId: string) {

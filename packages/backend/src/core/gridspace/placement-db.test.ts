@@ -84,6 +84,32 @@ test('deleting a channel schedules target-owned removals and a timeline event wi
 	expect(await db.query('SELECT kind, "channelOrigin" FROM gridspace_timeline_outbox WHERE "canonicalUri" = $1', [canonicalUri])).toEqual([{ kind: 'place-remove', channelOrigin: origin }]);
 });
 
+test('only committed changes to a default post notify subscribers, without disclosing channel information', async () => {
+	const targets = db.getRepository(MiGridspacePlacementTarget);
+	const observed: string[] = [];
+	const publishNoteStream = vi.fn(async (note: { id: string }) => {
+		observed.push((await targets.findOneByOrFail({ noteId: note.id })).state);
+	});
+	const receiver = Object.assign(Object.create(GridspacePlacementService.prototype), {
+		db, config: { url: origin }, peer: { origin, peerOrigin }, modules: { get: () => ({ publishNoteStream }) },
+	}) as GridspacePlacementService;
+	for (const includeDefault of [true, false]) {
+		const noteId = includeDefault ? 'livepublic' : 'livechannel';
+		const input = { canonicalUri: origin + '/notes/' + noteId, channelId: 'live', sourceRevision: 1, placementId: randomUUID() };
+		await db.query(`INSERT INTO note (id, "userId", "multiNoteKind", "includeDefault") VALUES ($1, 'author', 'root', $2)`, [noteId, includeDefault]);
+		await targets.insert({ ...input, noteId, peerOrigin, authorId: 'author', sortAt: new Date(), name: 'channel', color: '#112233',
+			includeDefault, state: 'pending', targetRevision: 0, retryAt: new Date(), version: randomUUID(), attempts: 0 });
+		const active = { ...input, state: 'active' as const, targetRevision: 1 };
+		await receiver['receiveStatus'](active);
+		await receiver['receiveStatus'](active);
+		await receiver['receiveStatus']({ ...input, state: 'removed', targetRevision: 2 });
+		await receiver['receiveStatus'](active);
+	}
+	expect(observed).toEqual(['active', 'removed']);
+	expect(publishNoteStream).toHaveBeenCalledTimes(2);
+	expect(publishNoteStream).toHaveBeenCalledWith(expect.objectContaining({ id: 'livepublic', userId: 'author' }), 'channelPlacementsUpdated', {});
+});
+
 test('duplicate and stale status deliveries preserve the destination removal', async () => {
 	const canonicalUri = origin + '/notes/three';
 	const input = { canonicalUri, channelId: 'x', sourceRevision: 1, placementId: randomUUID() };

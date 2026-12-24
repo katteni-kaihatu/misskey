@@ -121,6 +121,7 @@ function pollingSubscribe(props: {
 
 function realtimeSubscribe(props: {
 	note: Pick<Misskey.entities.Note, 'id' | 'createdAt'>;
+	onPlacementsUpdated?: () => void;
 }): void {
 	const note = props.note;
 	const connection = useStream();
@@ -131,6 +132,11 @@ function realtimeSubscribe(props: {
 		if (id !== note.id) return;
 
 		switch (type) {
+			case 'channelPlacementsUpdated': {
+				props.onPlacementsUpdated?.();
+				break;
+			}
+
 			case 'extendedReactionUpdated': {
 				noteEvents.emit(`extendedUpdated:${id}`);
 				break;
@@ -181,6 +187,8 @@ function realtimeSubscribe(props: {
 	function onStreamConnected() {
 		capture(false);
 		noteEvents.emit(`extendedUpdated:${note.id}`);
+		// The peer may have confirmed a recent post while we were disconnected.
+		if (Date.now() - Date.parse(note.createdAt) < 120000) props.onPlacementsUpdated?.();
 	}
 
 	capture(true);
@@ -210,6 +218,7 @@ export function useNoteCapture(props: {
 	note: Misskey.entities.Note;
 	parentNote: Misskey.entities.Note | null;
 	mock?: boolean;
+	onPlacementsUpdated?: () => void;
 }): {
 	$note: Reactive<ReactiveNoteData>;
 	subscribe: () => void;
@@ -398,6 +407,7 @@ export function useNoteCapture(props: {
 			realtime = true;
 			realtimeSubscribe({
 				note,
+				onPlacementsUpdated: props.onPlacementsUpdated,
 			});
 		} else {
 			pollingSubscribe({

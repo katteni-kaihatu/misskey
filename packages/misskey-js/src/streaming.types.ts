@@ -460,6 +460,9 @@ export type AvatarWalkSharedAtlasInput = Omit<AvatarWalkSharedAtlas, 'url'> & {
 };
 
 export type NoteUpdatedEvent = { id: Note['id'] } & ({
+	type: 'channelPlacementsUpdated';
+	body: Record<string, never>;
+} | {
 	type: 'extendedReactionUpdated';
 	body: Record<string, never>;
 } | {

@@ -7,5 +7,9 @@ import type { StoryObj } from '@storybook/vue3';
 import MkNotePlacements from './MkNotePlacements.vue';
 
 export const Default = {
+	args: { includeDefault: true, placements: [{ origin: 'https://peer.example', channelId: 'talk', name: '雑談', state: 'active' }] },
+} satisfies StoryObj<typeof MkNotePlacements>;
+
+export const Pending = {
 	args: { includeDefault: true, placements: [{ origin: 'https://peer.example', channelId: 'talk', name: '雑談', state: 'pending' }] },
 } satisfies StoryObj<typeof MkNotePlacements>;
