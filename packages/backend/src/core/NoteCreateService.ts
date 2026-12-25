@@ -183,6 +183,8 @@ export type AgentPost = {
 	manager: import('typeorm').EntityManager;
 	agent?: MiNote['agent'];
 	target?: MiNote['agentTarget'];
+	// New files written to the linked Bot's Drive by AgentService, never client-provided IDs.
+	attachments?: MiDriveFile[];
 	afterCommit?: () => void;
 };
 
@@ -370,7 +372,7 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 			id: In(data.visibleUserIds),
 		}) : [];
 
-		let files: MiDriveFile[] = [];
+		let files: MiDriveFile[] = data.agentPost?.attachments ?? [];
 		if (data.fileIds.length > 0) {
 			files = await this.driveFilesRepository.createQueryBuilder('file')
 				.where('file.userId = :userId AND file.id IN (:...fileIds)', {

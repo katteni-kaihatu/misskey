@@ -8,6 +8,7 @@ import { id } from './util/id.js';
 import { MiUser } from './User.js';
 import type { AgentScope, validateAgentRequest } from '@/core/agent-protocol.js';
 
+export type AgentImage = { data: string; alt: string; sensitive: boolean };
 export type AgentProfile = { id: string; name: string; icon: string; avatar?: string; botUsername?: string; ownerId?: string; };
 export type AgentSettings = {
 	name: string;
@@ -125,7 +126,7 @@ export class MiAgentOperation {
 	public status: 'saved' | 'pending' | 'published' | 'rejected' | 'deleted' | 'done';
 
 	@Column('jsonb', { nullable: true })
-	public payload: { text: string; author: AgentProfile; actor?: 'bot' | 'owner'; username?: string; visibility?: 'public' | 'home' | 'followers'; mentionId?: string; } | null;
+	public payload: { text: string; images?: AgentImage[]; author: AgentProfile; actor?: 'bot' | 'owner'; username?: string; visibility?: 'public' | 'home' | 'followers'; mentionId?: string; } | null;
 
 	@Column('varchar', { nullable: true })
 	public noteId: string | null;

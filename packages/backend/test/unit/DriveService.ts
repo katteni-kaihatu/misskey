@@ -5,7 +5,7 @@
 
 process.env.NODE_ENV = 'test';
 
-import { afterAll, beforeAll, beforeEach, describe, test, expect } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, test, expect, vi } from 'vitest';
 import { Test } from '@nestjs/testing';
 import {
 	DeleteObjectCommand,
@@ -16,6 +16,7 @@ import {
 } from '@aws-sdk/client-s3';
 import { mockClient } from 'aws-sdk-client-mock';
 import { GlobalModule } from '@/GlobalModule.js';
+import { MiDriveFile } from '@/models/DriveFile.js';
 import { DriveService } from '@/core/DriveService.js';
 import { CoreModule } from '@/core/CoreModule.js';
 import type { TestingModule } from '@nestjs/testing';
@@ -40,6 +41,20 @@ describe('DriveService', () => {
 
 	afterAll(async () => {
 		await app.close();
+	});
+
+	test.each([true, false])('remove an unregistered upload and thumbnail (internal: %s)', async storedInternal => {
+		const local = vi.spyOn(driveService['internalStorageService'], 'del').mockImplementation(() => {});
+		const remote = vi.spyOn(driveService, 'deleteObjectStorageFile').mockResolvedValue(undefined);
+		vi.spyOn(driveService['driveFilesRepository'], 'insertOne').mockRejectedValueOnce(new Error('registration failed'));
+		try {
+			const file = Object.assign(new MiDriveFile(), { storedInternal, accessKey: 'original', thumbnailUrl: 'thumb', thumbnailAccessKey: 'small', webpublicAccessKey: 'unused' });
+			await expect(driveService['registerStoredFile'](file)).rejects.toThrow('registration failed');
+			expect((storedInternal ? local : remote).mock.calls).toEqual([['original'], ['small']]);
+			expect(storedInternal ? remote : local).not.toHaveBeenCalled();
+		} finally {
+			vi.restoreAllMocks();
+		}
 	});
 
 	describe('Object storage', () => {

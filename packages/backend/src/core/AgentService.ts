@@ -3,11 +3,16 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { writeFile } from 'node:fs/promises';
+import type { MiDriveFile } from '@/models/DriveFile.js';
+import { createTemp } from '@/misc/create-temp.js';
+import { DriveService } from './DriveService.js';
 import { Inject, Injectable, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
 import { DataSource, In, IsNull, LessThan, MoreThan, type EntityManager } from 'typeorm';
 import type { Config } from '@/config.js';
 import { DI } from '@/di-symbols.js';
-import { MiAgent, MiAgentMention, MiAgentMute, MiAgentOperation, type AgentProfile, type AgentSettings } from '@/models/Agent.js';
+import { MiAgent, MiAgentMention, MiAgentMute, MiAgentOperation, type AgentImage, type AgentProfile, type AgentSettings } from '@/models/Agent.js';
+import { MiUserProfile } from '@/models/UserProfile.js';
 import { MiUser } from '@/models/User.js';
 import { MiNote } from '@/models/Note.js';
 import { accepts, blocked } from './agent-mentions.js';
@@ -22,7 +27,7 @@ import { NoteCreateService, type AgentPost } from './NoteCreateService.js';
 import { NotificationService } from './NotificationService.js';
 import { HttpRequestService } from './HttpRequestService.js';
 import { AgentAuthService, agentIcons, invalidateAgent, validateName, validateSettings } from './AgentAuthService.js';
-import { agentAvatar } from './agent-avatar.js';
+import { agentAvatar, agentImages, type AgentImageInput } from './agent-avatar.js';
 import { agentClients, agentEnabled, agentScopes, agentWebhook, agentWakeRequest, checkAgent, connectionInfo, digest, questionsEnabled, randomKey, type AgentScope } from './agent-protocol.js';
 
 const profile = (a: MiAgent): AgentProfile => ({ id: a.id, ...(a.bot ? { botUsername: a.bot.username, ownerId: a.ownerId } : {}), name: a.settings.name, icon: a.settings.icon, ...(a.settings.avatar ? { avatar: a.settings.avatar } : {}) });
@@ -55,6 +60,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 		private notifications: NotificationService,
 		private http: HttpRequestService,
 		private notes: NoteCreateService,
+		private drive: DriveService,
 		private signup: SignupService,
 		private reactions: ReactionService,
 		@Inject(DI.config) private config: Config,
@@ -201,7 +207,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 				agentId: In(agents.map(a => a.id)), status: p.action === 'inbox' ? 'saved' : 'pending',
 				...(p.action === 'inbox' && !p.id ? { noteId: IsNull() } : {}),
 				...(p.id ? { id: p.id } : p.before ? { id: LessThan(p.before) } : {}),
-			}, order: { id: 'DESC' }, take: 30 });
+			}, order: { id: 'DESC' }, take: p.action === 'pending' ? 4 : 30 });
 			const questions = await db.find(MiNote, { where: { id: In(items.flatMap(o => o.payload?.mentionId ? [o.payload.mentionId] : [])) }, relations: { user: true } });
 			return { items: items.map(o => ({
 				id: o.id, ...(o.noteId ? { noteId: o.noteId } : {}), ...o.payload, read: o.read, createdAt: o.createdAt.toISOString(),
@@ -220,7 +226,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 		const id = p.id;
 		let createdBot: MiUser | undefined;
 		let post: AgentPost | undefined;
-		const result = await this.db.transaction(async manager => {
+		const result = await this.withUploads(async (manager, files) => {
 			if (p.action === 'reply') {
 				const note = await manager.findOneBy(MiNote, { id, visibility: 'specified' });
 				checkAgent(note?.agent && p.text?.trim(), 404);
@@ -273,7 +279,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 					await manager.update(MiAgentOperation, id, { payload: null, status: 'rejected' });
 					return {};
 				}
-				post = await this.publish(manager, agent, op, me);
+				post = await this.publish(manager, agent, op, me, files);
 				return { noteId: op.noteId! };
 			}
 			const agent = await this.lock(manager, id);
@@ -327,10 +333,23 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 		return agent;
 	}
 
-	public async invoke(initial: MiAgent, name: string, input: Record<string, string>) {
+	public async invoke(initial: MiAgent, name: string, input: Record<string, string>, sources?: AgentImageInput[]) {
 		let post: AgentPost | undefined;
 		let notify: MiAgentOperation | undefined;
 		let avatar: string | undefined;
+		let images: AgentImage[] | undefined;
+		if (sources) {
+			checkAgent(name === 'createNote' && initial.botUserId && permits(initial, 'agent:images'), 403, 'images_not_permitted');
+			checkAgent(input.actor === 'bot' || input.actor === 'owner', 400, 'choose_actor');
+			checkAgent(permits(initial, input.actor === 'bot' ? 'agent:bot-post' : 'agent:publish'), 403);
+			checkAgent(['home', 'followers', 'public'].includes(input.visibility));
+			checkAgent(input.visibility !== 'public' || permits(initial, input.actor === 'bot' ? 'agent:bot-public' : 'agent:public'), 403);
+			checkAgent(typeof input.requestId === 'string' && /^[\w.-]{1,96}$/.test(input.requestId));
+			if (!await this.db.manager.existsBy(MiAgentOperation, { connection: initial.connection, requestId: input.requestId })) {
+				checkAgent(!await this.limiter.limit({ key: 'agent/images', duration: 60000, max: 5 }, initial.ownerId), 429, 'rate_limited');
+				images = await agentImages(sources, this.http);
+			}
+		}
 		// Never hold a database lock during a remote fetch. Recheck the grant and
 		// the operation receipt under the lock below, including on concurrent retries.
 		if (input.avatar) {
@@ -342,7 +361,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 				avatar = await agentAvatar(input.avatar, this.http);
 			}
 		}
-		const result = await this.db.transaction(async manager => {
+		const result = await this.withUploads(async (manager, files) => {
 			const agent = await this.lock(manager, initial.id);
 			const owner = await this.enabledUser(manager, agent.ownerId);
 			checkAgent(owner && active(agent) && initial.connection === agent.connection && initial.tokenDigest === agent.tokenDigest, 401);
@@ -351,6 +370,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 			if (name === 'proposeBotIds') return this.propose(agent, input);
 			if (name === 'getConnection') return {
 				botUsername: agent.bot?.username, ownerUsername: owner.username,
+				canAttachImages: !!agent.bot && permits(agent, 'agent:images'),
 				actors: {
 					...(agent.bot && permits(agent, 'agent:bot-post') ? { bot: permits(agent, 'agent:bot-public') ? ['home', 'followers', 'public'] : ['home', 'followers'] } : {}),
 					...(permits(agent, 'agent:publish') ? { owner: permits(agent, 'agent:public') ? ['home', 'followers', 'public'] : ['home', 'followers'] } : {}),
@@ -395,7 +415,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 			const scope = operationScope(name, input.actor);
 			checkAgent(scope && permits(agent, scope), 403);
 			checkAgent(typeof input.requestId === 'string' && /^[\w.-]{1,96}$/.test(input.requestId));
-			const hash = digest(JSON.stringify([name, Object.entries(input).sort()]));
+			const hash = digest(JSON.stringify([name, Object.entries(input).sort(), ...(sources ? [sources] : [])]));
 			const previous = await manager.findOneBy(MiAgentOperation, { connection: agent.connection, requestId: input.requestId });
 			if (previous) {
 				checkAgent(previous.digest === hash, 409, 'request_id_conflict');
@@ -434,8 +454,9 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 				const changed = await manager.update(MiAgentMention, { noteId: input.id, agentId: agent.id, state: 'waiting' }, { state: 'done' });
 				checkAgent(changed.affected, 404);
 			} else {
-				checkAgent(input.text?.trim() && input.text.length <= 2000);
-				op.payload = { text: input.text, author: this.persona(agent, input, avatar) };
+				if (sources) checkAgent(images && agent.bot && permits(agent, 'agent:images'), 403);
+				checkAgent((images || input.text?.trim()) && (!input.text || input.text.length <= 2000));
+				op.payload = { text: input.text ?? '', images, author: this.persona(agent, input, avatar) };
 				if (scope === 'agent:owner-note') {
 					if (input.replyId) {
 						checkAgent(await this.directNote(manager, agent, input.replyId, true), 404);
@@ -466,7 +487,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 					}
 					op.payload.username = op.payload.actor === 'bot' ? agent.bot!.username : owner.username;
 					op.status = 'pending';
-					if (!agent.settings.review) post = await this.publish(manager, agent, op, owner);
+					if (!agent.settings.review) post = await this.publish(manager, agent, op, owner, files);
 				}
 			}
 			await operations.save(op);
@@ -535,7 +556,43 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 		return note;
 	}
 
-	private async publish(manager: EntityManager, agent: MiAgent, op: MiAgentOperation, owner: MiUser) {
+	// Drive writes use their own connection. Only compensate files created by this
+	// operation (force: true), and never remove files after a successful commit.
+	private async withUploads<T>(run: (manager: EntityManager, files: MiDriveFile[]) => Promise<T>) {
+		const files: MiDriveFile[] = [];
+		try {
+			return await this.db.transaction(manager => run(manager, files));
+		} catch (err) {
+			for (const file of files) {
+				await this.drive.deleteFile(file).catch(() => console.warn('Failed to remove agent upload', file.id));
+			}
+			throw err;
+		}
+	}
+
+	private async upload(manager: EntityManager, bot: MiUser, author: MiUser, images: AgentImage[], files: MiDriveFile[]) {
+		const delegated = author.id !== bot.id;
+		const profile = delegated ? await manager.findOneByOrFail(MiUserProfile, { userId: author.id }) : null;
+		const alwaysSensitive = delegated && (profile?.alwaysMarkNsfw || (await this.roles.getUserPolicies(author.id)).alwaysMarkNsfw);
+		for (const image of images) {
+			const [path, cleanup] = await createTemp();
+			try {
+				await writeFile(path, Buffer.from(image.data.split(',')[1], 'base64'));
+				await this.drive.addFile({
+					user: bot, path, name: 'image-' + (files.length + 1) + '.webp',
+					comment: image.alt || null, sensitive: image.sensitive || alwaysSensitive,
+					autoSensitive: profile?.autoSensitive, force: true, onStored: file => files.push(file),
+				});
+			} catch (err) {
+				if (!(err instanceof IdentifiableError)) throw err;
+				checkAgent(false, 400, 'image_upload_rejected');
+			} finally {
+				cleanup();
+			}
+		}
+	}
+
+	private async publish(manager: EntityManager, agent: MiAgent, op: MiAgentOperation, owner: MiUser, files: MiDriveFile[]) {
 		checkAgent(permits(agent, op.scope) && op.payload?.visibility && op.createdAt.getTime() > Date.now() - approvalLimit, 403);
 		const { author, mentionId, text, visibility, actor = 'owner' } = op.payload;
 		const user = actor === 'bot' ? agent.bot : owner;
@@ -549,7 +606,14 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 			checkAgent(changed.affected, 409);
 		}
 		const post: AgentPost = { manager, agent: author };
+		if (op.payload.images) {
+			checkAgent(!mentionId && agent.bot && permits(agent, 'agent:images'), 403);
+			await this.upload(manager, agent.bot, user, op.payload.images, files);
+			checkAgent(files.length === op.payload.images.length, 400, 'image_upload_rejected');
+			post.attachments = files;
+		}
 		const note = await this.create(post, user, text, visibility, mentionId ?? null);
+		checkAgent(files.length === note.fileIds.length, 400, 'image_upload_rejected');
 		op.noteId = note.id;
 		op.status = 'published';
 		op.payload = null;

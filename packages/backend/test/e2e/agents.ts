@@ -274,6 +274,7 @@ describe('agent connector', () => {
 		const post = { requestId: 'p', text: 'bot note', visibility: 'home' };
 		expect((await call(token, 'createNote', post)).status).toBe(400);
 		expect((await call(token, 'createNote', { ...post, actor: 'bot', visibility: 'public' })).status).toBe(403);
+		expect((await call(token, 'createNote', { ...post, actor: 'bot', images: [{ src: 'https://example.org/test.png' }] })).status).toBe(403);
 		const noteId = (await call(token, 'createNote', { ...post, actor: 'bot' })).data.noteId;
 		expect((await api('notes/show', { noteId }, owner)).body).toMatchObject({ userId: bot.id, agent: { id: agent.id, ownerId: owner.id } });
 		expect((await call(token, 'createNote', { ...post, actor: 'owner' })).status).toBe(409);
@@ -294,11 +295,71 @@ describe('agent connector', () => {
 		expect((await call(token, 'replyToMention', { requestId: 'other', id: foreign.id, text: 'No' })).status).toBe(404);
 		const response = await call(token, 'replyToMention', { requestId: 'reply', id: question.id, text: 'Hi' });
 		expect((await api('notes/show', { noteId: response.data.noteId }, owner)).body).toMatchObject({ userId: bot.id, replyId: question.id });
+		const reply = (await api('notes/create', { text: 'reply without @', replyId: noteId, visibility: 'public' }, owner)).body.createdNote;
+		await expect.poll(async () => (await call(token, 'listMentions')).data.questions.map(x => x.id)).toEqual([reply.id]);
 		const reaction = { requestId: 'like', id: question.id, reaction: '👍' };
 		expect((await call(token, 'react', reaction)).status).toBe(200);
 		expect((await call(token, 'react', reaction)).status).toBe(200);
 		expect((await api('notes/reactions', { noteId: question.id }, owner)).body.map(r => r.user.id)).toEqual([bot.id]);
 		expect((await call(token, 'react', { ...reaction, actor: 'owner' })).status).toBe(400);
+	});
+
+	test('MCP image review, Bot Drive ownership, retries and delegated publication', async () => {
+		const options = {
+			...settings, name: 'Photos',
+			scopes: ['agent:bot-post', 'agent:bot-public', 'agent:publish', 'agent:images'] as SettingsScope[],
+		};
+		const { token, agent } = await connect(options);
+		const src = 'data:image/png;base64,' + (await sharp({
+			create: { width: 100, height: 50, channels: 3, background: '#fed012' },
+		}).withMetadata().png().toBuffer()).toString('base64');
+		const post = { actor: 'bot', visibility: 'public', requestId: 'pic', images: [{ src, alt: 'Yellow' }, { src, alt: 'Hidden', sensitive: true }] };
+		const message = async (method: string, params = {}) => (await fetch(server + '/agent/mcp', {
+			method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+			body: JSON.stringify({ id: 1, jsonrpc: '2.0', method, params }),
+		})).json() as Promise<{ result: { tools: { name: string; inputSchema: { properties: Record<string, unknown> } }[]; structuredContent: { id: string; status: string } } }>;
+		const schema = async () => (await message('tools/list')).result.tools.find(t => t.name === 'createNote')!.inputSchema.properties;
+		expect(await schema()).not.toHaveProperty('images');
+		expect((await call(token, 'createNote', post)).status).toBe(403);
+		const username = 'im_' + agent.id.slice(-10);
+		await manage(owner, { action: 'createBot', username, id: agent.id });
+		const bot = (await api('users/show', { username }, owner)).body;
+		expect(await schema()).toMatchObject({ images: { maxItems: 4 } });
+		expect((await call(token, 'sendOwnerNote', post)).status).toBe(400);
+		for (const images of [[], [null], [{ src, fileId: 'foreign' }], [{ src, sensitive: 'no' }], Array(5).fill({ src }), [{ src: 'http://localhost' }], [{ src: 'data:image/png;base64,AAAA' }]]) {
+			expect((await call(token, 'createNote', { ...post, images })).status).toBe(400);
+		}
+		const pending = (await message('tools/call', { name: 'createNote', arguments: post })).result.structuredContent;
+		expect(pending).toMatchObject({ status: 'pending' });
+		const review = { action: 'pending', id: pending.id } as const;
+		expect((await manage(other, review)).items).toEqual([]);
+		const snapshot = (await api('i/agents', review, owner)).body.items?.[0].images;
+		expect(snapshot).toMatchObject([{ alt: 'Yellow', sensitive: false }, { alt: 'Hidden', sensitive: true }]);
+		const metadata = await sharp(Buffer.from(snapshot![0].data.split(',')[1], 'base64')).metadata();
+		expect(metadata).toMatchObject({ format: 'webp', width: 100, height: 50 });
+		expect(metadata.exif).toBeUndefined();
+		expect((await call(token, 'createNote', post)).data.id).toBe(pending.id);
+		expect((await call(token, 'createNote', { ...post, images: [{ src }] })).status).toBe(409);
+		const { noteId } = await manage(owner, { action: 'accept', id: pending.id });
+		const note = (await api('notes/show', { noteId }, other)).body;
+		expect(note).toMatchObject({ userId: bot.id, files: [{ type: 'image/webp', comment: 'Yellow' }, { comment: 'Hidden', isSensitive: true }] });
+		expect(note.fileIds[0]).not.toBe(note.fileIds[1]);
+		expect((await call(token, 'createNote', post)).data.noteId).toBe(noteId);
+		const rejected = await call(token, 'createNote', { ...post, requestId: 'decline' });
+		await manage(owner, { action: 'reject', id: rejected.data.id });
+		expect((await manage(owner, { action: 'pending', id: rejected.data.id })).items).toEqual([]);
+		const auto = await connect({ ...options, review: false }, museRedirect, agent.id);
+		const delegated = { ...post, text: 'Photo', actor: 'owner', visibility: 'followers' };
+		expect((await api('i/update', { alwaysMarkNsfw: true }, owner)).status).toBe(200);
+		const created = await call(auto.token, 'createNote', delegated);
+		await api('i/update', { alwaysMarkNsfw: false }, owner);
+		expect(created.data.status).toBe('published');
+		const proxy = (await api('notes/show', { noteId: created.data.noteId }, owner)).body;
+		expect(proxy).toMatchObject({ userId: owner.id, files: [{ comment: 'Yellow', isSensitive: true }, { comment: 'Hidden', isSensitive: true }] });
+		// The first test user is a moderator and can inspect the actual Drive owner.
+		expect((await api('drive/files/show', { fileId: proxy.fileIds[0] }, owner)).body.userId).toBe(bot.id);
+		expect((await api('drive/files/show', { fileId: proxy.fileIds[0] }, other)).status).not.toBe(200);
+		expect((await api('notes/create', { text: 'reuse', fileIds: proxy.fileIds }, owner)).status).not.toBe(200);
 	});
 
 	test('public questions require both owner and agent consent', async () => {

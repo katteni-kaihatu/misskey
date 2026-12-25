@@ -115,14 +115,23 @@
 					</div>
 					<div v-if="item.actor && item.username"><strong>{{ t.botReview }} · @{{ item.username }}</strong> ({{ item.actor === 'bot' ? t.botAccount : t.note }})</div>
 					<MkA v-if="item.mentionId" :to="'/notes/' + item.mentionId">{{ t.question }} · {{ item.recipient ? '@' + item.recipient : item.mentionId }}</MkA>
-					<div :class="$style.body">{{ item.text }}</div>
+					<div v-if="item.text" :class="$style.body">{{ item.text }}</div>
+					<figure v-for="(image, index) in item.images" :key="index" :class="$style.attachment">
+						<MkButton v-if="!revealed.has(image) && shouldHideFileByDefault({ isSensitive: image.sensitive })" @click="reveal(image)">{{ image.sensitive ? t.revealImage : i18n.ts.show }}</MkButton>
+						<template v-else>
+							<img :src="image.data" :alt="image.alt" @load="loaded.add(image)" @error="failedImages.add(image)"/>
+							<div v-if="failedImages.has(image)">{{ t.previewError }}</div>
+							<figcaption v-if="image.alt" :class="$style.body">{{ image.alt }}</figcaption>
+						</template>
+					</figure>
 					<div v-if="section === 'inbox'" :class="$style.row">
 						<MkButton primary @click="act({ action: 'openDirect', id: item.id }, t.moveConfirm)">{{ t.direct }}</MkButton>
 						<MkButton v-if="!item.read" @click="act({ action: 'read', id: item.id })">{{ t.read }}</MkButton>
 						<MkButton danger @click="act({ action: 'delete', id: item.id }, t.deleteConfirm)">{{ i18n.ts.delete }}</MkButton>
 					</div>
 					<div v-else :class="$style.row">
-						<MkButton primary @click="act({ action: 'accept', id: item.id })">{{ t.approve }}</MkButton>
+						<div v-if="item.images?.some(image => !loaded.has(image))">{{ t.checkImages }}</div>
+						<MkButton primary :disabled="busy || item.images?.some(image => !loaded.has(image))" @click="act({ action: 'accept', id: item.id })">{{ t.approve }}</MkButton>
 						<MkButton @click="act({ action: 'reject', id: item.id })">{{ i18n.ts.reject }}</MkButton>
 					</div>
 				</article>
@@ -155,6 +164,7 @@
 			<strong v-if="allowed('agent:publish')">{{ t.asOwner }} · @{{ account?.username }}</strong>
 			<MkSwitch v-if="allowed('agent:publish')" v-model="publish">{{ t.publish }}<template #caption>{{ t.followers }}</template></MkSwitch>
 			<MkSwitch v-if="publish && allowed('agent:public')" v-model="publicPost">{{ t.publicPost }}<template #caption>{{ t.publicHint }}</template></MkSwitch>
+			<MkSwitch v-if="(publish || botPost) && allowed('agent:images')" v-model="images">{{ t.images }}<template #caption>{{ t.imagesHint }}</template></MkSwitch>
 			<MkSwitch v-if="allowed('agent:mentions:read') && allowed('agent:mentions:handle')" v-model="receive">{{ t.receive }}<template #caption>{{ t.botMentionHint }}</template></MkSwitch>
 			<MkSwitch v-if="receive && allowed('agent:mentions:reply')" v-model="reply">{{ t.reply }}<template #caption>{{ t.botReply }} {{ t.replyHint }}</template></MkSwitch>
 			<MkSwitch v-if="receive && (data.review?.client.isolated || current?.settings?.thirdParty)" v-model="form.thirdParty">{{ t.thirdParty }}</MkSwitch>
@@ -176,6 +186,7 @@ import { $i } from '@/i.js';
 import { host } from '@@/js/config.js';
 import { getAccounts } from '@/accounts.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import { canRevealFile, shouldHideFileByDefault } from '@/utility/sensitive-file.js';
 import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
 import * as os from '@/os.js';
 import { definePage } from '@/page.js';
@@ -211,10 +222,15 @@ const botPost = ref(false);
 const botPublic = ref(false);
 const react = ref(false);
 const publish = ref(false);
+const images = ref(false);
 const publicPost = ref(false);
 const receive = ref(false);
 const reply = ref(false);
 const items = ref<NonNullable<Result['items']>>([]);
+type Preview = NonNullable<NonNullable<Result['items']>[number]['images']>[number];
+const revealed = ref(new WeakSet<Preview>());
+const loaded = ref(new WeakSet<Preview>());
+const failedImages = ref(new WeakSet<Preview>());
 const more = ref(false);
 const scopes = computed(() => {
 	const list: Settings['scopes'] = [];
@@ -223,6 +239,7 @@ const scopes = computed(() => {
 	if (botPost.value) list.push('agent:bot-post');
 	if (botPost.value && botPublic.value) list.push('agent:bot-public');
 	if (react.value) list.push('agent:react');
+	if ((publish.value || botPost.value) && images.value) list.push('agent:images');
 	if (publish.value) list.push('agent:publish');
 	if (publish.value && publicPost.value) list.push('agent:public');
 	if (receive.value) {
@@ -293,7 +310,7 @@ function status(state?: string) {
 
 function capabilities(s: string[] = []) {
 	return [s.includes('agent:bot-post') && t.botPost, s.includes('agent:bot-public') && t.botPublic, s.includes('agent:react') && t.botReact,
-		s.includes('agent:profile') && t.profile, s.includes('agent:owner-note') && t.privateNote, s.includes('agent:publish') && t.asOwner, s.includes('agent:public') && i18n.ts._visibility.public,
+		s.includes('agent:images') && t.images, s.includes('agent:profile') && t.profile, s.includes('agent:owner-note') && t.privateNote, s.includes('agent:publish') && t.asOwner, s.includes('agent:public') && i18n.ts._visibility.public,
 		s.includes('agent:mentions:read') && t.receive, s.includes('agent:mentions:reply') && t.reply].filter(Boolean).join(' · ');
 }
 
@@ -314,10 +331,15 @@ function edit(id: string) {
 	botPost.value = !!s?.scopes.includes('agent:bot-post') && allowed('agent:bot-post');
 	botPublic.value = !!s?.scopes.includes('agent:bot-public') && allowed('agent:bot-public');
 	react.value = !!s?.scopes.includes('agent:react') && allowed('agent:react');
+	images.value = !!s?.scopes.includes('agent:images') && allowed('agent:images');
 	publish.value = !!s?.scopes.includes('agent:publish') && allowed('agent:publish');
 	publicPost.value = !!s?.scopes.includes('agent:public') && allowed('agent:public');
 	receive.value = !!s?.scopes.includes('agent:mentions:read') && allowed('agent:mentions:read') && allowed('agent:mentions:handle');
 	reply.value = !!s?.scopes.includes('agent:mentions:reply') && allowed('agent:mentions:reply');
+}
+
+async function reveal(image: Preview) {
+	if (await canRevealFile({ isSensitive: image.sensitive })) revealed.value.add(image);
 }
 
 function useIcon(icon: string) {
@@ -373,7 +395,7 @@ async function open(next: Section, before?: string, id?: string) {
 			return;
 		}
 		items.value = [...(before ? items.value : []), ...result.items ?? []];
-		more.value = result.items?.length === 30;
+		more.value = result.items?.length === (next === 'pending' ? 4 : 30);
 	}
 	section.value = next;
 }
@@ -513,6 +535,18 @@ definePage(() => ({ title: t.title, icon: 'ti ti-robot' }));
 	&[aria-pressed=true] {
 		border-color: var(--MI_THEME-accent);
 		background: var(--MI_THEME-accentedBg);
+	}
+}
+.attachment {
+	margin: 0;
+	overflow-wrap: anywhere;
+
+	img {
+		display: block;
+		max-width: 100%;
+		max-height: 50vh;
+		object-fit: contain;
+		border-radius: 8px;
 	}
 }
 .body {

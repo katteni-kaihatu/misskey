@@ -38,6 +38,7 @@ test.describe('AI connector', () => {
 		const publish = process.env.MISSKEY_AGENT_PUBLISH === '1';
 		if (publish) {
 			await page.getByText('Bot自身の名義で投稿する', { exact: true }).click();
+			await page.getByText('ノートに画像を添付する', { exact: true }).click();
 			await page.getByText('Bot名義でリアクションする', { exact: true }).click();
 			await page.getByText('タイムラインに投稿する', { exact: true }).click();
 			await page.getByText('パブリック投稿も許可する', { exact: true }).click();
@@ -128,7 +129,29 @@ test.describe('AI connector', () => {
 			await page.getByRole('button', { name: 'OK', exact: true }).last().click();
 			await expect(page.getByRole('link', { name: '@nebi_test', exact: true })).toBeVisible();
 			const linked = await request.post('/agent/v1/getConnection', { headers, data: {} });
-			expect((await linked.json()).botUsername).toBe('nebi_test');
+			expect(await linked.json()).toMatchObject({ botUsername: 'nebi_test', canAttachImages: true });
+			const image = await request.post('/agent/v1/createNote', {
+				headers, data: {
+					requestId: 'image', actor: 'bot', text: '添付の確認', visibility: 'home',
+					images: [{ src: params.get('agent_avatar'), alt: '小さな点', sensitive: true }],
+				},
+			});
+			expect(image.status()).toBe(202);
+			await page.goto(BASE_URL + '/settings/agents');
+			await page.getByRole('button', { name: '承認待ち' }).click();
+			await expect(page.getByText(/投稿名義.*@nebi_test/)).toBeVisible();
+			const preview = page.getByAltText('小さな点', { exact: true });
+			await expect(preview).toBeHidden();
+			await expect(page.getByRole('button', { name: 'この内容で投稿' })).toBeDisabled();
+			await page.getByText('センシティブな画像を表示', { exact: true }).click();
+			await expect(preview).toBeVisible();
+			await expect(preview).toHaveJSProperty('naturalWidth', 1);
+			const publishBot = page.waitForResponse(r => r.url().endsWith('/api/i/agents') && r.request().postDataJSON().action === 'accept');
+			await page.getByRole('button', { name: 'この内容で投稿' }).click();
+			const botNote = await (await publishBot).json();
+			await page.goto(BASE_URL + '/notes/' + botNote.noteId);
+			await expect(page.getByText('添付の確認', { exact: true }).first()).toBeVisible();
+			await expect(page.getByText('AI代理投稿', { exact: true })).not.toBeVisible();
 		}
 	});
 });

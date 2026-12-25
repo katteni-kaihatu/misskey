@@ -35442,7 +35442,7 @@ export interface operations {
                         notify: boolean;
                         review: boolean;
                         thirdParty: boolean;
-                        scopes: ('agent:bot-post' | 'agent:bot-public' | 'agent:react' | 'agent:owner-note' | 'agent:publish' | 'agent:public' | 'agent:profile' | 'agent:mentions:read' | 'agent:mentions:handle' | 'agent:mentions:reply')[];
+                        scopes: ('agent:images' | 'agent:bot-post' | 'agent:bot-public' | 'agent:react' | 'agent:owner-note' | 'agent:publish' | 'agent:public' | 'agent:profile' | 'agent:mentions:read' | 'agent:mentions:handle' | 'agent:mentions:reply')[];
                     };
                 };
             };
@@ -35512,6 +35512,11 @@ export interface operations {
                             visibility?: string;
                             mentionId?: string;
                             recipient?: string;
+                            images?: {
+                                data: string;
+                                alt: string;
+                                sensitive: boolean;
+                            }[];
                             author?: {
                                 id: string;
                                 name: string;

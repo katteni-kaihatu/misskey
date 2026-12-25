@@ -70,6 +70,10 @@ type AddFileArgs = {
 	uri?: string | null;
 	/** Mark file as sensitive */
 	sensitive?: boolean | null;
+	/** Respect an additional posting identity's automatic sensitive flag. */
+	autoSensitive?: boolean;
+	/** Track newly stored files even if subsequent event delivery fails. */
+	onStored?: (file: MiDriveFile) => void;
 	/** Extension to force */
 	ext?: string | null;
 
@@ -238,7 +242,7 @@ export class DriveService {
 			file.size = size;
 			file.storedInternal = false;
 
-			return await this.driveFilesRepository.insertOne(file);
+			return await this.registerStoredFile(file);
 		} else { // use internal storage
 			const accessKey = randomUUID();
 			const thumbnailAccessKey = 'thumbnail-' + randomUUID();
@@ -272,7 +276,23 @@ export class DriveService {
 			file.md5 = hash;
 			file.size = size;
 
+			return await this.registerStoredFile(file);
+		}
+	}
+
+	private async registerStoredFile(file: MiDriveFile) {
+		try {
 			return await this.driveFilesRepository.insertOne(file);
+		} catch (err) {
+			// These storage keys were allocated by save() for this upload only.
+			const keys = [file.accessKey, file.thumbnailUrl && file.thumbnailAccessKey, file.webpublicUrl && file.webpublicAccessKey]
+				.filter((key): key is string => !!key);
+			if (file.storedInternal) {
+				for (const key of keys) this.internalStorageService.del(key);
+			} else {
+				await Promise.allSettled(keys.map(key => this.deleteObjectStorageFile(key)));
+			}
+			throw err;
 		}
 	}
 
@@ -472,6 +492,8 @@ export class DriveService {
 		url = null,
 		uri = null,
 		sensitive = null,
+		autoSensitive = false,
+		onStored,
 		requestIp = null,
 		requestHeaders = null,
 		ext = null,
@@ -628,7 +650,7 @@ export class DriveService {
 			: false;
 
 		if (user && this.utilityService.isMediaSilencedHost(this.meta.mediaSilencedHosts, user.host)) file.isSensitive = true;
-		if (info.sensitive && profile!.autoSensitive) file.isSensitive = true;
+		if (info.sensitive && (autoSensitive || profile?.autoSensitive)) file.isSensitive = true;
 		if (info.sensitive && this.meta.setSensitiveFlagAutomatically) file.isSensitive = true;
 		if (userRoleNSFW) file.isSensitive = true;
 
@@ -673,6 +695,7 @@ export class DriveService {
 			}
 		} else {
 			file = await (this.save(file, path, detectedName, info.type.mime, info.md5, info.size));
+			onStored?.(file);
 		}
 
 		this.registerLogger.succ(`drive file has been created ${file.id}`);

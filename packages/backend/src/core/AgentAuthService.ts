@@ -34,6 +34,7 @@ export function validateSettings(s: AgentSettings, scopes: string[], isolated: b
 	checkAgent(s.scopes.length && s.scopes.every(x => scopes.includes(x) && agentScopes().includes(x)), 403);
 	checkAgent(!s.scopes.includes('agent:public') || s.scopes.includes('agent:publish'), 403);
 	checkAgent(!s.scopes.includes('agent:bot-public') || s.scopes.includes('agent:bot-post'), 403);
+	checkAgent(!s.scopes.includes('agent:images') || s.scopes.includes('agent:bot-post') || s.scopes.includes('agent:publish'), 403);
 	const read = s.scopes.includes('agent:mentions:read');
 	checkAgent(read === s.scopes.includes('agent:mentions:handle'));
 	checkAgent(read || !s.scopes.includes('agent:mentions:reply'));

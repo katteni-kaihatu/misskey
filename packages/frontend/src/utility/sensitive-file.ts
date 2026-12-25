@@ -8,7 +8,7 @@ import * as os from '@/os.js';
 import { prefer } from '@/preferences.js';
 import { i18n } from '@/i18n.js';
 
-export function shouldHideFileByDefault(file: Misskey.entities.DriveFile, ignoreDataSaver = false): boolean {
+export function shouldHideFileByDefault(file: Pick<Misskey.entities.DriveFile, 'isSensitive'>, ignoreDataSaver = false): boolean {
 	if (prefer.s.nsfw === 'force' || (!ignoreDataSaver && prefer.s.dataSaver.media)) {
 		return true;
 	}
@@ -20,7 +20,7 @@ export function shouldHideFileByDefault(file: Misskey.entities.DriveFile, ignore
 	return false;
 }
 
-export async function canRevealFile(file: Misskey.entities.DriveFile): Promise<boolean> {
+export async function canRevealFile(file: Pick<Misskey.entities.DriveFile, 'isSensitive'>): Promise<boolean> {
 	if (file.isSensitive && prefer.s.confirmWhenRevealingSensitiveMedia) {
 		const { canceled } = await os.confirm({
 			type: 'question',

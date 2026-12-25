@@ -49,6 +49,10 @@ export const meta = {
 				type: 'array', optional: true, nullable: false, items: {
 					type: 'object', properties: {
 						id: str, actor: optionalStr, username: optionalStr, noteId: optionalStr, text: optionalStr, createdAt: str, read: flag, visibility: optionalStr, mentionId: optionalStr, recipient: optionalStr,
+						images: {
+							type: 'array', optional: true, nullable: false,
+							items: { type: 'object', properties: { data: str, alt: str, sensitive: flag } },
+						},
 						author: { type: 'object', optional: true, nullable: false, properties: person },
 					},
 				},
@@ -85,8 +89,8 @@ export const paramDef = {
 				notify: { type: 'boolean' },
 				review: { type: 'boolean' },
 				thirdParty: { type: 'boolean' },
-				scopes: { type: 'array', maxItems: 10, uniqueItems: true, items: {
-					type: 'string', enum: ['agent:bot-post', 'agent:bot-public', 'agent:react', 'agent:owner-note', 'agent:publish', 'agent:public', 'agent:profile', 'agent:mentions:read', 'agent:mentions:handle', 'agent:mentions:reply'],
+				scopes: { type: 'array', maxItems: 11, uniqueItems: true, items: {
+					type: 'string', enum: ['agent:images', 'agent:bot-post', 'agent:bot-public', 'agent:react', 'agent:owner-note', 'agent:publish', 'agent:public', 'agent:profile', 'agent:mentions:read', 'agent:mentions:handle', 'agent:mentions:reply'],
 				} },
 			},
 			required: ['name', 'icon', 'notify', 'review', 'thirdParty', 'scopes'],

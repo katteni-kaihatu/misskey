@@ -17756,6 +17756,26 @@ export interface Locale extends ILocale {
          */
         "botPost": string;
         /**
+         * ノートに画像を添付する
+         */
+        "images": string;
+        /**
+         * Bot作成後、許可した名義で1件に4枚まで添付できます。画像は投稿時にBotのドライブに保存され、ノートを削除しても残ります。フォロワー限定でも、画像のURLを知っている人は閲覧できます。
+         */
+        "imagesHint": string;
+        /**
+         * 投稿前にすべての画像を表示して確認してください。
+         */
+        "checkImages": string;
+        /**
+         * 画像を読み込めませんでした。ページを再読み込みしてください。
+         */
+        "previewError": string;
+        /**
+         * センシティブな画像を表示
+         */
+        "revealImage": string;
+        /**
          * Botのフォロワーに向けて、ホームとフォロワー限定で投稿できます。ホーム投稿はれぞらぶとの共有対象です。
          */
         "botPostHint": string;
@@ -17772,7 +17792,7 @@ export interface Locale extends ILocale {
          */
         "botReactHint": string;
         /**
-         * Bot宛てのパブリック投稿とホーム投稿の本文をAIに渡します。通常はあなたからの呼びかけだけが対象です。
+         * Botへのメンションや返信のうち、パブリックとホームの本文をAIが確認できます。通常はあなたからの呼びかけだけが対象です。Museは次に確認したときに読み取ります。
          */
         "botMentionHint": string;
         /**
