@@ -42,6 +42,8 @@ test.describe('AI connector', () => {
 		}
 		const questions = publish && process.env.MISSKEY_AGENT_QUESTIONS === '1';
 		if (questions) await page.getByText('呼びかけを受け取る', { exact: true }).click();
+		const about = page.getByRole('button', { name: 'わかった', exact: true });
+		if (await about.isVisible()) await about.click();
 		const callback = page.waitForRequest(r => r.url().startsWith(redirect));
 		await page.getByRole('button', { name: '許可して追加' }).click();
 		const query = new URL((await callback).url()).searchParams;
