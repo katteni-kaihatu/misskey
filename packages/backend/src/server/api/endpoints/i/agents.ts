@@ -89,8 +89,8 @@ export const paramDef = {
 				notify: { type: 'boolean' },
 				review: { type: 'boolean' },
 				thirdParty: { type: 'boolean' },
-				scopes: { type: 'array', maxItems: 11, uniqueItems: true, items: {
-					type: 'string', enum: ['agent:images', 'agent:bot-post', 'agent:bot-public', 'agent:react', 'agent:owner-note', 'agent:publish', 'agent:public', 'agent:profile', 'agent:mentions:read', 'agent:mentions:handle', 'agent:mentions:reply'],
+				scopes: { type: 'array', maxItems: 12, uniqueItems: true, items: {
+					type: 'string', enum: ['agent:timeline:read', 'agent:images', 'agent:bot-post', 'agent:bot-public', 'agent:react', 'agent:owner-note', 'agent:publish', 'agent:public', 'agent:profile', 'agent:mentions:read', 'agent:mentions:handle', 'agent:mentions:reply'],
 				} },
 			},
 			required: ['name', 'icon', 'notify', 'review', 'thirdParty', 'scopes'],

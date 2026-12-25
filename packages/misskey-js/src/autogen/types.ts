@@ -35442,7 +35442,7 @@ export interface operations {
                         notify: boolean;
                         review: boolean;
                         thirdParty: boolean;
-                        scopes: ('agent:images' | 'agent:bot-post' | 'agent:bot-public' | 'agent:react' | 'agent:owner-note' | 'agent:publish' | 'agent:public' | 'agent:profile' | 'agent:mentions:read' | 'agent:mentions:handle' | 'agent:mentions:reply')[];
+                        scopes: ('agent:timeline:read' | 'agent:images' | 'agent:bot-post' | 'agent:bot-public' | 'agent:react' | 'agent:owner-note' | 'agent:publish' | 'agent:public' | 'agent:profile' | 'agent:mentions:read' | 'agent:mentions:handle' | 'agent:mentions:reply')[];
                     };
                 };
             };

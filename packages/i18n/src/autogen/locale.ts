@@ -17864,6 +17864,14 @@ export interface Locale extends ILocale {
          */
         "privateNote": string;
         /**
+         * 自分のホームタイムラインを読む
+         */
+        "readHome": string;
+        /**
+         * 外部のAIが確認するたびに、あなたとフォロー中の人のパブリック・ホーム投稿を直近24時間から最大20件渡します。渡すのは本文、投稿者のID、投稿日時、公開範囲、ノートIDです。画像は渡しません。フォロワー限定、ダイレクト、返信、リノート、CW付きの投稿、チャンネル投稿は対象外です。
+         */
+        "readHomeHint": string;
+        /**
          * 自分宛てのダイレクトノートがホームに届きます。そこからAIに返信できます。
          */
         "directHint": string;

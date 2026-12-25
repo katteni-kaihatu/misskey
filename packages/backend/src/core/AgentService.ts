@@ -21,6 +21,8 @@ import { RateLimiterService } from '@/server/api/RateLimiterService.js';
 import { SignupService } from './SignupService.js';
 import { ReactionService } from './ReactionService.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
+import { QueryService } from './QueryService.js';
+import { readHomeTimeline } from './agent-home-timeline.js';
 import { RoleService } from './RoleService.js';
 import { IdService } from './IdService.js';
 import { NoteCreateService, type AgentPost } from './NoteCreateService.js';
@@ -55,6 +57,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 	constructor(
 		@Inject(DI.db) private db: DataSource,
 		private limiter: RateLimiterService,
+		private queryService: QueryService,
 		private roles: RoleService,
 		private ids: IdService,
 		private auth: AgentAuthService,
@@ -379,6 +382,11 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 				const op = await manager.findOneBy(MiAgentOperation, { id: input.id, connection: agent.connection });
 				checkAgent(op && permits(agent, op.scope), 404);
 				return this.receipt(op);
+			}
+			if (name === 'readHomeTimeline') {
+				checkAgent(permits(agent, 'agent:timeline:read'), 403);
+				checkAgent(!await this.limiter.limit({ key: 'agent/home', duration: 60000, max: 12 }, owner.id), 429, 'rate_limited');
+				return readHomeTimeline(manager, this.queryService, this.ids, owner, agent.id);
 			}
 			if (name === 'listOwnerReplies') {
 				checkAgent(permits(agent, 'agent:owner-note'), 403);

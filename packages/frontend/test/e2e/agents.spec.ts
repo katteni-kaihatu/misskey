@@ -36,6 +36,10 @@ test.describe('AI connector', () => {
 		await expect(page.getByText('提案された名前', { exact: true }).first()).toBeVisible();
 		await expect(page.locator('img[src^="data:image/webp;base64,"]').first()).toBeVisible();
 		await page.getByText('AIが自分の名前と画像を設定する', { exact: true }).click();
+		const readHome = page.getByText('自分のホームタイムラインを読む', { exact: true });
+		await expect(readHome).toBeVisible();
+		await expect(page.getByText(/外部のAIが確認するたびに/)).toBeVisible();
+		await readHome.click();
 		const publish = process.env.MISSKEY_AGENT_PUBLISH === '1';
 		if (publish) {
 			await page.getByText('Bot自身の名義で投稿する', { exact: true }).click();
@@ -63,7 +67,8 @@ test.describe('AI connector', () => {
 			headers: { Authorization: 'Bearer ' + token },
 			data: { jsonrpc: '2.0', id: 0, method: 'tools/call', params: { name: 'getConnection' } },
 		});
-		const { onboarding } = (await intro.json()).result.structuredContent;
+		const { onboarding, homeTimeline } = (await intro.json()).result.structuredContent;
+		expect(homeTimeline).toEqual({ visibility: ['public', 'home'], delivery: 'onCheck' });
 		expect(onboarding.offerNow).toBe(true);
 		expect(onboarding.topics[0].id).toBe(publish ? 'botId' : 'direct');
 		const change = await request.post('/agent/mcp', {

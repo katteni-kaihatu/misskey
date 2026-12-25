@@ -158,6 +158,7 @@
 			<strong>{{ t.permissions }}</strong>
 			<MkInfo v-if="!grant">{{ t.scopeChange }}</MkInfo>
 			<MkSwitch v-if="allowed('agent:profile')" v-model="profile">{{ t.profile }}<template #caption>{{ t.profileHint }}</template></MkSwitch>
+			<MkSwitch v-if="allowed('agent:timeline:read')" v-model="readHome">{{ t.readHome }}<template #caption>{{ t.readHomeHint }}</template></MkSwitch>
 			<MkSwitch v-if="allowed('agent:owner-note')" v-model="privateNote">{{ t.privateNote }}<template #caption>{{ t.directHint }}</template></MkSwitch>
 			<MkSwitch v-if="privateNote" v-model="form.notify">{{ t.notify }}<template #caption>{{ t.noPreview }}</template></MkSwitch>
 			<MkSwitch v-if="allowed('agent:bot-post')" v-model="botPost">{{ t.botPost }}<template #caption>{{ t.botPostHint }}</template></MkSwitch>
@@ -218,6 +219,7 @@ const current = computed(() => data.value?.agents?.find(a => a.id === editing.va
 const section = ref<Section>('list');
 const form = ref<Omit<Settings, 'scopes'>>();
 const profile = ref(false);
+const readHome = ref(false);
 const privateNote = ref(false);
 const botPost = ref(false);
 const botPublic = ref(false);
@@ -236,6 +238,7 @@ const more = ref(false);
 const scopes = computed(() => {
 	const list: Settings['scopes'] = [];
 	if (profile.value) list.push('agent:profile');
+	if (readHome.value) list.push('agent:timeline:read');
 	if (privateNote.value) list.push('agent:owner-note');
 	if (botPost.value) list.push('agent:bot-post');
 	if (botPost.value && botPublic.value) list.push('agent:bot-public');
@@ -311,7 +314,7 @@ function status(state?: string) {
 function capabilities(s: string[] = []) {
 	return [s.includes('agent:bot-post') && t.botPost, s.includes('agent:bot-public') && t.botPublic, s.includes('agent:react') && t.botReact,
 		s.includes('agent:images') && t.images, s.includes('agent:profile') && t.profile, s.includes('agent:owner-note') && t.privateNote, s.includes('agent:publish') && t.asOwner, s.includes('agent:public') && i18n.ts._visibility.public,
-		s.includes('agent:mentions:read') && t.receive, s.includes('agent:mentions:reply') && t.reply].filter(Boolean).join(' · ');
+		s.includes('agent:timeline:read') && t.readHome, s.includes('agent:mentions:read') && t.receive, s.includes('agent:mentions:reply') && t.reply].filter(Boolean).join(' · ');
 }
 
 function copy() {
@@ -340,6 +343,7 @@ function edit(id: string) {
 		review: s?.review ?? true, notify: s?.notify ?? true, thirdParty: s?.thirdParty ?? false,
 	};
 	profile.value = !!s?.scopes.includes('agent:profile') && allowed('agent:profile');
+	readHome.value = !!s?.scopes.includes('agent:timeline:read') && allowed('agent:timeline:read');
 	privateNote.value = allowed('agent:owner-note') && (!s || s.scopes.includes('agent:owner-note'));
 	botPost.value = !!s?.scopes.includes('agent:bot-post') && allowed('agent:bot-post');
 	botPublic.value = !!s?.scopes.includes('agent:bot-public') && allowed('agent:bot-public');

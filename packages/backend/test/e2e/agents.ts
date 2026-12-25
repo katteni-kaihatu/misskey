@@ -5,6 +5,7 @@
 
 process.env.NODE_ENV = 'test';
 
+import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { api, port, sendEnvUpdateRequest, signup } from '../utils.js';
@@ -34,7 +35,7 @@ async function call(token: string, name: string, args: Record<string, unknown> =
 		method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
 		body: JSON.stringify(args),
 	});
-	return { status: res.status, data: await res.json() as { onboarding: { offerNow: boolean; topics: { id: string }[] }; status: string; id: string; questions: { id: string }[]; replies: { id: string; text: string }[]; noteId: string } };
+	return { status: res.status, data: await res.json() as { notes: { id: string; text: string }[]; onboarding: { offerNow: boolean; topics: { id: string }[] }; status: string; id: string; questions: { id: string }[]; replies: { id: string; text: string }[]; noteId: string } };
 }
 
 async function begin(s = settings, redirect = museRedirect, id?: string) {
@@ -98,6 +99,9 @@ describe('agent connector', () => {
 			onboarding: { offerNow: true, reconnected: false, newlyGranted: [], topics: [{ id: 'direct', question: expect.stringContaining('？') }] },
 		});
 		expect(first.structuredContent).not.toHaveProperty('mentions');
+		expect(first.structuredContent).not.toHaveProperty('homeTimeline');
+		expect(await message('tools/call', { name: 'readHomeTimeline' })).toMatchObject({ error: { code: -32602 } });
+		expect((await call(token, 'readHomeTimeline')).status).toBe(403);
 		expect(JSON.stringify(first)).not.toContain(token);
 		// A new transport session is not another OAuth approval.
 		await message('initialize');
@@ -421,5 +425,68 @@ describe('agent connector', () => {
 		await api('blocking/create', { userId: owner.id }, other);
 		expect((await call(token, 'replyToMention', { ...reply, requestId: 'r3', id: blocked.noteId })).status).not.toBe(200);
 		expect((await call(token, 'listMentions')).data.questions).toEqual([]);
+	});
+
+	test('a scoped home read returns only visible text and respects current follows, restrictions and mutes', async () => {
+		const author = await signup();
+		const reader = { ...settings, name: 'Reader', scopes: ['agent:timeline:read'] as SettingsScope[] };
+		const { token, agent } = await connect(reader);
+		const read = async () => {
+			const response = await call(token, 'readHomeTimeline');
+			expect(response.status).toBe(200);
+			return response.data.notes;
+		};
+		expect((await call(token, 'getConnection')).data).toMatchObject({
+			actors: {}, homeTimeline: { visibility: ['public', 'home'], delivery: 'onCheck' },
+			onboarding: { topics: [{ id: 'timeline' }] },
+		});
+		expect((await call(token, 'createNote', { text: 'no', visibility: 'home', requestId: 'no' })).status).toBe(403);
+		expect((await call(token, 'readHomeTimeline', { userId: author.id })).status).toBe(400);
+		const post = async (text: string, options: Omit<Endpoints['notes/create']['req'], 'text'> = {}) => {
+			const result = await api('notes/create', { text, ...options }, author);
+			expect(result.status).toBe(200);
+			return result.body.createdNote;
+		};
+		const pub = await post('morning');
+		expect((await read()).map(n => n.id)).not.toContain(pub.id);
+		await api('following/create', { userId: author.id }, owner);
+		const home = await post('afternoon', { visibility: 'home' });
+		const channel = (await api('channels/create', { name: 'timeline' }, author)).body;
+		const excluded = [
+			await post('secret channel', { channelId: channel.id }),
+			await post('secret mixed', { channelIds: [channel.id], includeDefault: true, clientRequestId: randomUUID() }),
+			await post('secret followers', { visibility: 'followers' }),
+			await post('secret direct', { visibility: 'specified', visibleUserIds: [owner.id] }),
+			await post('secret hidden', { cw: 'CW' }),
+			await post('secret quote', { renoteId: pub.id }),
+			await post('secret reply', { replyId: pub.id }),
+			await post('secret soft'),
+			await post('secret hard'),
+		];
+		expect((await api('i/update', { mutedWords: [['soft']], hardMutedWords: [['hard']] }, owner)).status).toBe(200);
+		const items = await read();
+		const tools = await fetch(server + '/agent/mcp', {
+			method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+			body: JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list' }),
+		});
+		expect(await tools.json()).toMatchObject({ result: { tools: expect.arrayContaining([
+			expect.objectContaining({ name: 'readHomeTimeline', annotations: expect.objectContaining({ readOnlyHint: true }) }),
+		]) } });
+		expect(items.slice(0, 2)).toEqual([home, pub].map(n => ({
+			id: n.id, author: '@' + author.username, text: n.text, createdAt: n.createdAt, visibility: n.visibility,
+		})));
+		for (const note of excluded) expect(items.map(n => n.id)).not.toContain(note.id);
+		expect(JSON.stringify(items)).not.toContain('secret ');
+		expect((await api('i/update', { makeNotesFollowersOnlyBefore: 0 }, author)).status).toBe(200);
+		expect((await read()).map(n => n.id)).not.toContain(pub.id);
+		await api('i/update', { makeNotesFollowersOnlyBefore: null }, author);
+		expect((await read()).map(n => n.id)).toContain(pub.id);
+		await api('mute/create', { userId: author.id }, owner);
+		expect((await read()).map(n => n.id)).not.toContain(pub.id);
+		await api('mute/delete', { userId: author.id }, owner);
+		await api('following/delete', { userId: author.id }, owner);
+		expect((await read()).map(n => n.id)).not.toContain(pub.id);
+		await manage(owner, { action: 'revoke', id: agent.id });
+		expect((await call(token, 'readHomeTimeline')).status).toBe(401);
 	});
 });
