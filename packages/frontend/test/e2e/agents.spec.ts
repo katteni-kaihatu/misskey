@@ -19,6 +19,7 @@ test.describe('AI connector', () => {
 		await registerUser('alice', 'alice1234');
 		await signIn(page, 'alice', 'alice1234');
 		await closeUserSetupDialog(page);
+		await expect(page.getByTestId('user-setup-dialog')).toBeHidden();
 		const verifier = randomBytes(32).toString('base64url');
 		const redirect = 'https://agent.meta.ai/api/hatch/oauth/callback';
 		const client = { client_id: 'muse', redirect_uri: redirect };
@@ -180,6 +181,7 @@ test.describe('AI connector', () => {
 		const { createdNote } = await created.json();
 		await signIn(page, 'alice', 'alice1234');
 		await closeUserSetupDialog(page);
+		await expect(page.getByTestId('user-setup-dialog')).toBeHidden();
 		await page.setViewportSize({ width: 390, height: 844 });
 		const privacy = async () => (await request.post('/api/i/bot-privacy', { data: { i: alice.token } })).json();
 		const shortcut = page.getByText('AI・Botのプライバシー設定', { exact: true });
