@@ -109,7 +109,9 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 			const op = await manager.findOneBy(MiAgentOperation, { id: item.id, notify: true });
 			if (!op) return;
 			if (agent.settings.notify && op.status === 'saved' && !op.read && permits(agent, 'agent:owner-note') && await this.enabledUser(manager, agent.ownerId)) {
-				await this.notifications.sendAgentNotification(agent.ownerId, op.id);
+				if (!op.noteId || await this.directNote(manager, agent, op.noteId, false)) {
+					await this.notifications.sendAgentNotification(agent.ownerId, op.id, op.noteId);
+				}
 			}
 			await manager.update(MiAgentOperation, op.id, { notify: false });
 		});
@@ -149,6 +151,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 				...mutedOwners.map(u => ({ target: 'owner:' + u.id, name: '@' + u.username })),
 			];
 			return {
+				legacyInbox: !review && await db.existsBy(MiAgentOperation, { agentId: In(agents.map(a => a.id)), status: 'saved', noteId: IsNull() }),
 				review, icons: agentIcons, muteLabels, scopes: agentScopes(), mutes: mutes.map(m => m.target),
 				agents: agents.filter(a => !review || (a.clientId === review.client.id && a.redirect === review.client.redirect)).map(a => ({
 					...profile(a), settings: a.settings, state: a.state === 'active' && !active(a) ? 'expired' : a.state,
@@ -161,11 +164,12 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 			const agents = await db.find(MiAgent, { where: { ownerId }, select: { id: true } });
 			const items = await db.find(MiAgentOperation, { where: {
 				agentId: In(agents.map(a => a.id)), status: p.action === 'inbox' ? 'saved' : 'pending',
+				...(p.action === 'inbox' && !p.id ? { noteId: IsNull() } : {}),
 				...(p.id ? { id: p.id } : p.before ? { id: LessThan(p.before) } : {}),
 			}, order: { id: 'DESC' }, take: 30 });
 			const questions = await db.find(MiNote, { where: { id: In(items.flatMap(o => o.payload?.mentionId ? [o.payload.mentionId] : [])) }, relations: { user: true } });
 			return { items: items.map(o => ({
-				id: o.id, ...o.payload, read: o.read, createdAt: o.createdAt.toISOString(),
+				id: o.id, ...(o.noteId ? { noteId: o.noteId } : {}), ...o.payload, read: o.read, createdAt: o.createdAt.toISOString(),
 				recipient: questions.find(n => n.id === o.payload?.mentionId)?.user?.username,
 			})) };
 		}
@@ -181,6 +185,16 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 		const id = p.id;
 		let post: AgentPost | undefined;
 		const result = await this.db.transaction(async manager => {
+			if (p.action === 'reply') {
+				const note = await manager.findOneBy(MiNote, { id, userId: me.id, visibility: 'specified' });
+				checkAgent(note?.agent && p.text?.trim(), 404);
+				const agent = await this.lock(manager, note.agent.id);
+				checkAgent(agent.ownerId === ownerId && permits(agent, 'agent:owner-note') && await this.directNote(manager, agent, id, false), 403);
+				post = { manager, target: { ...profile(agent), ownerUsername: me.username } };
+				const reply = await this.create(post, me, p.text!, 'specified', id);
+				await manager.insert(MiAgentMention, { agentId: agent.id, noteId: reply.id, state: 'private' });
+				return { noteId: reply.id };
+			}
 			if (p.action === 'ask') {
 				const agent = await this.lock(manager, id);
 				// Serialize the sender budget across different recipients.
@@ -198,14 +212,23 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 				await manager.insert(MiAgentMention, { agentId: id, noteId: note.id, state: 'waiting', eventId, wakeAt: eventId ? new Date() : null });
 				return { noteId: note.id };
 			}
-			if (['read', 'delete', 'accept', 'reject'].includes(p.action)) {
+			if (['read', 'delete', 'openDirect', 'accept', 'reject'].includes(p.action)) {
 				const item = await manager.findOneBy(MiAgentOperation, { id });
 				checkAgent(item, 404);
 				const agent = await this.lock(manager, item.agentId);
 				checkAgent(agent.ownerId === ownerId, 404);
 				const op = await manager.findOneByOrFail(MiAgentOperation, { id });
+				if (p.action === 'openDirect') {
+					checkAgent(op.status === 'saved' && op.scope === 'agent:owner-note', 404);
+					if (op.noteId) return { noteId: op.noteId };
+					checkAgent(op.payload && op.payload.author.id === agent.id, 404);
+					post = { manager, agent: op.payload.author };
+					const note = await this.create(post, me, op.payload.text, 'specified', null);
+					await manager.update(MiAgentOperation, id, { noteId: note.id, payload: null, read: true, notify: false });
+					return { noteId: note.id };
+				}
 				if (p.action === 'read' || p.action === 'delete') {
-					checkAgent(op.status === 'saved', 404);
+					checkAgent(op.status === 'saved' && !op.noteId, 404);
 					await manager.update(MiAgentOperation, id, p.action === 'read' ? { read: true, notify: false } : { payload: null, status: 'deleted', notify: false });
 					return {};
 				}
@@ -262,11 +285,25 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 			const owner = await this.enabledUser(manager, agent.ownerId);
 			checkAgent(owner && active(agent) && initial.connection === agent.connection && initial.tokenDigest === agent.tokenDigest, 401);
 			await manager.update(MiAgent, agent.id, { lastUsedAt: new Date() });
-			if (name === 'getConnection') return connectionInfo(agent.settings.name, agent.settings.scopes.filter(s => permits(agent, s)), agent.settings.review);
+			if (name === 'getConnection') return { agentId: agent.id, ...connectionInfo(agent.settings.name, agent.settings.scopes.filter(s => permits(agent, s)), agent.settings.review) };
 			if (name === 'getOperation') {
 				const op = await manager.findOneBy(MiAgentOperation, { id: input.id, connection: agent.connection });
 				checkAgent(op && permits(agent, op.scope), 404);
 				return this.receipt(op);
+			}
+			if (name === 'listOwnerReplies') {
+				checkAgent(permits(agent, 'agent:owner-note'), 403);
+				const items = await manager.find(MiAgentMention, {
+					where: { agentId: agent.id, state: 'private', ...(input.before ? { noteId: LessThan(input.before) } : {}) },
+					take: 20, order: { noteId: 'DESC' },
+				});
+				const replies = [];
+				for (const item of items) {
+					const note = await this.directNote(manager, agent, item.noteId, true);
+					if (note) replies.push({ id: note.id, replyId: note.replyId, text: note.text });
+					else await manager.delete(MiAgentMention, item.noteId);
+				}
+				return { replies, before: items.at(-1)?.noteId };
 			}
 			if (name === 'listMentions') {
 				checkAgent(permits(agent, 'agent:mentions:read'), 403);
@@ -310,12 +347,22 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 				checkAgent(input.text?.trim() && input.text.length <= 2000);
 				op.payload = { text: input.text, author: profile(agent) };
 				if (scope === 'agent:owner-note') {
+					if (input.replyId) {
+						checkAgent(await this.directNote(manager, agent, input.replyId, true), 404);
+						const changed = await manager.update(MiAgentMention, { noteId: input.replyId, agentId: agent.id, state: 'private' }, { state: 'done' });
+						checkAgent(changed.affected, 404);
+					}
+					post = { manager, agent: profile(agent) };
+					const note = await this.create(post, owner, input.text, 'specified', input.replyId ?? null);
+					op.noteId = note.id;
+					op.payload = null;
 					op.status = 'saved';
 					op.notify = agent.settings.notify;
 					if (op.notify) notify = op;
 				} else {
 					if (scope === 'agent:publish') {
-						checkAgent(input.visibility === 'home' || input.visibility === 'followers');
+						checkAgent(input.visibility === 'home' || input.visibility === 'followers' || input.visibility === 'public');
+						checkAgent(input.visibility !== 'public' || permits(agent, 'agent:public'), 403);
 						op.payload.visibility = input.visibility;
 					} else {
 						checkAgent(permits(agent, 'agent:mentions:read') && await this.question(manager, agent, input.id), 404);
@@ -336,6 +383,16 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 		return result;
 	}
 
+	// A private thread is always local, authored by and addressed solely to its owner.
+	private async directNote(manager: EntityManager, agent: MiAgent, id: string, fromOwner: boolean): Promise<MiNote | null> {
+		const note = await manager.findOneBy(MiNote, { id, userId: agent.ownerId, localOnly: true, visibility: 'specified' });
+		if (!note || note.visibleUserIds.length !== 1 || note.visibleUserIds[0] !== agent.ownerId) return null;
+		if (!fromOwner) return note.agent?.id === agent.id ? note : null;
+		if (note.agent || note.agentTarget?.id !== agent.id || !note.replyId) return null;
+		const parent: MiNote | null = await this.directNote(manager, agent, note.replyId, false);
+		return parent ? note : null;
+	}
+
 	private receipt(op: MiAgentOperation) {
 		return { status: op.status, id: op.id, ...(op.noteId ? { noteId: op.noteId } : {}) };
 	}
@@ -348,16 +405,20 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 		}
 		// Plain attribution for clients that do not understand the optional agent fields.
 		const prefix = agentPost.agent ? '[AI · ' + agentPost.agent.name + '] ' : '';
-		return this.notes.fetchAndCreate(user, {
+		const note = await this.notes.fetchAndCreate(user, {
 			agentPost, createdAt: new Date(), text: prefix + text, visibility, localOnly: true, replyId,
-			fileIds: [], poll: null, renoteId: null, cw: null, visibleUserIds: [], channelId: null, reactionAcceptance: null,
+			fileIds: [], poll: null, renoteId: null, cw: null, visibleUserIds: visibility === 'specified' ? [user.id] : [], channelId: null, reactionAcceptance: null,
 			apMentions: [], apEmojis: [], apHashtags: [],
 		});
+		checkAgent(note.localOnly && note.visibility === visibility && (note.replyId ?? null) === replyId, 403);
+		if (visibility === 'specified') checkAgent(note.visibleUserIds.length === 1 && note.visibleUserIds[0] === user.id, 403);
+		return note;
 	}
 
 	private async publish(manager: EntityManager, agent: MiAgent, op: MiAgentOperation, owner: MiUser) {
 		checkAgent(permits(agent, op.scope) && op.payload?.visibility && op.createdAt.getTime() > Date.now() - approvalLimit, 403);
 		const { author, mentionId, text, visibility } = op.payload;
+		checkAgent(visibility !== 'public' || permits(agent, 'agent:public'), 403);
 		if (mentionId) {
 			checkAgent(permits(agent, 'agent:mentions:read') && await this.question(manager, agent, mentionId), 403);
 			const changed = await manager.update(MiAgentMention, { noteId: mentionId, agentId: agent.id, state: 'pending' }, { state: 'done' });

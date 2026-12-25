@@ -194,6 +194,7 @@ export class NotificationEntityService implements OnModuleInit {
 				fileId: notification.fileId,
 			} : {}),
 			...(notification.type === 'app' ? {
+				...(notification.agentNoteId ? { agentNoteId: notification.agentNoteId } : {}),
 				...(notification.agentItemId ? { agentItemId: notification.agentItemId } : {}),
 				body: notification.customBody,
 				header: notification.customHeader,

@@ -217,6 +217,7 @@ export class AutoTranslationService {
 		if (!policies.canUseTranslator) throw new AutoTranslationError('unavailable');
 		const note = await this.notes.findOneBy({ id: noteId });
 		if (!note) throw new AutoTranslationError('not_found');
+		if (note.visibility === 'specified' && (note.agent || note.agentTarget)) throw new AutoTranslationError('not_visible');
 		if (!await this.noteEntityService.isVisibleForMe(note, me.id) || (await this.noteEntityService.pack(note, me)).isHidden) throw new AutoTranslationError('not_visible');
 		const config = await this.getConfig();
 		if (!config.enabled || !config.baseUrl || !config.apiKey || !config.model) throw new AutoTranslationError('unavailable');

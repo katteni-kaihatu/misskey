@@ -841,7 +841,7 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 			localOnly: data.localOnly!,
 			noRelay: !data.localOnly && data.noRelay === true,
 			federateAsHome: user.host == null && !data.localOnly && data.noRelay === true && data.visibility === 'public',
-			gridspaceShared: includeDefault && (data.gridspaceShared === true || (user.host == null && this.config.gridspace?.enabled === true && canShareGridspaceNote({ visibility: data.visibility!, channelId: data.channel?.id ?? null, includeDefault }))),
+			gridspaceShared: !data.agentPost && includeDefault && (data.gridspaceShared === true || (user.host == null && this.config.gridspace?.enabled === true && canShareGridspaceNote({ visibility: data.visibility!, channelId: data.channel?.id ?? null, includeDefault }))),
 			gridspaceQuote: data.gridspaceQuote ?? null,
 			reactionAcceptance: data.reactionAcceptance ?? null,
 			visibility: data.visibility as any,
@@ -1059,6 +1059,19 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 		host: MiUser['host'];
 		isBot: MiUser['isBot'];
 	}, data: Option, silent: boolean, tags: string[], mentionedUsers: MinimumUser[]) {
+		if (data.agentPost && note.visibility === 'specified') {
+			// The only recipient is the author. Skip follower delivery, webhooks, indexing and peer sync.
+			this.notesChart.update(note, true);
+			this.incNotesCountOfUser(user);
+			if (data.reply) this.saveReply(data.reply, note);
+			if (this.meta.enableFanoutTimeline) {
+				const pipeline = this.redisForTimelines.pipeline();
+				this.fanoutTimelineService.push(`homeTimeline:${user.id}`, note.id, this.meta.perUserHomeTimelineCacheMax, pipeline);
+				await pipeline.exec();
+			}
+			if (!silent) this.globalEventService.publishNotesStream(await this.noteEntityService.pack(note, user, { detail: true }));
+			return;
+		}
 		if (data.gridspaceHistorical) {
 			// Historical reads populate storage and ordered timelines, never new-post notifications or activity charts.
 			await this.pushToTl(note, user);

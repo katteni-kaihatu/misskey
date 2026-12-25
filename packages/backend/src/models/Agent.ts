@@ -116,7 +116,7 @@ export class MiAgentOperation {
 	public status: 'saved' | 'pending' | 'published' | 'rejected' | 'deleted' | 'done';
 
 	@Column('jsonb', { nullable: true })
-	public payload: { text: string; author: AgentProfile; visibility?: 'home' | 'followers'; mentionId?: string; } | null;
+	public payload: { text: string; author: AgentProfile; visibility?: 'public' | 'home' | 'followers'; mentionId?: string; } | null;
 
 	@Column('varchar', { nullable: true })
 	public noteId: string | null;
@@ -156,7 +156,7 @@ export class MiAgentMention {
 	public agent: MiAgent;
 
 	@Column('varchar')
-	public state: 'waiting' | 'pending' | 'done';
+	public state: 'private' | 'waiting' | 'pending' | 'done';
 
 	@Column('varchar', { nullable: true })
 	public eventId: string | null;

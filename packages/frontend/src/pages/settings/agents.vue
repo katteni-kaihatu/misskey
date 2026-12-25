@@ -40,6 +40,7 @@
 						<span :class="$style.icon">{{ a.icon }}</span>
 						<div><strong>{{ a.name }}</strong><div>{{ a.client }} · {{ status(a.state) }}</div></div>
 					</div>
+					<div>{{ t.agentId }} · <code>{{ a.id }}</code></div>
 					<div v-if="a.lastUsedAt">{{ t.used }} <MkTime :time="a.lastUsedAt"/></div>
 					<div v-if="a.expiresAt && a.state !== 'revoked'">{{ t.until }} <MkTime :time="a.expiresAt"/></div>
 					<div>{{ capabilities(a.settings?.scopes) }}</div>
@@ -68,11 +69,12 @@
 						<strong>{{ item.author?.name }}</strong>
 						<MkTime :time="item.createdAt"/>
 						<span v-if="section === 'inbox'"><i class="ti ti-lock"></i> {{ t.inbox }}</span>
-						<span v-else>{{ item.visibility === 'followers' ? i18n.ts._visibility.followers : i18n.ts._visibility.home }}</span>
+						<span v-else>{{ item.visibility === 'public' ? i18n.ts._visibility.public : item.visibility === 'followers' ? i18n.ts._visibility.followers : i18n.ts._visibility.home }}</span>
 					</div>
 					<MkA v-if="item.mentionId" :to="'/notes/' + item.mentionId">{{ t.question }} · {{ item.recipient ? '@' + item.recipient : item.mentionId }}</MkA>
 					<div :class="$style.body">{{ item.text }}</div>
 					<div v-if="section === 'inbox'" :class="$style.row">
+						<MkButton primary @click="act({ action: 'openDirect', id: item.id }, t.moveConfirm)">{{ t.direct }}</MkButton>
 						<MkButton v-if="!item.read" @click="act({ action: 'read', id: item.id })">{{ t.read }}</MkButton>
 						<MkButton danger @click="act({ action: 'delete', id: item.id }, t.deleteConfirm)">{{ i18n.ts.delete }}</MkButton>
 					</div>
@@ -95,9 +97,10 @@
 			</div>
 			<strong>{{ t.permissions }}</strong>
 			<MkInfo v-if="!grant">{{ t.scopeChange }}</MkInfo>
-			<MkSwitch v-if="allowed('agent:owner-note')" v-model="privateNote">{{ t.privateNote }}</MkSwitch>
+			<MkSwitch v-if="allowed('agent:owner-note')" v-model="privateNote">{{ t.privateNote }}<template #caption>{{ t.directHint }}</template></MkSwitch>
 			<MkSwitch v-if="privateNote" v-model="form.notify">{{ t.notify }}<template #caption>{{ t.noPreview }}</template></MkSwitch>
 			<MkSwitch v-if="allowed('agent:publish')" v-model="publish">{{ t.publish }}<template #caption>{{ t.followers }}</template></MkSwitch>
+			<MkSwitch v-if="publish && allowed('agent:public')" v-model="publicPost">{{ t.publicPost }}<template #caption>{{ t.publicHint }}</template></MkSwitch>
 			<MkSwitch v-if="allowed('agent:mentions:read') && allowed('agent:mentions:handle')" v-model="receive">{{ t.receive }}</MkSwitch>
 			<MkSwitch v-if="receive && allowed('agent:mentions:reply')" v-model="reply">{{ t.reply }}</MkSwitch>
 			<MkSwitch v-if="receive && (data.review?.client.isolated || current?.settings?.thirdParty)" v-model="form.thirdParty">{{ t.thirdParty }}</MkSwitch>
@@ -134,7 +137,7 @@ type Settings = NonNullable<Request['settings']>;
 type Result = Endpoints['i/agents']['res'];
 type Section = 'list' | 'inbox' | 'pending';
 const t = i18n.ts._agentConnector;
-const tabs = [{ id: 'list', name: t.title }, { id: 'inbox', name: t.inbox }, { id: 'pending', name: t.pending }] as const;
+const tabs = computed(() => ([{ id: 'list', name: t.title }, { id: 'inbox', name: t.inbox }, { id: 'pending', name: t.pending }] as const).filter(tab => tab.id !== 'inbox' || data.value?.legacyInbox || section.value === 'inbox'));
 const query = new URLSearchParams(window.location.search);
 const grant = query.get('grant') ?? undefined;
 const endpoint = window.location.origin + '/agent/mcp';
@@ -150,6 +153,7 @@ const section = ref<Section>('list');
 const form = ref<Omit<Settings, 'scopes'>>();
 const privateNote = ref(false);
 const publish = ref(false);
+const publicPost = ref(false);
 const receive = ref(false);
 const reply = ref(false);
 const items = ref<NonNullable<Result['items']>>([]);
@@ -158,6 +162,7 @@ const scopes = computed(() => {
 	const list: Settings['scopes'] = [];
 	if (privateNote.value) list.push('agent:owner-note');
 	if (publish.value) list.push('agent:publish');
+	if (publish.value && publicPost.value) list.push('agent:public');
 	if (receive.value) {
 		list.push('agent:mentions:read', 'agent:mentions:handle');
 		if (reply.value) list.push('agent:mentions:reply');
@@ -176,7 +181,7 @@ function status(state?: string) {
 }
 
 function capabilities(s: string[] = []) {
-	return [s.includes('agent:owner-note') && t.privateNote, s.includes('agent:publish') && t.publish,
+	return [s.includes('agent:owner-note') && t.privateNote, s.includes('agent:publish') && t.publish, s.includes('agent:public') && i18n.ts._visibility.public,
 		s.includes('agent:mentions:read') && t.receive, s.includes('agent:mentions:reply') && t.reply].filter(Boolean).join(' · ');
 }
 
@@ -193,6 +198,7 @@ function edit(id: string) {
 	};
 	privateNote.value = allowed('agent:owner-note') && (!s || s.scopes.includes('agent:owner-note'));
 	publish.value = !!s?.scopes.includes('agent:publish') && allowed('agent:publish');
+	publicPost.value = !!s?.scopes.includes('agent:public') && allowed('agent:public');
 	receive.value = !!s?.scopes.includes('agent:mentions:read') && allowed('agent:mentions:read') && allowed('agent:mentions:handle');
 	reply.value = !!s?.scopes.includes('agent:mentions:reply') && allowed('agent:mentions:reply');
 }
@@ -205,6 +211,10 @@ async function open(next: Section, before?: string, id?: string) {
 	const result = await request({ action: next, before, id, key: grant });
 	if (next === 'list') data.value = result;
 	else {
+		if (next === 'inbox' && id && result.items?.[0]?.noteId) {
+			window.location.replace('/notes/' + result.items[0].noteId);
+			return;
+		}
 		items.value = [...(before ? items.value : []), ...result.items ?? []];
 		more.value = result.items?.length === 30;
 	}
@@ -231,6 +241,10 @@ async function act(params: Request, confirm?: string) {
 	busy.value = true;
 	try {
 		const result = await request(params);
+		if (params.action === 'openDirect' && result.noteId) {
+			window.location.assign('/notes/' + result.noteId);
+			return;
+		}
 		if (result.redirect) {
 			window.location.assign(result.redirect);
 			return;

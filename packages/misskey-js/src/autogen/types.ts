@@ -5836,6 +5836,7 @@ export type components = {
             /** @enum {string} */
             type: 'app';
             agentItemId?: string;
+            agentNoteId?: string;
             body: string;
             header: string | null;
             icon: string | null;
@@ -35417,7 +35418,7 @@ export interface operations {
             content: {
                 'application/json': {
                     /** @enum {string} */
-                    action: 'status' | 'list' | 'allow' | 'deny' | 'update' | 'pause' | 'resume' | 'revoke' | 'inbox' | 'read' | 'delete' | 'pending' | 'accept' | 'reject' | 'suggest' | 'ask' | 'mute' | 'unmute';
+                    action: 'status' | 'list' | 'allow' | 'deny' | 'update' | 'pause' | 'resume' | 'revoke' | 'inbox' | 'openDirect' | 'reply' | 'read' | 'delete' | 'pending' | 'accept' | 'reject' | 'suggest' | 'ask' | 'mute' | 'unmute';
                     /** Format: misskey:id */
                     id?: string;
                     /** Format: misskey:id */
@@ -35432,7 +35433,7 @@ export interface operations {
                         notify: boolean;
                         review: boolean;
                         thirdParty: boolean;
-                        scopes: ('agent:owner-note' | 'agent:publish' | 'agent:mentions:read' | 'agent:mentions:handle' | 'agent:mentions:reply')[];
+                        scopes: ('agent:owner-note' | 'agent:publish' | 'agent:public' | 'agent:mentions:read' | 'agent:mentions:handle' | 'agent:mentions:reply')[];
                     };
                 };
             };
@@ -35447,6 +35448,7 @@ export interface operations {
                     'application/json': {
                         enabled?: boolean;
                         questions?: boolean;
+                        legacyInbox?: boolean;
                         muteLabels?: {
                             target: string;
                             name: string;
@@ -35486,6 +35488,7 @@ export interface operations {
                         }[];
                         items?: {
                             id: string;
+                            noteId?: string;
                             text?: string;
                             createdAt: string;
                             read: boolean;

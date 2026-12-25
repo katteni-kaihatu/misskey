@@ -70,6 +70,7 @@ watch(() => [props.note.id, props.note.text, props.note.cw, props.note.isHidden,
 	result.value = undefined;
 	showOriginal.value = false;
 	failed.value = false;
+	if (props.note.visibility === 'specified' && (props.note.agent || props.note.agentTarget)) return;
 	if (!props.active || !intersecting.value || !enabled.value || !$i || props.note.isHidden || props.note.deletedAt || (!props.note.text && !props.note.cw)) return;
 	const isCurrent = () => current === generation;
 	try {

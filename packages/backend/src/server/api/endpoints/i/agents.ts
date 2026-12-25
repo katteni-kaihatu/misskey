@@ -24,7 +24,7 @@ export const meta = {
 	res: {
 		type: 'object',
 		properties: {
-			enabled: { ...flag, optional: true }, questions: { ...flag, optional: true },
+			enabled: { ...flag, optional: true }, questions: { ...flag, optional: true }, legacyInbox: { ...flag, optional: true },
 			muteLabels: { type: 'array', optional: true, nullable: false, items: {
 				type: 'object', properties: { target: str, name: str },
 			} },
@@ -48,7 +48,7 @@ export const meta = {
 			items: {
 				type: 'array', optional: true, nullable: false, items: {
 					type: 'object', properties: {
-						id: str, text: optionalStr, createdAt: str, read: flag, visibility: optionalStr, mentionId: optionalStr, recipient: optionalStr,
+						id: str, noteId: optionalStr, text: optionalStr, createdAt: str, read: flag, visibility: optionalStr, mentionId: optionalStr, recipient: optionalStr,
 						author: { type: 'object', optional: true, nullable: false, properties: person },
 					},
 				},
@@ -68,7 +68,7 @@ export const paramDef = {
 	type: 'object',
 	properties: {
 		action: { type: 'string', enum: ['status', 'list', 'allow', 'deny', 'update', 'pause', 'resume', 'revoke',
-			'inbox', 'read', 'delete', 'pending', 'accept', 'reject', 'suggest', 'ask', 'mute', 'unmute'] },
+			'inbox', 'openDirect', 'reply', 'read', 'delete', 'pending', 'accept', 'reject', 'suggest', 'ask', 'mute', 'unmute'] },
 		id: { type: 'string', format: 'misskey:id', minLength: 1, maxLength: 32 },
 		before: { type: 'string', format: 'misskey:id', minLength: 1, maxLength: 32 },
 		key: { type: 'string', minLength: 43, maxLength: 43 },
@@ -84,8 +84,8 @@ export const paramDef = {
 				notify: { type: 'boolean' },
 				review: { type: 'boolean' },
 				thirdParty: { type: 'boolean' },
-				scopes: { type: 'array', maxItems: 5, uniqueItems: true, items: {
-					type: 'string', enum: ['agent:owner-note', 'agent:publish', 'agent:mentions:read', 'agent:mentions:handle', 'agent:mentions:reply'],
+				scopes: { type: 'array', maxItems: 6, uniqueItems: true, items: {
+					type: 'string', enum: ['agent:owner-note', 'agent:publish', 'agent:public', 'agent:mentions:read', 'agent:mentions:handle', 'agent:mentions:reply'],
 				} },
 			},
 			required: ['name', 'icon', 'notify', 'review', 'thirdParty', 'scopes'],

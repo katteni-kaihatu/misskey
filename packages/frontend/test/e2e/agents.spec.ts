@@ -32,7 +32,10 @@ test.describe('AI connector', () => {
 		await expect(page.getByText('自分だけにノートを送る', { exact: true })).toBeVisible();
 		await expect(page.getByText('@alice', { exact: true }).first()).toBeAttached();
 		const publish = process.env.MISSKEY_AGENT_PUBLISH === '1';
-		if (publish) await page.getByText('タイムラインに投稿する', { exact: true }).click();
+		if (publish) {
+			await page.getByText('タイムラインに投稿する', { exact: true }).click();
+			await page.getByText('パブリック投稿も許可する', { exact: true }).click();
+		}
 		const questions = publish && process.env.MISSKEY_AGENT_QUESTIONS === '1';
 		if (questions) await page.getByText('呼びかけを受け取る', { exact: true }).click();
 		const callback = page.waitForRequest(r => r.url().startsWith(redirect));
@@ -51,20 +54,29 @@ test.describe('AI connector', () => {
 			headers: { Authorization: 'Bearer ' + token },
 			data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'sendOwnerNote', arguments: { requestId: 'sample', text } } },
 		});
-		const { id } = (await receipt.json()).result.structuredContent;
+		const { noteId: directId } = (await receipt.json()).result.structuredContent;
 		await page.setViewportSize({ width: 390, height: 844 });
 		await page.goto(BASE_URL + '/my/notifications');
 		const notice = page.getByRole('link', { name: 'AIエージェントからノートが届きました' }).first();
-		await expect(notice).toHaveAttribute('href', '/settings/agents?item=' + id);
+		await expect(notice).toHaveAttribute('href', '/notes/' + directId);
 		await expect(page.getByText(text)).not.toBeAttached();
 		await notice.click();
 		await expect(page.getByText(text)).toBeVisible();
-		await page.getByRole('button', { name: '既読にする' }).click();
-		await expect(page.getByRole('button', { name: '既読にする' })).not.toBeVisible();
+		await page.getByRole('button', { name: 'Muse にダイレクトで返信' }).first().click();
+		await page.getByRole('textbox').last().fill('了解！');
+		const sent = page.waitForResponse(r => r.url().endsWith('/api/i/agents') && r.request().postDataJSON().action === 'reply');
+		await page.getByRole('button', { name: 'OK', exact: true }).last().click();
+		const { noteId: replyId } = await (await sent).json();
+		await expect(page.getByText('了解！', { exact: true }).first()).toBeVisible();
+		const replies = await request.post('/agent/v1/listOwnerReplies', {
+			headers: { Authorization: 'Bearer ' + token }, data: {},
+		});
+		expect((await replies.json()).replies).toEqual([{ id: replyId, replyId: directId, text: '了解！' }]);
+		await page.goto(BASE_URL + '/settings/agents');
 		if (publish) {
 			const pending = await request.post('/agent/v1/createNote', {
 				headers: { Authorization: 'Bearer ' + token },
-				data: { text: '投稿の確認', visibility: 'home', requestId: 'public' },
+				data: { text: '投稿の確認', visibility: 'public', requestId: 'public' },
 			});
 			expect(pending.status()).toBe(202);
 			await page.getByRole('button', { name: '承認待ち' }).click();

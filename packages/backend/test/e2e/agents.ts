@@ -33,7 +33,7 @@ async function call(token: string, name: string, args: Record<string, unknown> =
 		method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
 		body: JSON.stringify(args),
 	});
-	return { status: res.status, data: await res.json() as { status: string; id: string; questions: { id: string }[]; noteId?: string } };
+	return { status: res.status, data: await res.json() as { status: string; id: string; questions: { id: string }[]; replies: { id: string; text: string }[]; noteId: string } };
 }
 
 async function begin(s = settings, redirect = museRedirect, id?: string) {
@@ -87,7 +87,7 @@ describe('agent connector', () => {
 			body: JSON.stringify({ id: 1, jsonrpc: '2.0', method, params }),
 		})).json() as Promise<{ result: { serverInfo: { name: string }; tools: { name: string }[]; structuredContent: { connected: boolean } } }>;
 		expect((await message('initialize')).result.serverInfo.name).toBe('gridspace');
-		expect((await message('tools/list')).result.tools.map((t: { name: string }) => t.name)).toEqual(['getConnection', 'sendOwnerNote', 'getOperation']);
+		expect((await message('tools/list')).result.tools.map((t: { name: string }) => t.name)).toEqual(['getConnection', 'sendOwnerNote', 'listOwnerReplies', 'getOperation']);
 		expect((await message('tools/call', { name: 'getConnection' })).result.structuredContent.connected).toBe(true);
 		expect((await exchange()).status).toBe(400);
 		expect((await call(token, 'getConnection')).status).toBe(401);
@@ -104,15 +104,42 @@ describe('agent connector', () => {
 		expect((await call(token, 'sendOwnerNote', { ...input, ownerId: other.id })).status).toBe(400);
 		expect((await call(token, 'createNote', { ...input, visibility: 'home' })).status).toBe(403);
 		expect((await api('i', {}, { token })).status).not.toBe(200);
-		expect((await manage(owner, { action: 'inbox' })).items.map(x => x.text)).toEqual([input.text]);
+		expect((await manage(owner, { action: 'inbox' })).items).toEqual([]);
+		const noteId = a.data.noteId;
+		expect(noteId).toBeTruthy();
+		const direct = (await api('notes/show', { noteId }, owner)).body;
+		expect(direct).toMatchObject({ userId: owner.id, agent: { id: agent.id }, visibility: 'specified', visibleUserIds: [owner.id], localOnly: true });
+		await expect.poll(async () => (await api('notes/timeline', {}, owner)).body.map(n => n.id)).toContain(noteId);
+		expect(JSON.stringify((await api('notes/show', { noteId }, other)).body)).not.toContain(input.text);
 		expect((await manage(other, { action: 'inbox', id: a.data.id })).items).toEqual([]);
 		const notifications = await api('i/notifications', {}, owner);
 		expect(JSON.stringify(notifications.body)).not.toContain(input.text);
 		expect(JSON.stringify(notifications.body)).toContain(a.data.id);
-		expect(JSON.stringify((await api('users/notes', { userId: owner.id }, owner)).body)).not.toContain(input.text);
+		expect(JSON.stringify(notifications.body)).toContain(noteId);
+		expect(JSON.stringify((await api('users/notes', { userId: owner.id }, other)).body)).not.toContain(input.text);
+		const ordinary = await api('notes/create', { visibility: 'specified', visibleUserIds: [owner.id], localOnly: true, replyId: noteId, text: 'never shared' }, owner);
+		expect(ordinary.status).toBe(200);
+		expect((await call(token, 'listOwnerReplies')).data.replies).toEqual([]);
+		const reply = { action: 'reply', id: noteId, text: 'private answer' } as const;
+		expect((await api('i/agents', reply, other)).status).not.toBe(200);
+		const { noteId: replyId } = await manage(owner, reply);
+		expect((await api('notes/show', { noteId: replyId }, owner)).body).toMatchObject({
+			replyId: noteId, agentTarget: { id: agent.id }, visibility: 'specified', visibleUserIds: [owner.id], localOnly: true,
+		});
+		expect((await call(token, 'listOwnerReplies')).data.replies).toEqual([{ id: replyId, replyId: noteId, text: reply.text }]);
+		const another = await connect({ ...settings, name: 'Second' });
+		expect((await call(another.token, 'listOwnerReplies')).data.replies).toEqual([]);
+		const answer = { ...input, requestId: 'p2', replyId };
+		expect((await call(another.token, 'sendOwnerNote', answer)).status).toBe(404);
+		expect((await call(token, 'sendOwnerNote', { ...answer, replyId: noteId })).status).toBe(404);
+		const response = await call(token, 'sendOwnerNote', answer);
+		expect((await api('notes/show', { noteId: response.data.noteId }, owner)).body).toMatchObject({ replyId, visibility: 'specified', visibleUserIds: [owner.id] });
+		expect((await call(token, 'sendOwnerNote', answer)).data).toEqual(response.data);
+		expect((await call(token, 'listOwnerReplies')).data.replies).toEqual([]);
+		expect((await call(token, 'sendOwnerNote', { ...answer, requestId: 'p3' })).status).toBe(404);
 		await manage(owner, { action: 'revoke', id: agent.id });
 		expect((await send()).status).toBe(401);
-		await manage(owner, { action: 'delete', id: a.data.id });
+		expect((await api('i/agents', reply, owner)).status).not.toBe(200);
 	});
 
 	test('pause invalidates outstanding consent and reconnect rotates credentials', async () => {
@@ -152,6 +179,7 @@ describe('agent connector', () => {
 		const { token, agent } = await connect({ ...settings, name: 'Writer', scopes: ['agent:publish'] });
 		await api('following/create', { userId: owner.id }, other);
 		const input = { requestId: 'n1', text: 'post', visibility: 'home' };
+		expect((await call(token, 'createNote', { ...input, visibility: 'public' })).status).toBe(403);
 		const pending = await call(token, 'createNote', input);
 		expect(pending.status).toBe(202);
 		const { noteId } = await manage(owner, { action: 'accept', id: pending.data.id });
@@ -173,6 +201,23 @@ describe('agent connector', () => {
 		const next = await call(token, 'createNote', { ...input, requestId: 'n2' });
 		await manage(owner, { action: 'revoke', id: agent.id });
 		expect((await api('i/agents', { action: 'accept', id: next.data.id }, owner)).status).not.toBe(200);
+	});
+
+	test('public publishing needs its own consent and respects owner review', async () => {
+		const writer = { ...settings, name: 'Public', scopes: ['agent:publish', 'agent:public'] as SettingsScope[] };
+		const { token, agent } = await connect(writer);
+		const input = { requestId: 'public', text: 'public post', visibility: 'public' };
+		const pending = await call(token, 'createNote', input);
+		expect(pending.status).toBe(202);
+		const approved = await manage(owner, { action: 'accept', id: pending.data.id });
+		expect((await api('notes/show', { noteId: approved.noteId }, other)).body).toMatchObject({
+			visibility: 'public', localOnly: true, agent: { id: agent.id },
+		});
+		const auto = await connect({ ...writer, name: 'Auto', review: false });
+		const published = await call(auto.token, 'createNote', input);
+		expect(published.data.status).toBe('published');
+		expect((await api('notes/show', { noteId: published.data.noteId }, other)).body.visibility).toBe('public');
+		await expect.poll(async () => (await api('notes/local-timeline', {}, other)).body.map(n => n.id)).toContain(published.data.noteId);
 	});
 
 	test('public questions require both owner and agent consent', async () => {

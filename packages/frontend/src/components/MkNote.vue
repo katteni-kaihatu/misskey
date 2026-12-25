@@ -128,7 +128,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</MkReactionsViewer>
 		</template>
 		<template #footer="{ buttonClass }">
-			<button :class="buttonClass" class="_button" @click="reply()">
+			<button :class="buttonClass" class="_button" :aria-label="appearNote.agent && appearNote.visibility === 'specified' ? i18n.tsx._agentConnector.directReply({ name: appearNote.agent.name }) : i18n.ts.reply" @click="reply()">
 				<i class="ti ti-arrow-back-up"></i>
 				<p v-if="appearNote.repliesCount > 0" :class="$style.footerButtonCount">{{ number(appearNote.repliesCount) }}</p>
 			</button>

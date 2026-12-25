@@ -157,8 +157,8 @@ export class NoteEntityService implements OnModuleInit {
 		return new Set(mutes.map(m => m.target));
 	}
 
-	private matchesAgentMute(n: { agent?: { id: string } | null; userId: string }, targets: Set<string>) {
-		return n.agent && (targets.has('all') || targets.has('owner:' + n.userId) || targets.has('agent:' + n.agent.id));
+	private matchesAgentMute(n: { agent?: { id: string } | null; userId: string; visibility: string }, targets: Set<string>) {
+		return n.visibility !== 'specified' && n.agent && (targets.has('all') || targets.has('owner:' + n.userId) || targets.has('agent:' + n.agent.id));
 	}
 
 	@bindThis
@@ -218,6 +218,8 @@ export class NoteEntityService implements OnModuleInit {
 	@bindThis
 	public hideNote(packedNote: Packed<'Note'>): void {
 		packedNote.visibleUserIds = undefined;
+		packedNote.agent = undefined;
+		packedNote.agentTarget = undefined;
 		packedNote.fileIds = [];
 		packedNote.files = [];
 		packedNote.text = null;

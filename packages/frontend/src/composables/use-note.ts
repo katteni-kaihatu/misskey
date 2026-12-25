@@ -33,6 +33,7 @@ import { prefer } from '@/preferences.js';
 import { store } from '@/store.js';
 import { applyNoteViewPlugins } from '@/utility/note-view-plugins.js';
 import { $i } from '@/i.js';
+import { mainRouter } from '@/router.js';
 import { i18n } from '@/i18n.js';
 import { globalEvents, useGlobalEvent } from '@/events.js';
 import MkUsersTooltip from '@/components/MkUsersTooltip.vue';
@@ -191,7 +192,8 @@ export function useNote(
 	// rawNote / appearNote / $i.id / prefer.s は変化しないので一度だけ計算する
 	const isMyRenote = $i != null && ($i.id === rawNote.userId);
 	const parsed = appearNote.text ? mfm.parse(appearNote.text) : null;
-	const urls = parsed ? extractUrlFromMfm(parsed).filter((url) => appearNote.renote?.url !== url && appearNote.renote?.uri !== url) : null;
+	const agentDirect = appearNote.visibility === 'specified' && (appearNote.agent || appearNote.agentTarget);
+	const urls = parsed && !agentDirect ? extractUrlFromMfm(parsed).filter((url) => appearNote.renote?.url !== url && appearNote.renote?.uri !== url) : null;
 	const isLong = shouldCollapsed(appearNote, urls ?? []);
 	const collapsed = ref(appearNote.cw == null && isLong);
 	const placementChannel = inject(DI.placementChannel, null);
@@ -284,6 +286,20 @@ export function useNote(
 		if (props.mock) return;
 		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
 		if (!isLoggedIn) return;
+		if (appearNote.visibility === 'specified' && appearNote.agent && appearNote.userId === $i?.id) {
+			const t = i18n.ts._agentConnector;
+			const title = i18n.tsx._agentConnector.directReply({ name: appearNote.agent.icon + ' ' + appearNote.agent.name });
+			const input = await os.inputText({ title, text: t.shareReply, minLength: 1, maxLength: 2000 });
+			if (input.canceled || !input.result?.trim()) return;
+			try {
+				const result = await misskeyApi('i/agents', { action: 'reply', id: appearNote.id, text: input.result });
+				os.toast(t.directSent);
+				if (!inTimeline && result.noteId) mainRouter.pushByPath('/notes/' + result.noteId);
+			} catch {
+				await os.alert({ type: 'error', text: t.unavailable });
+			}
+			return;
+		}
 		os.post({
 			reply: appearNote,
 			channel: appearNote.channel,

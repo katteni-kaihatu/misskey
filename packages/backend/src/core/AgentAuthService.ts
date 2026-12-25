@@ -24,6 +24,7 @@ export function validateSettings(s: AgentSettings, scopes: string[], isolated: b
 	checkAgent(!/[\[\]$<>]/.test(s.name) && s.name.trim().length > 0 && s.name.length <= 32 && !/[\p{Cc}\p{Cf}@]/u.test(s.name));
 	checkAgent(agentIcons.includes(s.icon));
 	checkAgent(s.scopes.length && s.scopes.every(x => scopes.includes(x) && agentScopes().includes(x)), 403);
+	checkAgent(!s.scopes.includes('agent:public') || s.scopes.includes('agent:publish'), 403);
 	const read = s.scopes.includes('agent:mentions:read');
 	checkAgent(read === s.scopes.includes('agent:mentions:handle'));
 	checkAgent(read || !s.scopes.includes('agent:mentions:reply'));

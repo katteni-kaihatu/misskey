@@ -394,6 +394,7 @@ export const packedNotificationSchema = {
 				enum: ['app'],
 			},
 			agentItemId: { type: 'string', optional: true, nullable: false },
+			agentNoteId: { type: 'string', optional: true, nullable: false },
 			body: {
 				type: 'string',
 				optional: false, nullable: false,

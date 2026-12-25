@@ -204,7 +204,7 @@ export class QueryService {
 			noteColumn?: string,
 		} = {},
 	): void {
-		q.andWhere(`(${noteColumn}.agent IS NULL OR NOT EXISTS (
+		q.andWhere(`(${noteColumn}.agent IS NULL OR ${noteColumn}.visibility = 'specified' OR NOT EXISTS (
 			SELECT 1 FROM "agent_mute" am WHERE am."viewerId" = :agentViewer
 			AND am.target IN ('all', 'owner:' || ${noteColumn}."userId", 'agent:' || (${noteColumn}.agent ->> 'id'))
 		))`, { agentViewer: me.id });

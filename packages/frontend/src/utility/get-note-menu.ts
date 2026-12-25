@@ -355,7 +355,7 @@ export function getNoteMenu(props: {
 
 	if ($i) {
 		const agent = appearNote.agent;
-		if (agent) {
+		if (agent && appearNote.visibility !== 'specified') {
 			const t = i18n.ts._agentConnector;
 			const label = { type: 'label' as const, text: t.title };
 			menuItems.push(misskeyApi('i/agents', { action: 'suggest', username: appearNote.user.username }).then(res =>

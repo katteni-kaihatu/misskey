@@ -17648,9 +17648,41 @@ export interface Locale extends ILocale {
          */
         "icon": string;
         /**
-         * 自分だけ
+         * 以前の受信箱
          */
         "inbox": string;
+        /**
+         * エージェントID
+         */
+        "agentId": string;
+        /**
+         * ダイレクトノートに移す
+         */
+        "direct": string;
+        /**
+         * このメッセージを以前の受信箱から自分宛てのダイレクトノートに移しますか？ 自分のホームに表示されます。
+         */
+        "moveConfirm": string;
+        /**
+         * {name} にダイレクトで返信
+         */
+        "directReply": ParameterizedString<"name">;
+        /**
+         * 返信は自分のホームにだけ表示されます。外部のAIにはこの返信の本文が渡ります。AIが次に確認するまで、返事が来ないことがあります。
+         */
+        "shareReply": string;
+        /**
+         * ダイレクトで返信しました
+         */
+        "directSent": string;
+        /**
+         * パブリック投稿も許可する
+         */
+        "publicPost": string;
+        /**
+         * ローカルタイムラインにも表示されます。ほかのサーバーには配信しません。
+         */
+        "publicHint": string;
         /**
          * 端末の通知には本文を表示しません。
          */
@@ -17664,6 +17696,10 @@ export interface Locale extends ILocale {
          */
         "privateNote": string;
         /**
+         * 自分宛てのダイレクトノートがホームに届きます。そこからAIに返信できます。
+         */
+        "directHint": string;
+        /**
          * 届いたら通知する
          */
         "notify": string;
@@ -17672,7 +17708,7 @@ export interface Locale extends ILocale {
          */
         "publish": string;
         /**
-         * 通常の投稿はあなたのフォロワーにも届きます。
+         * ホームとフォロワー限定で投稿できます。ホーム投稿はフォロワー以外もプロフィールなどから読めます。
          */
         "followers": string;
         /**

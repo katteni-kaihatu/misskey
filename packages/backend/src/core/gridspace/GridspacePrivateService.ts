@@ -131,6 +131,8 @@ export class GridspacePrivateService {
 		if ((mode === 'clip' && !input.clipId) || (input.clipId && mode !== 'clip')) throw new GridspaceLinkError('INVALID_REQUEST');
 		if ((mode === 'antenna' && !input.antennaId) || (input.antennaId && mode !== 'antenna')) throw new GridspaceLinkError('INVALID_REQUEST');
 		const query = this.search.noteQuery({ id: viewerId }, { query: mode === 'clip' ? '' : input.query ?? '', rangeStartAt: input.rangeStartAt, rangeEndAt: input.rangeEndAt }, false, true, input.channelId, boundedSearch || !!input.targetUris?.length || !!input.ids?.length || !!input.noteId, includeSensitiveChannels || mode === 'home' || mode === 'mentions' || mode === 'direct' || mode === 'favorites' || mode === 'clip' || mode === 'antenna');
+		// A connector DM and its replies stay on the instance that holds the grant, even for linked accounts.
+		query.andWhere("(note.visibility <> 'specified' OR (note.agent IS NULL AND note.agentTarget IS NULL))");
 		if (input.conversationUri && mode === 'show') query.andWhere('note.id = :conversationId', { conversationId: input.noteId });
 		const followedChannel = 'EXISTS (SELECT 1 FROM channel_following cf WHERE cf."followerId" = :homeChannelViewer AND cf."followeeId" = note."channelId")';
 		if (mode === 'home') query.setParameter('homeChannelViewer', viewerId);

@@ -20,6 +20,20 @@ type CapturedBody = {
 	value: unknown;
 };
 
+// Timelines and detail endpoints can contain a direct agent note inside a reply.
+function containsAgentDirect(value: unknown): boolean {
+	const pending = [value];
+	const visited = new Set<object>();
+	while (pending.length) {
+		const item = pending.pop();
+		if (typeof item !== 'object' || !item || visited.has(item)) continue;
+		visited.add(item);
+		if ('visibility' in item && item.visibility === 'specified' && ('agent' in item || 'agentTarget' in item)) return true;
+		for (const child of Object.values(item)) pending.push(child);
+	}
+	return false;
+}
+
 /** Content-Typeから本文の種類だけを取り出します。 */
 function getMediaType(value: string | string[] | number | undefined): string | undefined {
 	const first = Array.isArray(value) ? value[0] : value;
@@ -157,7 +171,7 @@ export function registerHttpAccessLog(fastify: FastifyInstance, manager: LogMana
 		}
 		if (bodyConfiguration.response && !('responseBody' in state)) {
 			const captured = captureBody(payload, reply.getHeader('content-type'));
-			if (captured !== undefined) state.responseBody = captured.value;
+			if (captured !== undefined && !containsAgentDirect(captured.value)) state.responseBody = captured.value;
 		}
 		states.set(request, state);
 		done(null, payload);

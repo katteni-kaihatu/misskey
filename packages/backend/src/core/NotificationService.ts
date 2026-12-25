@@ -143,9 +143,9 @@ export class NotificationService implements OnApplicationShutdown {
 		);
 	}
 
-	public async sendAgentNotification(ownerId: string, itemId: string) {
+	public async sendAgentNotification(ownerId: string, itemId: string, noteId: string | null) {
 		await this.#createNotificationInternal(ownerId, 'app', {
-			customHeader: 'AI', customBody: '🔒', customIcon: null, appAccessTokenId: null, agentItemId: itemId,
+			customHeader: 'AI', customBody: '🔒', customIcon: null, appAccessTokenId: null, agentItemId: itemId, ...(noteId ? { agentNoteId: noteId } : {}),
 		}, undefined, { key: `agentNotification:${itemId}`, persistent: false });
 	}
 

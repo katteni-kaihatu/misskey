@@ -116,6 +116,7 @@ export type MiNotification = {
 } | {
 	type: 'app';
 	agentItemId?: string;
+	agentNoteId?: string;
 	id: string;
 	createdAt: string;
 

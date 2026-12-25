@@ -193,6 +193,16 @@ describe('registerHttpAccessLog', () => {
 		expect(server.writeAccess).toHaveBeenCalledWith(expect.objectContaining({ responseSizeBytes: null }));
 	});
 
+	test.each(['agent', 'agentTarget'])('omits nested direct notes with %s from response logs', async field => {
+		const { manager, writeAccess } = createManager({ statusClasses: ['2xx'], responseBody: true });
+		const fastify = Fastify({ logger: false });
+		registerHttpAccessLog(fastify, manager);
+		fastify.post('/api/notes/timeline', async () => [{ reply: { visibility: 'specified', [field]: { id: '1' }, text: 'private' } }]);
+		servers.push(fastify);
+		await fastify.inject({ method: 'POST', url: '/api/notes/timeline' });
+		expect(writeAccess.mock.calls[0][0]).not.toHaveProperty('responseBody');
+	});
+
 	test.each(['/api/i/agents', '/agent/token', '/agent/mcp', '/agent/v1/sendOwnerNote'])('omits private connector bodies for %s', async url => {
 		const { manager, writeAccess } = createManager({ statusClasses: ['2xx'], requestBody: true, responseBody: true });
 		const fastify = Fastify({ logger: false });

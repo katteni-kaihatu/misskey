@@ -22,7 +22,7 @@ export function checkAgent(ok: unknown, status = 400, message = 'invalid_request
 	if (!ok) throw new AgentError(status, message);
 }
 
-export type AgentScope = 'agent:owner-note' | 'agent:publish' | 'agent:mentions:read' | 'agent:mentions:handle' | 'agent:mentions:reply';
+export type AgentScope = 'agent:owner-note' | 'agent:publish' | 'agent:public' | 'agent:mentions:read' | 'agent:mentions:handle' | 'agent:mentions:reply';
 export type Client = { id: string; name: string; redirect: string; isolated: boolean };
 
 export function agentClients(): Client[] {
@@ -59,7 +59,7 @@ export function agentWakeRequest(eventId: string, secret: string) {
 
 export function agentScopes(): AgentScope[] {
 	const scopes: AgentScope[] = ['agent:owner-note'];
-	if (publishEnabled()) scopes.push('agent:publish');
+	if (publishEnabled()) scopes.push('agent:publish', 'agent:public');
 	if (questionsEnabled()) scopes.push('agent:mentions:read', 'agent:mentions:handle', 'agent:mentions:reply');
 	return scopes;
 }

@@ -116,7 +116,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					:reactionVersion="$appearNote.reactionVersions ?? $appearNote.reactionVersion"
 					:noteId="appearNote.id"
 				/>
-				<button class="_button" :class="buttonClass" @click="reply()">
+				<button class="_button" :class="buttonClass" :aria-label="appearNote.agent && appearNote.visibility === 'specified' ? i18n.tsx._agentConnector.directReply({ name: appearNote.agent.name }) : i18n.ts.reply" @click="reply()">
 					<i class="ti ti-arrow-back-up"></i>
 					<p v-if="appearNote.repliesCount > 0" :class="$style.noteFooterButtonCount">{{ number(appearNote.repliesCount) }}</p>
 				</button>
