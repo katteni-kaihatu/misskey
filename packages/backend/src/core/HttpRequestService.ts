@@ -315,6 +315,11 @@ export class HttpRequestService {
 	}
 
 	@bindThis
+	public canFetchPublicAgentAvatar(): boolean {
+		return process.env.NODE_ENV === 'production' && !this.config.proxy && !this.config.allowedPrivateNetworks?.length;
+	}
+
+	@bindThis
 	public async send(
 		url: string,
 		args: {

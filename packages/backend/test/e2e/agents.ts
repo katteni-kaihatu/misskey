@@ -5,6 +5,7 @@
 
 process.env.NODE_ENV = 'test';
 
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { api, port, sendEnvUpdateRequest, signup } from '../utils.js';
 import { digest, museRedirect, randomKey } from '@/core/agent-protocol.js';
@@ -91,6 +92,37 @@ describe('agent connector', () => {
 		expect((await message('tools/call', { name: 'getConnection' })).result.structuredContent.connected).toBe(true);
 		expect((await exchange()).status).toBe(400);
 		expect((await call(token, 'getConnection')).status).toBe(401);
+	});
+
+	test('profile scope, per-note attribution, idempotency and immutable review snapshots', async () => {
+		const avatar = 'data:image/png;base64,' + (await sharp({
+			create: { width: 48, height: 24, channels: 3, background: '#334455' },
+		}).png().toBuffer()).toString('base64');
+		const denied = await connect({ ...settings, name: 'No profile' });
+		const update = { requestId: 'profile1', name: 'ネビ', avatar };
+		expect((await call(denied.token, 'updateProfile', update)).status).toBe(403);
+		expect((await call(denied.token, 'sendOwnerNote', { ...update, text: 'blocked' })).status).toBe(403);
+		const { agent, token } = await connect({ ...settings, name: 'Original', scopes: ['agent:profile', 'agent:owner-note', 'agent:publish'] });
+		for (const bad of [{ name: '@owner' }, { avatar: 'https://127.0.0.1/icon.png' }, { avatar: 'data:image/svg+xml;base64,AAAA' }, { avatar: 'data:image/png;base64,AAAA' }]) {
+			expect((await call(token, 'updateProfile', { requestId: 'invalid', ...bad })).status).toBe(400);
+		}
+		const result = await call(token, 'updateProfile', update);
+		expect(result.status).toBe(200);
+		expect((await call(token, 'getConnection')).data).toMatchObject({ name: 'ネビ', agentId: agent.id, hasAvatar: true });
+		const pending = await call(token, 'createNote', { requestId: 'first', text: 'photo', visibility: 'home' });
+		const direct = await call(token, 'sendOwnerNote', { requestId: 'override', text: 'instance', name: '一度だけ', icon: '🐈' });
+		expect((await api('notes/show', { noteId: direct.data.noteId }, owner)).body.agent).toEqual({ id: agent.id, name: '一度だけ', icon: '🐈' });
+		expect((await call(token, 'getConnection')).data).toMatchObject({ name: 'ネビ', hasAvatar: true });
+		expect((await call(token, 'updateProfile', { requestId: 'profile2', name: 'Next', icon: '🦉' })).status).toBe(200);
+		expect((await call(token, 'updateProfile', update)).data).toEqual(result.data);
+		expect((await call(token, 'getConnection')).data).toMatchObject({ name: 'Next', hasAvatar: false });
+		const { noteId } = await manage(owner, { action: 'accept', id: pending.data.id });
+		const posted = (await api('notes/show', { noteId }, owner)).body;
+		expect(posted.agent).toMatchObject({ id: agent.id, name: 'ネビ', avatar: expect.stringMatching(/^data:image\/webp;base64,/) });
+		expect(posted.text).toBe('[AI · ネビ] photo');
+		expect(posted.userId).toBe(owner.id);
+		const data = Buffer.from(posted.agent!.avatar!.split(',')[1], 'base64');
+		expect(await sharp(data).metadata()).toMatchObject({ width: 96, height: 96, format: 'webp' });
 	});
 
 	test('private item, retry, notification, separation and revocation', async () => {

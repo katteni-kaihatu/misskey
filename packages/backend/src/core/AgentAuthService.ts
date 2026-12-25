@@ -9,6 +9,7 @@ import { verifyChallenge } from 'pkce-challenge';
 import { DI } from '@/di-symbols.js';
 import { MiAgent, MiAgentGrant, MiAgentMention, MiAgentOperation, type AgentSettings } from '@/models/Agent.js';
 import { MiUser } from '@/models/User.js';
+import { agentAvatar } from './agent-avatar.js';
 import { IdService } from './IdService.js';
 import { agentClients, agentEnabled, agentScopes, checkAgent, digest, randomKey, validateAgentRequest } from './agent-protocol.js';
 
@@ -20,8 +21,12 @@ const deadline = () => new Date(Date.now() + 300000);
 const ttl = 24 * 3600;
 export const agentIcons = ['🤖', '🪐', '🦉', '🧭', '🌙', '🐈'];
 
+export function validateName(name: string) {
+	checkAgent(!/[\[\]$<>]/.test(name) && name.trim().length > 0 && name.length <= 32 && !/[\p{Cc}\p{Cf}@]/u.test(name));
+}
+
 export function validateSettings(s: AgentSettings, scopes: string[], isolated: boolean) {
-	checkAgent(!/[\[\]$<>]/.test(s.name) && s.name.trim().length > 0 && s.name.length <= 32 && !/[\p{Cc}\p{Cf}@]/u.test(s.name));
+	validateName(s.name);
 	checkAgent(agentIcons.includes(s.icon));
 	checkAgent(s.scopes.length && s.scopes.every(x => scopes.includes(x) && agentScopes().includes(x)), 403);
 	checkAgent(!s.scopes.includes('agent:public') || s.scopes.includes('agent:publish'), 403);
@@ -47,6 +52,8 @@ export class AgentAuthService {
 	public async start(params: Record<string, string>, resource: string) {
 		checkAgent(agentEnabled(), 404);
 		const request = validateAgentRequest(params, resource);
+		if (request.name) validateName(request.name);
+		if (request.avatar) request.avatar = await agentAvatar(request.avatar);
 		const key = randomKey();
 		await this.db.manager.createQueryBuilder().delete().from(MiAgentGrant)
 			.where('id IN (SELECT id FROM agent_grant WHERE "expiresAt" < NOW() LIMIT 50)').execute();
@@ -57,7 +64,8 @@ export class AgentAuthService {
 	public async review(key: string) {
 		const grant = await this.db.manager.findOneBy(MiAgentGrant, { id: digest(key) });
 		checkAgent(grant && !grant.approval && grant.expiresAt > new Date(), 410);
-		return { client: grant.request.client, scopes: grant.request.scopes };
+		const { client, scopes, name, avatar } = grant.request;
+		return { client, scopes, name, avatar };
 	}
 
 	public async decide(ownerId: string, key: string, settings?: AgentSettings, agentId?: string) {
@@ -71,6 +79,9 @@ export class AgentAuthService {
 				validateSettings(settings, scopes, client.isolated);
 				const agent = agentId ? await manager.findOneBy(MiAgent, { id: agentId, ownerId, clientId: client.id, redirect: client.redirect }) : null;
 				checkAgent(!agentId || agent, 403);
+				if (settings.avatar && settings.avatar !== agent?.settings.avatar && settings.avatar !== grant.request.avatar) {
+					settings.avatar = await agentAvatar(settings.avatar);
+				}
 				const code = randomKey();
 				grant.approval = { ownerId, settings, agentId, connection: agent ? revision(agent) : undefined };
 				grant.codeDigest = digest(code);

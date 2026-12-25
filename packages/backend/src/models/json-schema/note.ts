@@ -9,6 +9,7 @@ const agentSchema = {
 		id: { type: 'string', optional: false, nullable: false },
 		name: { type: 'string', optional: false, nullable: false },
 		icon: { type: 'string', optional: false, nullable: false },
+		avatar: { type: 'string', optional: true, nullable: false },
 	},
 } as const;
 

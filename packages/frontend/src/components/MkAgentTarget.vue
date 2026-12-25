@@ -5,7 +5,7 @@
 
 <template>
 <div :class="$style.target">
-	<strong>→ {{ target.icon }} {{ target.name }}</strong>
+	<strong>→ <img v-if="target.avatar" :src="target.avatar" alt="" :class="$style.photo"/><template v-else>{{ target.icon }}</template> {{ target.name }}</strong>
 	<MkA v-if="target.ownerUsername" :to="'/@' + target.ownerUsername">@{{ target.ownerUsername }}</MkA>
 </div>
 </template>
@@ -17,6 +17,12 @@ defineProps<{ target: NonNullable<entities.Note['agentTarget']> }>();
 </script>
 
 <style module lang="scss">
+.photo {
+	width: 1.25em;
+	height: 1.25em;
+	border-radius: 50%;
+	vertical-align: middle;
+}
 .target {
 	display: flex;
 	flex-wrap: wrap;

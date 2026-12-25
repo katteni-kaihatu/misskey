@@ -24,13 +24,17 @@ test.describe('AI connector', () => {
 		const client = { client_id: 'muse', redirect_uri: redirect };
 		const state = randomBytes(24).toString('base64url');
 		const params = new URLSearchParams({
-			...client, state, response_type: 'code', code_challenge_method: 'S256',
+			...client, state, response_type: 'code', agent_name: '提案された名前',
+			agent_avatar: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', code_challenge_method: 'S256',
 			code_challenge: createHash('sha256').update(verifier).digest('base64url'),
 		});
 		await page.route(redirect + '**', route => route.fulfill({ status: 200, body: 'Test callback' }));
 		await page.goto(BASE_URL + '/agent/authorize?' + params.toString());
 		await expect(page.getByText('自分だけにノートを送る', { exact: true })).toBeVisible();
 		await expect(page.getByText('@alice', { exact: true }).first()).toBeAttached();
+		await expect(page.getByText('提案された名前', { exact: true }).first()).toBeVisible();
+		await expect(page.locator('img[src^="data:image/webp;base64,"]').first()).toBeVisible();
+		await page.getByText('AIが自分の名前と画像を設定する', { exact: true }).click();
 		const publish = process.env.MISSKEY_AGENT_PUBLISH === '1';
 		if (publish) {
 			await page.getByText('タイムラインに投稿する', { exact: true }).click();
@@ -49,6 +53,11 @@ test.describe('AI connector', () => {
 		});
 		expect(response.ok()).toBe(true);
 		const { access_token: token } = await response.json();
+		const change = await request.post('/agent/mcp', {
+			headers: { Authorization: 'Bearer ' + token },
+			data: { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'updateProfile', arguments: { requestId: 'rename', name: 'Muse' } } },
+		});
+		expect((await change.json()).result.structuredContent.status).toBe('done');
 		const text = '集合まであと15分です。';
 		const receipt = await request.post('/agent/mcp', {
 			headers: { Authorization: 'Bearer ' + token },
@@ -62,6 +71,7 @@ test.describe('AI connector', () => {
 		await expect(page.getByText(text)).not.toBeAttached();
 		await notice.click();
 		await expect(page.getByText(text)).toBeVisible();
+		await expect(page.locator('img[alt="Muse"][src^="data:image/webp;base64,"]').first()).toBeVisible();
 		await page.getByRole('button', { name: 'Muse にダイレクトで返信' }).first().click();
 		await page.getByRole('textbox').last().fill('了解！');
 		const sent = page.waitForResponse(r => r.url().endsWith('/api/i/agents') && r.request().postDataJSON().action === 'reply');
@@ -97,7 +107,7 @@ test.describe('AI connector', () => {
 				const { noteId: questionId } = await (await send).json();
 				await page.goto(BASE_URL + '/notes/' + questionId);
 				await expect(page.getByText('今日はどうだった？', { exact: true }).first()).toBeVisible();
-				await expect(page.locator('header').filter({ hasText: '→ 🪐 Muse' }).getByRole('link', { name: '@alice' }).first()).toBeVisible();
+				await expect(page.locator('header').filter({ hasText: /→\s*Muse/ }).getByRole('link', { name: '@alice' }).first()).toBeVisible();
 			}
 		}
 	});

@@ -5,7 +5,8 @@
 
 <template>
 <span :class="$style.root">
-	<span role="img" :aria-label="agent.name" :class="$style.face">{{ agent.icon }}</span>
+	<img v-if="agent.avatar" :src="agent.avatar" :alt="agent.name" :class="$style.face" decoding="async"/>
+	<span v-else role="img" :aria-label="agent.name" :class="$style.face">{{ agent.icon }}</span>
 	<MkAvatar :class="$style.owner" :user="user" :link="!mock" :preview="!mock"/>
 </span>
 </template>
@@ -33,6 +34,7 @@ defineProps<{
 	place-items: center;
 	width: 100%;
 	aspect-ratio: 1;
+	object-fit: cover;
 	border-radius: 50%;
 	background: var(--MI_THEME-accentedBg);
 	font-size: 60cqw;

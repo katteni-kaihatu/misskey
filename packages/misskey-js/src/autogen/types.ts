@@ -5465,11 +5465,13 @@ export type components = {
                 id: string;
                 name: string;
                 icon: string;
+                avatar?: string;
             };
             agentTarget?: {
                 id: string;
                 name: string;
                 icon: string;
+                avatar?: string;
                 ownerUsername: string;
             };
             /**
@@ -35430,10 +35432,11 @@ export interface operations {
                     settings?: {
                         name: string;
                         icon: string;
+                        avatar?: string;
                         notify: boolean;
                         review: boolean;
                         thirdParty: boolean;
-                        scopes: ('agent:owner-note' | 'agent:publish' | 'agent:public' | 'agent:mentions:read' | 'agent:mentions:handle' | 'agent:mentions:reply')[];
+                        scopes: ('agent:owner-note' | 'agent:publish' | 'agent:public' | 'agent:profile' | 'agent:mentions:read' | 'agent:mentions:handle' | 'agent:mentions:reply')[];
                     };
                 };
             };
@@ -35466,11 +35469,14 @@ export interface operations {
                                 isolated: boolean;
                             };
                             scopes: string[];
+                            name?: string;
+                            avatar?: string;
                         };
                         agents?: {
                             id: string;
                             name: string;
                             icon: string;
+                            avatar?: string;
                             username?: string;
                             state?: string;
                             policy?: string;
@@ -35480,6 +35486,7 @@ export interface operations {
                             settings?: {
                                 name: string;
                                 icon: string;
+                                avatar?: string;
                                 notify: boolean;
                                 review: boolean;
                                 thirdParty: boolean;
@@ -35499,6 +35506,7 @@ export interface operations {
                                 id: string;
                                 name: string;
                                 icon: string;
+                                avatar?: string;
                             };
                         }[];
                     };

@@ -18,10 +18,11 @@ import { IdService } from './IdService.js';
 import { NoteCreateService, type AgentPost } from './NoteCreateService.js';
 import { NotificationService } from './NotificationService.js';
 import { HttpRequestService } from './HttpRequestService.js';
-import { AgentAuthService, agentIcons, invalidateAgent, validateSettings } from './AgentAuthService.js';
+import { AgentAuthService, agentIcons, invalidateAgent, validateName, validateSettings } from './AgentAuthService.js';
+import { agentAvatar } from './agent-avatar.js';
 import { agentClients, agentEnabled, agentScopes, agentWebhook, agentWakeRequest, checkAgent, connectionInfo, digest, questionsEnabled, randomKey, type AgentScope } from './agent-protocol.js';
 
-const profile = (a: MiAgent): AgentProfile => ({ id: a.id, name: a.settings.name, icon: a.settings.icon });
+const profile = (a: MiAgent): AgentProfile => ({ id: a.id, name: a.settings.name, icon: a.settings.icon, ...(a.settings.avatar ? { avatar: a.settings.avatar } : {}) });
 const registered = (a: MiAgent) => agentClients().find(c => c.id === a.clientId && c.redirect === a.redirect);
 const active = (a: MiAgent) => a.state === 'active' && a.expiresAt > new Date() && !!registered(a);
 const permits = (a: MiAgent, scope: AgentScope) => active(a) && a.settings.scopes.includes(scope) && agentScopes().includes(scope);
@@ -246,6 +247,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 				const s = p.settings;
 				checkAgent(s && (!s.thirdParty || agent.settings.thirdParty) && (s.review || !agent.settings.review), 403);
 				validateSettings(s, agent.settings.scopes, !!registered(agent)?.isolated);
+				if (s.avatar && s.avatar !== agent.settings.avatar) s.avatar = await agentAvatar(s.avatar);
 				if (s.scopes.length !== agent.settings.scopes.length || s.review !== agent.settings.review || s.thirdParty !== agent.settings.thirdParty) {
 					await invalidateAgent(manager, agent);
 					agent.policy = 'owner';
@@ -280,12 +282,24 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 	public async invoke(initial: MiAgent, name: string, input: Record<string, string>) {
 		let post: AgentPost | undefined;
 		let notify: MiAgentOperation | undefined;
+		let avatar: string | undefined;
+		// Never hold a database lock during a remote fetch. Recheck the grant and
+		// the operation receipt under the lock below, including on concurrent retries.
+		if (input.avatar) {
+			const scope = operationScope(name);
+			checkAgent(scope && permits(initial, scope) && permits(initial, 'agent:profile'), 403);
+			checkAgent(!input.icon && typeof input.requestId === 'string' && /^[\w.-]{1,96}$/.test(input.requestId));
+			if (!await this.db.manager.existsBy(MiAgentOperation, { connection: initial.connection, requestId: input.requestId })) {
+				checkAgent(!await this.limiter.limit({ key: 'agent/avatar', duration: 60000, max: 8 }, initial.ownerId), 429, 'rate_limited');
+				avatar = await agentAvatar(input.avatar, this.http);
+			}
+		}
 		const result = await this.db.transaction(async manager => {
 			const agent = await this.lock(manager, initial.id);
 			const owner = await this.enabledUser(manager, agent.ownerId);
 			checkAgent(owner && active(agent) && initial.connection === agent.connection && initial.tokenDigest === agent.tokenDigest, 401);
 			await manager.update(MiAgent, agent.id, { lastUsedAt: new Date() });
-			if (name === 'getConnection') return { agentId: agent.id, ...connectionInfo(agent.settings.name, agent.settings.scopes.filter(s => permits(agent, s)), agent.settings.review) };
+			if (name === 'getConnection') return { agentId: agent.id, hasAvatar: !!agent.settings.avatar, icon: agent.settings.icon, ...connectionInfo(agent.settings.name, agent.settings.scopes.filter(s => permits(agent, s)), agent.settings.review) };
 			if (name === 'getOperation') {
 				const op = await manager.findOneBy(MiAgentOperation, { id: input.id, connection: agent.connection });
 				checkAgent(op && permits(agent, op.scope), 404);
@@ -337,7 +351,12 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 				id: this.ids.gen(), agentId: agent.id, connection: agent.connection, requestId: input.requestId,
 				createdAt: new Date(), digest: hash, scope, status: 'done', notify: false, read: false, payload: null, noteId: null,
 			});
-			if (name === 'setMentionPolicy') {
+			if (name === 'updateProfile') {
+				checkAgent(input.name || input.avatar || input.icon);
+				const { name: displayName, icon, avatar: photo } = this.persona(agent, input, avatar);
+				agent.settings = { ...agent.settings, name: displayName, icon, avatar: photo };
+				await manager.update(MiAgent, agent.id, { settings: agent.settings });
+			} else if (name === 'setMentionPolicy') {
 				checkAgent(input.policy === 'owner' || ((input.policy === 'mutual' || input.policy === 'public') && agent.settings.thirdParty && registered(agent)?.isolated), 403);
 				await manager.update(MiAgent, agent.id, { policy: input.policy });
 			} else if (name === 'dismissMention') {
@@ -345,14 +364,14 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 				checkAgent(changed.affected, 404);
 			} else {
 				checkAgent(input.text?.trim() && input.text.length <= 2000);
-				op.payload = { text: input.text, author: profile(agent) };
+				op.payload = { text: input.text, author: this.persona(agent, input, avatar) };
 				if (scope === 'agent:owner-note') {
 					if (input.replyId) {
 						checkAgent(await this.directNote(manager, agent, input.replyId, true), 404);
 						const changed = await manager.update(MiAgentMention, { noteId: input.replyId, agentId: agent.id, state: 'private' }, { state: 'done' });
 						checkAgent(changed.affected, 404);
 					}
-					post = { manager, agent: profile(agent) };
+					post = { manager, agent: op.payload.author };
 					const note = await this.create(post, owner, input.text, 'specified', input.replyId ?? null);
 					op.noteId = note.id;
 					op.payload = null;
@@ -381,6 +400,27 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 		post?.afterCommit?.();
 		if (notify) await this.notify(notify).catch(() => { /* persisted for retry */ });
 		return result;
+	}
+
+	private persona(agent: MiAgent, input: Record<string, string>, avatar?: string): AgentProfile {
+		const author = profile(agent);
+		if (!input.name && !input.avatar && !input.icon) return author;
+		checkAgent(permits(agent, 'agent:profile'), 403);
+		checkAgent(!(input.icon && input.avatar));
+		if (input.name) {
+			validateName(input.name);
+			author.name = input.name.trim();
+		}
+		if (input.icon) {
+			checkAgent(agentIcons.includes(input.icon));
+			author.icon = input.icon;
+			delete author.avatar;
+		}
+		if (input.avatar) {
+			checkAgent(avatar);
+			author.avatar = avatar;
+		}
+		return author;
 	}
 
 	// A private thread is always local, authored by and addressed solely to its owner.
@@ -470,6 +510,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 
 export function operationScope(name: string): AgentScope | null {
 	switch (name) {
+		case 'updateProfile': return 'agent:profile';
 		case 'sendOwnerNote': return 'agent:owner-note';
 		case 'createNote': return 'agent:publish';
 		case 'setMentionPolicy':

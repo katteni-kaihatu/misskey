@@ -13,7 +13,7 @@ const str = { type: 'string', nullable: false, optional: false } as const;
 const optionalStr = { ...str, optional: true } as const;
 const list = { type: 'array', items: str, optional: true, nullable: false } as const;
 const flag = { type: 'boolean', optional: false, nullable: false } as const;
-const person = { id: str, name: str, icon: str } as const;
+const person = { id: str, name: str, icon: str, avatar: optionalStr } as const;
 
 export const meta = {
 	tags: ['account'],
@@ -32,7 +32,7 @@ export const meta = {
 			review: {
 				type: 'object', optional: true, nullable: false, properties: {
 					client: { type: 'object', optional: false, nullable: false, properties: { id: str, name: str, redirect: str, isolated: flag } },
-					scopes: { ...list, optional: false },
+					scopes: { ...list, optional: false }, name: optionalStr, avatar: optionalStr,
 				},
 			},
 			agents: {
@@ -40,7 +40,7 @@ export const meta = {
 					type: 'object', properties: {
 						...person, username: optionalStr, state: optionalStr, policy: optionalStr, expiresAt: optionalStr, lastUsedAt: optionalStr, client: optionalStr,
 						settings: { type: 'object', optional: true, nullable: false, properties: {
-							name: str, icon: str, notify: flag, review: flag, thirdParty: flag, scopes: { ...list, optional: false },
+							name: str, icon: str, avatar: optionalStr, notify: flag, review: flag, thirdParty: flag, scopes: { ...list, optional: false },
 						} },
 					},
 				},
@@ -81,11 +81,12 @@ export const paramDef = {
 			properties: {
 				name: { type: 'string', minLength: 1, maxLength: 32 },
 				icon: { type: 'string', maxLength: 8 },
+				avatar: { type: 'string', minLength: 1, maxLength: 16384 },
 				notify: { type: 'boolean' },
 				review: { type: 'boolean' },
 				thirdParty: { type: 'boolean' },
-				scopes: { type: 'array', maxItems: 6, uniqueItems: true, items: {
-					type: 'string', enum: ['agent:owner-note', 'agent:publish', 'agent:public', 'agent:mentions:read', 'agent:mentions:handle', 'agent:mentions:reply'],
+				scopes: { type: 'array', maxItems: 7, uniqueItems: true, items: {
+					type: 'string', enum: ['agent:owner-note', 'agent:publish', 'agent:public', 'agent:profile', 'agent:mentions:read', 'agent:mentions:handle', 'agent:mentions:reply'],
 				} },
 			},
 			required: ['name', 'icon', 'notify', 'review', 'thirdParty', 'scopes'],

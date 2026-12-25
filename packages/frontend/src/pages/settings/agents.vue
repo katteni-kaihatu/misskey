@@ -37,7 +37,8 @@
 				<MkInfo v-if="!data.agents?.length">{{ i18n.ts.nothing }}</MkInfo>
 				<section v-for="a in data.agents" :key="a.id" class="_panel _gaps_s" :class="$style.card">
 					<div :class="$style.row">
-						<span :class="$style.icon">{{ a.icon }}</span>
+						<img v-if="a.avatar" :src="a.avatar" alt="" :class="$style.photo"/>
+						<span v-else :class="$style.icon">{{ a.icon }}</span>
 						<div><strong>{{ a.name }}</strong><div>{{ a.client }} · {{ status(a.state) }}</div></div>
 					</div>
 					<div>{{ t.agentId }} · <code>{{ a.id }}</code></div>
@@ -65,7 +66,8 @@
 				<MkInfo v-if="!items.length">{{ i18n.ts.nothing }}</MkInfo>
 				<article v-for="item in items" :key="item.id" class="_panel _gaps_s" :class="$style.card">
 					<div :class="$style.row">
-						<span :class="$style.icon">{{ item.author?.icon }}</span>
+						<img v-if="item.author?.avatar" :src="item.author?.avatar" alt="" :class="$style.photo"/>
+						<span v-else :class="$style.icon">{{ item.author?.icon }}</span>
 						<strong>{{ item.author?.name }}</strong>
 						<MkTime :time="item.createdAt"/>
 						<span v-if="section === 'inbox'"><i class="ti ti-lock"></i> {{ t.inbox }}</span>
@@ -88,21 +90,28 @@
 		</template>
 		<section v-if="form" class="_panel _gaps_m" :class="$style.card">
 			<div :class="$style.row">
-				<span :class="$style.icon">{{ form.icon }}</span>
+				<img v-if="form.avatar" :src="form.avatar" alt="" :class="$style.photo"/>
+				<span v-else :class="$style.icon">{{ form.icon }}</span>
 				<div><strong>{{ form.name }}</strong> · {{ t.note }}<div>{{ t.owner }} @{{ account?.username }}</div></div>
 			</div>
+			<MkButton v-if="editing && (data.review?.name || data.review?.avatar)" @click="applyProposal">{{ t.proposed }}</MkButton>
 			<MkInput v-model="form.name" :maxlength="32"><template #label>{{ i18n.ts.name }}</template></MkInput>
+			<div :class="$style.row">
+				<label :class="$style.filePicker">{{ t.photo }}<input type="file" accept="image/png,image/jpeg,image/webp" @change="chooseAvatar"/></label>
+				<MkButton v-if="form.avatar" @click="form.avatar = undefined">{{ t.useEmoji }}</MkButton>
+			</div>
 			<div :class="$style.row" role="group" :aria-label="t.icon">
-				<button v-for="icon in data.icons" :key="icon" class="_button" :class="$style.choice" :aria-pressed="form.icon === icon" @click="form.icon = icon">{{ icon }}</button>
+				<button v-for="icon in data.icons" :key="icon" class="_button" :class="$style.choice" :aria-pressed="!form.avatar && form.icon === icon" @click="useIcon(icon)">{{ icon }}</button>
 			</div>
 			<strong>{{ t.permissions }}</strong>
 			<MkInfo v-if="!grant">{{ t.scopeChange }}</MkInfo>
+			<MkSwitch v-if="allowed('agent:profile')" v-model="profile">{{ t.profile }}<template #caption>{{ t.profileHint }}</template></MkSwitch>
 			<MkSwitch v-if="allowed('agent:owner-note')" v-model="privateNote">{{ t.privateNote }}<template #caption>{{ t.directHint }}</template></MkSwitch>
 			<MkSwitch v-if="privateNote" v-model="form.notify">{{ t.notify }}<template #caption>{{ t.noPreview }}</template></MkSwitch>
 			<MkSwitch v-if="allowed('agent:publish')" v-model="publish">{{ t.publish }}<template #caption>{{ t.followers }}</template></MkSwitch>
 			<MkSwitch v-if="publish && allowed('agent:public')" v-model="publicPost">{{ t.publicPost }}<template #caption>{{ t.publicHint }}</template></MkSwitch>
 			<MkSwitch v-if="allowed('agent:mentions:read') && allowed('agent:mentions:handle')" v-model="receive">{{ t.receive }}</MkSwitch>
-			<MkSwitch v-if="receive && allowed('agent:mentions:reply')" v-model="reply">{{ t.reply }}</MkSwitch>
+			<MkSwitch v-if="receive && allowed('agent:mentions:reply')" v-model="reply">{{ t.reply }}<template #caption>{{ t.replyHint }}</template></MkSwitch>
 			<MkSwitch v-if="receive && (data.review?.client.isolated || current?.settings?.thirdParty)" v-model="form.thirdParty">{{ t.thirdParty }}</MkSwitch>
 			<MkSwitch v-if="publish || (receive && reply)" v-model="form.review" :disabled="!grant && current?.settings?.review">{{ t.review }}</MkSwitch>
 			<div :class="$style.row">
@@ -151,6 +160,7 @@ const editing = ref('');
 const current = computed(() => data.value?.agents?.find(a => a.id === editing.value));
 const section = ref<Section>('list');
 const form = ref<Omit<Settings, 'scopes'>>();
+const profile = ref(false);
 const privateNote = ref(false);
 const publish = ref(false);
 const publicPost = ref(false);
@@ -160,6 +170,7 @@ const items = ref<NonNullable<Result['items']>>([]);
 const more = ref(false);
 const scopes = computed(() => {
 	const list: Settings['scopes'] = [];
+	if (profile.value) list.push('agent:profile');
 	if (privateNote.value) list.push('agent:owner-note');
 	if (publish.value) list.push('agent:publish');
 	if (publish.value && publicPost.value) list.push('agent:public');
@@ -181,7 +192,7 @@ function status(state?: string) {
 }
 
 function capabilities(s: string[] = []) {
-	return [s.includes('agent:owner-note') && t.privateNote, s.includes('agent:publish') && t.publish, s.includes('agent:public') && i18n.ts._visibility.public,
+	return [s.includes('agent:profile') && t.profile, s.includes('agent:owner-note') && t.privateNote, s.includes('agent:publish') && t.publish, s.includes('agent:public') && i18n.ts._visibility.public,
 		s.includes('agent:mentions:read') && t.receive, s.includes('agent:mentions:reply') && t.reply].filter(Boolean).join(' · ');
 }
 
@@ -193,14 +204,56 @@ function edit(id: string) {
 	editing.value = id;
 	const s = current.value?.settings;
 	form.value = {
-		icon: s?.icon ?? '🪐', name: s?.name ?? data.value?.review?.client.name ?? '',
+		icon: s?.icon ?? '🪐', name: s?.name ?? data.value?.review?.name ?? data.value?.review?.client.name ?? '',
+		avatar: s ? s.avatar : data.value?.review?.avatar,
 		review: s?.review ?? true, notify: s?.notify ?? true, thirdParty: s?.thirdParty ?? false,
 	};
+	profile.value = !!s?.scopes.includes('agent:profile') && allowed('agent:profile');
 	privateNote.value = allowed('agent:owner-note') && (!s || s.scopes.includes('agent:owner-note'));
 	publish.value = !!s?.scopes.includes('agent:publish') && allowed('agent:publish');
 	publicPost.value = !!s?.scopes.includes('agent:public') && allowed('agent:public');
 	receive.value = !!s?.scopes.includes('agent:mentions:read') && allowed('agent:mentions:read') && allowed('agent:mentions:handle');
 	reply.value = !!s?.scopes.includes('agent:mentions:reply') && allowed('agent:mentions:reply');
+}
+
+function useIcon(icon: string) {
+	if (!form.value) return;
+	form.value.icon = icon;
+	form.value.avatar = undefined;
+}
+
+function applyProposal() {
+	if (!form.value || !data.value?.review) return;
+	const { name, avatar } = data.value.review;
+	if (name) form.value.name = name;
+	if (avatar) form.value.avatar = avatar;
+}
+
+async function chooseAvatar(event: Event) {
+	const input = event.currentTarget as HTMLInputElement;
+	const file = input.files?.[0];
+	const target = form.value;
+	input.value = '';
+	if (!file || !target || busy.value) return;
+	busy.value = true;
+	try {
+		if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 8388608) throw new Error();
+		const bitmap = await createImageBitmap(file);
+		const canvas = window.document.createElement('canvas');
+		canvas.width = canvas.height = 96;
+		const side = Math.min(bitmap.width, bitmap.height);
+		const context = canvas.getContext('2d');
+		if (!context) throw new Error();
+		context.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 96, 96);
+		bitmap.close();
+		const avatar = canvas.toDataURL('image/webp', 0.8);
+		if (avatar.length > 16384) throw new Error();
+		if (target === form.value) target.avatar = avatar;
+	} catch {
+		os.alert({ type: 'error', text: t.imageError });
+	} finally {
+		busy.value = false;
+	}
 }
 
 function request(params: Request) {
@@ -313,6 +366,21 @@ definePage(() => ({ title: t.title, icon: 'ti ti-robot' }));
 	border-radius: 8px;
 	background: var(--MI_THEME-panel);
 	color: var(--MI_THEME-fg);
+}
+.photo {
+	width: 46px;
+	height: 46px;
+	border-radius: 50%;
+	object-fit: cover;
+}
+.filePicker {
+	display: grid;
+	gap: 6px;
+	min-width: 0;
+
+	> input {
+		max-width: 100%;
+	}
 }
 .icon {
 	font-size: 2em;

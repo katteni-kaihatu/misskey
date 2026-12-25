@@ -22,7 +22,7 @@ export function checkAgent(ok: unknown, status = 400, message = 'invalid_request
 	if (!ok) throw new AgentError(status, message);
 }
 
-export type AgentScope = 'agent:owner-note' | 'agent:publish' | 'agent:public' | 'agent:mentions:read' | 'agent:mentions:handle' | 'agent:mentions:reply';
+export type AgentScope = 'agent:owner-note' | 'agent:publish' | 'agent:public' | 'agent:profile' | 'agent:mentions:read' | 'agent:mentions:handle' | 'agent:mentions:reply';
 export type Client = { id: string; name: string; redirect: string; isolated: boolean };
 
 export function agentClients(): Client[] {
@@ -58,7 +58,7 @@ export function agentWakeRequest(eventId: string, secret: string) {
 }
 
 export function agentScopes(): AgentScope[] {
-	const scopes: AgentScope[] = ['agent:owner-note'];
+	const scopes: AgentScope[] = ['agent:owner-note', 'agent:profile'];
 	if (publishEnabled()) scopes.push('agent:publish', 'agent:public');
 	if (questionsEnabled()) scopes.push('agent:mentions:read', 'agent:mentions:handle', 'agent:mentions:reply');
 	return scopes;
@@ -73,7 +73,12 @@ export function validateAgentRequest(q: Record<string, string>, resource: string
 	const available = agentScopes();
 	const scopes = q.scope == null || q.scope === '' ? available : q.scope.split(' ');
 	checkAgent(scopes.every(s => available.some(a => s === a)), 400, 'invalid_scope');
-	return { client, state: q.state, challenge: q.code_challenge, scopes: available.filter(s => scopes.includes(s)), resource };
+	const name = q.agent_name;
+	const avatar = q.agent_avatar;
+	if (name != null) checkAgent(name.length > 0 && name.length <= 32);
+	// Only inline thumbnails at authorization time. Never fetch a URL from an unauthenticated request.
+	if (avatar != null) checkAgent(avatar.length <= 4096 && avatar.startsWith('data:image/'));
+	return { client, name, avatar, state: q.state, challenge: q.code_challenge, scopes: available.filter(s => scopes.includes(s)), resource };
 }
 
 export function connectionInfo(name: string, scopes: AgentScope[], review: boolean) {

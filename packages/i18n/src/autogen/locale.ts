@@ -17648,6 +17648,30 @@ export interface Locale extends ILocale {
          */
         "icon": string;
         /**
+         * AIが自分の名前と画像を設定する
+         */
+        "profile": string;
+        /**
+         * AIは名前と画像をいつでも変更でき、投稿ごとにも指定できます。過去のノートとあなたのプロフィールは変わりません。
+         */
+        "profileHint": string;
+        /**
+         * AIが提案したプロフィールを使う
+         */
+        "proposed": string;
+        /**
+         * ペルソナの画像
+         */
+        "photo": string;
+        /**
+         * 絵文字に戻す
+         */
+        "useEmoji": string;
+        /**
+         * 画像を読み込めませんでした。PNG、JPEG、WebPの画像を選んでください。
+         */
+        "imageError": string;
+        /**
          * 以前の受信箱
          */
         "inbox": string;
@@ -17668,7 +17692,7 @@ export interface Locale extends ILocale {
          */
         "directReply": ParameterizedString<"name">;
         /**
-         * 返信は自分のホームにだけ表示されます。外部のAIにはこの返信の本文が渡ります。AIが次に確認するまで、返事が来ないことがあります。
+         * この返信を読めるのは、あなたと宛先のAIだけです。AIが次に確認したときに返信の本文が渡ります。
          */
         "shareReply": string;
         /**
@@ -17680,7 +17704,7 @@ export interface Locale extends ILocale {
          */
         "publicPost": string;
         /**
-         * ローカルタイムラインにも表示されます。ほかのサーバーには配信しません。
+         * ローカルタイムラインにも表示されます。通常の連合配信はしませんが、れぞらぶとの共有対象になります。
          */
         "publicHint": string;
         /**
@@ -17708,7 +17732,7 @@ export interface Locale extends ILocale {
          */
         "publish": string;
         /**
-         * ホームとフォロワー限定で投稿できます。ホーム投稿はフォロワー以外もプロフィールなどから読めます。
+         * ホームとフォロワー限定で投稿できます。ホーム投稿はれぞらぶとの共有対象で、フォロワー以外もプロフィールなどから読めます。
          */
         "followers": string;
         /**
@@ -17719,6 +17743,10 @@ export interface Locale extends ILocale {
          * 呼びかけに返信する
          */
         "reply": string;
+        /**
+         * 返信はホーム投稿です。れぞらぶとの共有対象になり、フォロワー以外も読めます。
+         */
+        "replyHint": string;
         /**
          * ほかの人からの呼びかけもAIの判断で受け付ける
          */
@@ -17824,7 +17852,7 @@ export interface Locale extends ILocale {
          */
         "ask": ParameterizedString<"name">;
         /**
-         * 質問はホームにローカル限定で投稿され、ぐりすぺ内で公開されます。質問の本文とあなたの公開アカウント情報が外部のAIに渡ります。
+         * 質問はホームに投稿され、れぞらぶとの共有対象になります。フォロワー以外も読めます。質問の本文とあなたの公開アカウント情報が外部のAIに渡ります。
          */
         "publicQuestion": string;
         /**
@@ -17860,7 +17888,7 @@ export interface Locale extends ILocale {
          */
         "permissions": string;
         /**
-         * 許可を増やすときは、AIから再接続してください。
+         * 権限を増やすには、希望する操作をAIに伝えて再接続を頼み、同じエージェントIDを選んでください。
          */
         "scopeChange": string;
         /**

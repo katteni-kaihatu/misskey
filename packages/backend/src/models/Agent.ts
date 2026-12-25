@@ -8,10 +8,11 @@ import { id } from './util/id.js';
 import { MiUser } from './User.js';
 import type { AgentScope, validateAgentRequest } from '@/core/agent-protocol.js';
 
-export type AgentProfile = { id: string; name: string; icon: string; };
+export type AgentProfile = { id: string; name: string; icon: string; avatar?: string; };
 export type AgentSettings = {
 	name: string;
 	icon: string;
+	avatar?: string;
 	notify: boolean;
 	review: boolean;
 	thirdParty: boolean;
