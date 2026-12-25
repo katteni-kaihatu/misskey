@@ -50,7 +50,7 @@ export class HomeTimelineChannel extends Channel {
 
 		if (this.withFiles && (note.fileIds == null || note.fileIds.length === 0)) return;
 
-		const ordinary = includesDefault(note) && (isMe || Object.hasOwn(this.following, note.userId));
+		const ordinary = includesDefault(note) && (isMe || (note.visibility === 'specified' && note.agent?.ownerId === this.user!.id) || Object.hasOwn(this.following, note.userId));
 		if (!ordinary && !await this.hasFollowedChannelPlacement(note)) return;
 
 		if (!this.isNoteVisibleForMe(note)) return;

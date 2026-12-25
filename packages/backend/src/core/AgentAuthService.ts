@@ -6,6 +6,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
 import { verifyChallenge } from 'pkce-challenge';
+import type { MiMeta } from '@/models/Meta.js';
+import { UtilityService } from './UtilityService.js';
+import type { Config } from '@/config.js';
 import { DI } from '@/di-symbols.js';
 import { MiAgent, MiAgentGrant, MiAgentMention, MiAgentOperation, type AgentSettings } from '@/models/Agent.js';
 import { MiUser } from '@/models/User.js';
@@ -14,7 +17,7 @@ import { IdService } from './IdService.js';
 import { agentClients, agentEnabled, agentScopes, checkAgent, digest, randomKey, validateAgentRequest } from './agent-protocol.js';
 
 function revision(agent: MiAgent) {
-	return digest(JSON.stringify([agent.connection, agent.state, agent.settings]));
+	return digest(JSON.stringify([agent.connection, agent.botUserId, agent.state, agent.settings]));
 }
 
 const deadline = () => new Date(Date.now() + 300000);
@@ -30,6 +33,7 @@ export function validateSettings(s: AgentSettings, scopes: string[], isolated: b
 	checkAgent(agentIcons.includes(s.icon));
 	checkAgent(s.scopes.length && s.scopes.every(x => scopes.includes(x) && agentScopes().includes(x)), 403);
 	checkAgent(!s.scopes.includes('agent:public') || s.scopes.includes('agent:publish'), 403);
+	checkAgent(!s.scopes.includes('agent:bot-public') || s.scopes.includes('agent:bot-post'), 403);
 	const read = s.scopes.includes('agent:mentions:read');
 	checkAgent(read === s.scopes.includes('agent:mentions:handle'));
 	checkAgent(read || !s.scopes.includes('agent:mentions:reply'));
@@ -47,7 +51,23 @@ export class AgentAuthService {
 	constructor(
 		@Inject(DI.db) private db: DataSource,
 		private ids: IdService,
+		@Inject(DI.config) private config: Config,
+		@Inject(DI.meta) private meta: MiMeta,
+		private utilityService: UtilityService,
 	) {}
+
+	public checkBotName(name: string) {
+		checkAgent(!this.utilityService.isKeyWordIncluded(name, this.meta.prohibitedWordsForNameOfUser), 400, 'invalid_name');
+	}
+
+	public async syncBot(manager: EntityManager, agent: MiAgent) {
+		if (!agent.botUserId) return;
+		const { name, avatar } = agent.settings;
+		this.checkBotName(name);
+		const avatarUrl = avatar ? this.config.url + '/agent/avatars/' + agent.botUserId + '/' + digest(avatar) : null;
+		const changed = await manager.update(MiUser, { id: agent.botUserId, isBot: true, isSuspended: false, isDeleted: false }, { name, avatarUrl });
+		checkAgent(changed.affected, 403);
+	}
 
 	public async start(params: Record<string, string>, resource: string) {
 		checkAgent(agentEnabled(), 404);
@@ -131,6 +151,7 @@ export class AgentAuthService {
 			agent.tokenDigest = digest(token);
 			agent.expiresAt = new Date(Date.now() + ttl * 1000);
 			agent.lastUsedAt = null;
+			await this.syncBot(manager, agent);
 			await manager.save(agent);
 			await manager.update(MiAgentGrant, grant.id, { usedConnection: agent.connection });
 			return { access_token: token, token_type: 'Bearer', expires_in: ttl, scope: settings.scopes.join(' ') };

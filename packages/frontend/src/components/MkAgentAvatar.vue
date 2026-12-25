@@ -5,13 +5,16 @@
 
 <template>
 <span :class="$style.root">
-	<img v-if="agent.avatar" :src="agent.avatar" :alt="agent.name" :class="$style.face" decoding="async"/>
-	<span v-else role="img" :aria-label="agent.name" :class="$style.face">{{ agent.icon }}</span>
-	<MkAvatar :class="$style.owner" :user="user" :link="!mock" :preview="!mock"/>
+	<component :is="agent.botUsername && !mock ? MkA : 'span'" :to="agent.botUsername && !mock ? '/@' + agent.botUsername : undefined" :class="$style.face">
+		<img v-if="agent.avatar" :src="agent.avatar" :alt="agent.name" :class="$style.photo" decoding="async"/>
+		<span v-else role="img" :aria-label="agent.name">{{ agent.icon }}</span>
+	</component>
+	<MkAvatar v-if="!agent.ownerId || agent.ownerId === user.id" :class="$style.owner" :user="user" :link="!mock" :preview="!mock"/>
 </span>
 </template>
 
 <script lang="ts" setup>
+import MkA from '@/components/global/MkA.vue';
 import type { entities } from 'misskey-js';
 
 defineProps<{
@@ -29,6 +32,12 @@ defineProps<{
 	overflow: visible;
 }
 
+.photo {
+	width: 100%;
+	height: 100%;
+	border-radius: inherit;
+	object-fit: cover;
+}
 .face {
 	display: grid;
 	place-items: center;

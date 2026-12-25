@@ -56,6 +56,15 @@ SPDX-License-Identifier: AGPL-3.0-only
 								<div><MkSparkle><Mfm :plain="true" :text="user.followedMessage" :author="user" class="_selectable"/></MkSparkle></div>
 							</MkFukidashi>
 						</div>
+						<div v-if="user.agentOwner" class="roles">
+							<i class="ti ti-user"></i> {{ i18n.ts._agentConnector.botOwner }}
+							<MkA :to="'/@' + user.agentOwner">@{{ user.agentOwner }}</MkA>
+						</div>
+						<div v-if="user.agentOwner">{{ i18n.ts._agentConnector.botDisclosure }}</div>
+						<div v-if="user.agentBots?.length" class="roles">
+							<i class="ti ti-robot"></i> {{ i18n.ts._agentConnector.botAccount }}
+							<MkA v-for="bot in user.agentBots" :key="bot" :to="'/@' + bot">@{{ bot }}</MkA>
+						</div>
 						<div v-if="user.roles.length > 0" class="roles">
 							<span v-for="role in user.roles" :key="role.id" v-tooltip="role.description" class="role" :style="{ '--color': role.color ?? '' }">
 								<MkA v-adaptive-bg :to="`/roles/${role.id}`">

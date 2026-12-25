@@ -17680,6 +17680,114 @@ export interface Locale extends ILocale {
          */
         "agentId": string;
         /**
+         * Botアカウント
+         */
+        "botAccount": string;
+        /**
+         * 所有者
+         */
+        "botOwner": string;
+        /**
+         * BotのIDを決める
+         */
+        "botStart": string;
+        /**
+         * AIと相談して、メンションで呼びかけるときのIDを決めましょう。下のボタンで依頼文をコピーして、AIとの会話に貼り付けてください。
+         */
+        "botHelp": string;
+        /**
+         * AIにIDを相談する文をコピー
+         */
+        "discuss": string;
+        /**
+         * あなたのぐりすぺのBot用に、呼びやすいIDを一緒に決めたいな。getConnection でエージェントIDが {id} か確かめて、proposeBotIds で候補の空きを調べて。おすすめの理由も教えてね。相談して決まったら、その候補の確認リンクを送って。最後は私がぐりすぺで作成します。
+         */
+        "discussPrompt": ParameterizedString<"id">;
+        /**
+         * パブリックやホームでこのBotにメンションすると、ノートの本文が連携先のAIに渡ることがあります。
+         */
+        "botDisclosure": string;
+        /**
+         * Botを作成すると、呼びかけへの返信はBot名義になります。作成前はあなたの名義で返信します。
+         */
+        "botReply": string;
+        /**
+         * IDの候補
+         */
+        "botChoices": string;
+        /**
+         * BotのID
+         */
+        "botInput": string;
+        /**
+         * 半角英数字とアンダースコア（_）で20文字まで。候補を選んでから編集することもできます。
+         */
+        "botFormat": string;
+        /**
+         * このIDは使えます。まだ予約されていません。
+         */
+        "botAvailable": string;
+        /**
+         * このIDは使えません。別のIDを試してください。
+         */
+        "botTaken": string;
+        /**
+         * このIDでBotを作成
+         */
+        "botConfirm": string;
+        /**
+         * 作成後にIDは変更できません。あなたとBotのプロフィールに、お互いのアカウントが表示されます。承認待ちの投稿は取り消されます。
+         */
+        "botWarning": string;
+        /**
+         * Botの投稿はBotのフォロワーに届きます。代理投稿はあなたのフォロワーに届き、AIの名前と「AI代理投稿」が表示されます。
+         */
+        "botPreview": string;
+        /**
+         * Botを作成しても権限は増えません。Bot名義の投稿やリアクションを許可するには、再接続時に同じエージェントIDを選んでください。
+         */
+        "botConsent": string;
+        /**
+         * あなた（@{owner}）のBotとして @{username} を作成しますか？
+         */
+        "botCreateQuestion": ParameterizedString<"owner" | "username">;
+        /**
+         * Bot自身の名義で投稿する
+         */
+        "botPost": string;
+        /**
+         * Botのフォロワーに向けて、ホームとフォロワー限定で投稿できます。ホーム投稿はれぞらぶとの共有対象です。
+         */
+        "botPostHint": string;
+        /**
+         * Bot名義でパブリック投稿も許可する
+         */
+        "botPublic": string;
+        /**
+         * Bot名義でリアクションする
+         */
+        "botReact": string;
+        /**
+         * Botを作成すると、ローカルのパブリック投稿とホーム投稿に、毎回の確認なしでリアクションできます。
+         */
+        "botReactHint": string;
+        /**
+         * Bot宛てのパブリック投稿とホーム投稿の本文をAIに渡します。通常はあなたからの呼びかけだけが対象です。
+         */
+        "botMentionHint": string;
+        /**
+         * あなたの名義で代理投稿
+         */
+        "asOwner": string;
+        /**
+         * 投稿名義
+         */
+        "botReview": string;
+        /**
+         * このアカウントで作成できるBotが見つかりません。接続したアカウントと有効期限を確認してください。
+         */
+        "botWrongAccount": string;
+        /**
          * ダイレクトノートに移す
          */
         "direct": string;

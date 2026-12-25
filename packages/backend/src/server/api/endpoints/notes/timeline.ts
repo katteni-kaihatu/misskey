@@ -171,6 +171,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		query.andWhere(new Brackets(qb => {
 			qb
 				.where('note.replyId IS NULL') // 返信ではない
+				.orWhere("(note.visibility = 'specified' AND (note.agent ->> 'ownerId' = :directOwner OR (note.agentTarget IS NOT NULL AND note.userId = :directOwner)))", { directOwner: me?.id ?? null })
 				.orWhere(new Brackets(qb => {
 					qb // 返信だけど投稿者自身への返信
 						.where('note.replyId IS NOT NULL')

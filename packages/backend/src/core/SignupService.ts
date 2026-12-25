@@ -6,7 +6,7 @@
 import { generateKeyPair } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import bcrypt from 'bcryptjs';
-import { DataSource, IsNull } from 'typeorm';
+import { DataSource, IsNull, type EntityManager } from 'typeorm';
 import { DI } from '@/di-symbols.js';
 import type { MiMeta, UsedUsernamesRepository, UsersRepository } from '@/models/_.js';
 import { MiUser } from '@/models/User.js';
@@ -48,6 +48,37 @@ export class SignupService {
 	) {
 	}
 
+	public async checkUsername(username: string, ignorePreservedUsernames = false) {
+		if (!this.userEntityService.validateLocalUsername(username)) throw new Error('INVALID_USERNAME');
+
+		// Check username duplication
+		if (await this.usersRepository.exists({ where: { usernameLower: username.toLowerCase(), host: IsNull() } })) {
+			throw new Error('DUPLICATED_USERNAME');
+		}
+
+		// Check deleted username duplication
+		if (await this.usedUsernamesRepository.exists({ where: { username: username.toLowerCase() } })) {
+			throw new Error('USED_USERNAME');
+		}
+
+		if (!ignorePreservedUsernames && this.meta.rootUserId != null) {
+			const isPreserved = this.meta.preservedUsernames.map(x => x.toLowerCase()).includes(username.toLowerCase());
+			if (isPreserved) {
+				throw new Error('USED_USERNAME');
+			}
+
+			const hasProhibitedWords = this.utilityService.isKeyWordIncluded(username.toLowerCase(), this.meta.prohibitedWordsForNameOfUser);
+			if (hasProhibitedWords) {
+				throw new Error('USED_USERNAME');
+			}
+		}
+	}
+
+	public announceSignup(account: MiUser) {
+		this.usersChart.update(account, true);
+		this.userService.notifySystemWebhook(account, 'userCreated');
+	}
+
 	@bindThis
 	public async signup(opts: {
 		username: MiUser['username'];
@@ -55,14 +86,12 @@ export class SignupService {
 		passwordHash?: MiUserProfile['password'] | null;
 		host?: string | null;
 		ignorePreservedUsernames?: boolean;
+		agentBot?: { manager: EntityManager; name: string };
 	}) {
 		const { username, password, passwordHash, host } = opts;
 		let hash = passwordHash;
 
-		// Validate username
-		if (!this.userEntityService.validateLocalUsername(username)) {
-			throw new Error('INVALID_USERNAME');
-		}
+		await this.checkUsername(username, opts.ignorePreservedUsernames);
 
 		if (password != null && passwordHash == null) {
 			// Validate password
@@ -77,28 +106,6 @@ export class SignupService {
 
 		// Generate secret
 		const secret = generateNativeUserToken();
-
-		// Check username duplication
-		if (await this.usersRepository.exists({ where: { usernameLower: username.toLowerCase(), host: IsNull() } })) {
-			throw new Error('DUPLICATED_USERNAME');
-		}
-
-		// Check deleted username duplication
-		if (await this.usedUsernamesRepository.exists({ where: { username: username.toLowerCase() } })) {
-			throw new Error('USED_USERNAME');
-		}
-
-		if (!opts.ignorePreservedUsernames && this.meta.rootUserId != null) {
-			const isPreserved = this.meta.preservedUsernames.map(x => x.toLowerCase()).includes(username.toLowerCase());
-			if (isPreserved) {
-				throw new Error('USED_USERNAME');
-			}
-
-			const hasProhibitedWords = this.utilityService.isKeyWordIncluded(username.toLowerCase(), this.meta.prohibitedWordsForNameOfUser);
-			if (hasProhibitedWords) {
-				throw new Error('USED_USERNAME');
-			}
-		}
 
 		const keyPair = await new Promise<string[]>((res, rej) =>
 			generateKeyPair('rsa', {
@@ -120,7 +127,7 @@ export class SignupService {
 		let account!: MiUser;
 
 		// Start transaction
-		await this.db.transaction(async transactionalEntityManager => {
+		const create = async (transactionalEntityManager: EntityManager) => {
 			// ローカルユーザーのユーザー名は host が NULL のため、(usernameLower, host) の
 			// 複合ユニークインデックスでは重複を防げない（NULLは互いにdistinct扱い）。
 			// 同一ユーザー名の並行サインアップをトランザクション単位のadvisory lockで直列化し、
@@ -142,7 +149,8 @@ export class SignupService {
 				username: username,
 				usernameLower: username.toLowerCase(),
 				host: this.utilityService.toPunyNullable(host),
-				token: secret,
+				token: opts.agentBot ? null : secret,
+				...(opts.agentBot ? { name: opts.agentBot.name, isBot: true } : {}),
 			}));
 
 			await transactionalEntityManager.save(new MiUserKeypair({
@@ -161,10 +169,15 @@ export class SignupService {
 				createdAt: new Date(),
 				username: username.toLowerCase(),
 			}));
-		});
+		};
 
-		this.usersChart.update(account, true);
-		this.userService.notifySystemWebhook(account, 'userCreated');
+		if (opts.agentBot) {
+			await create(opts.agentBot.manager);
+			return { account, secret };
+		}
+
+		await this.db.transaction(create);
+		this.announceSignup(account);
 
 		if (this.meta.rootUserId == null) {
 			await this.metaService.update({ rootUserId: account.id });

@@ -17,6 +17,7 @@ import * as mfm from 'mfm-js';
 import { In, DataSource, IsNull, LessThan, LessThanOrEqual, type EntityManager } from 'typeorm';
 import * as Redis from 'ioredis';
 import { Inject, Injectable, OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
+import { queueBotMentions } from './agent-mentions.js';
 import { extractMentions } from '@/misc/extract-mentions.js';
 import { extractCustomEmojisFromMfm } from '@/misc/extract-custom-emojis-from-mfm.js';
 import { extractHashtags } from '@/misc/extract-hashtags.js';
@@ -1060,17 +1061,21 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 		isBot: MiUser['isBot'];
 	}, data: Option, silent: boolean, tags: string[], mentionedUsers: MinimumUser[]) {
 		if (data.agentPost && note.visibility === 'specified') {
-			// The only recipient is the author. Skip follower delivery, webhooks, indexing and peer sync.
+			// Skip follower delivery, webhooks, indexing and peer sync for private agent threads.
+			const ownerId = note.agent?.ownerId ?? user.id;
 			this.notesChart.update(note, true);
 			this.incNotesCountOfUser(user);
 			if (data.reply) this.saveReply(data.reply, note);
 			if (this.meta.enableFanoutTimeline) {
 				const pipeline = this.redisForTimelines.pipeline();
-				this.fanoutTimelineService.push(`homeTimeline:${user.id}`, note.id, this.meta.perUserHomeTimelineCacheMax, pipeline);
+				this.fanoutTimelineService.push(`homeTimeline:${ownerId}`, note.id, this.meta.perUserHomeTimelineCacheMax, pipeline);
 				await pipeline.exec();
 			}
 			if (!silent) this.globalEventService.publishNotesStream(await this.noteEntityService.pack(note, user, { detail: true }));
 			return;
+		}
+		if (!data.gridspaceHistorical && !data.agentPost && !user.isBot && !user.host && mentionedUsers.length) {
+			void queueBotMentions(this.db.manager, note).catch(() => console.warn('Agent mention delivery failed'));
 		}
 		if (data.gridspaceHistorical) {
 			// Historical reads populate storage and ordered timelines, never new-post notifications or activity charts.

@@ -8,7 +8,7 @@ import { id } from './util/id.js';
 import { MiUser } from './User.js';
 import type { AgentScope, validateAgentRequest } from '@/core/agent-protocol.js';
 
-export type AgentProfile = { id: string; name: string; icon: string; avatar?: string; };
+export type AgentProfile = { id: string; name: string; icon: string; avatar?: string; botUsername?: string; ownerId?: string; };
 export type AgentSettings = {
 	name: string;
 	icon: string;
@@ -31,6 +31,14 @@ export class MiAgent {
 	@ManyToOne(() => MiUser, { onDelete: 'CASCADE' })
 	@JoinColumn({ name: 'ownerId' })
 	public owner: MiUser;
+
+	@Index('IDX_agent_bot_user', { unique: true })
+	@Column({ ...id(), nullable: true })
+	public botUserId: string | null;
+
+	@ManyToOne(() => MiUser, { onDelete: 'CASCADE', nullable: true })
+	@JoinColumn({ name: 'botUserId', foreignKeyConstraintName: 'FK_agent_bot_user' })
+	public bot: MiUser | null;
 
 	@Column('varchar')
 	public clientId: string;
@@ -117,7 +125,7 @@ export class MiAgentOperation {
 	public status: 'saved' | 'pending' | 'published' | 'rejected' | 'deleted' | 'done';
 
 	@Column('jsonb', { nullable: true })
-	public payload: { text: string; author: AgentProfile; visibility?: 'public' | 'home' | 'followers'; mentionId?: string; } | null;
+	public payload: { text: string; author: AgentProfile; actor?: 'bot' | 'owner'; username?: string; visibility?: 'public' | 'home' | 'followers'; mentionId?: string; } | null;
 
 	@Column('varchar', { nullable: true })
 	public noteId: string | null;
@@ -149,7 +157,7 @@ export class MiAgentMention {
 	@PrimaryColumn(id())
 	public noteId: string;
 
-	@Column(id())
+	@PrimaryColumn(id())
 	public agentId: string;
 
 	@ManyToOne(() => MiAgent, { onDelete: 'CASCADE' })

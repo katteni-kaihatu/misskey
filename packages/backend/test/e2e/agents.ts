@@ -88,7 +88,7 @@ describe('agent connector', () => {
 			body: JSON.stringify({ id: 1, jsonrpc: '2.0', method, params }),
 		})).json() as Promise<{ result: { serverInfo: { name: string }; tools: { name: string }[]; structuredContent: { connected: boolean } } }>;
 		expect((await message('initialize')).result.serverInfo.name).toBe('gridspace');
-		expect((await message('tools/list')).result.tools.map((t: { name: string }) => t.name)).toEqual(['getConnection', 'sendOwnerNote', 'listOwnerReplies', 'getOperation']);
+		expect((await message('tools/list')).result.tools.map((t: { name: string }) => t.name)).toEqual(['getConnection', 'proposeBotIds', 'sendOwnerNote', 'listOwnerReplies', 'getOperation']);
 		expect((await message('tools/call', { name: 'getConnection' })).result.structuredContent.connected).toBe(true);
 		expect((await exchange()).status).toBe(400);
 		expect((await call(token, 'getConnection')).status).toBe(401);
@@ -250,6 +250,55 @@ describe('agent connector', () => {
 		expect(published.data.status).toBe('published');
 		expect((await api('notes/show', { noteId: published.data.noteId }, other)).body.visibility).toBe('public');
 		await expect.poll(async () => (await api('notes/local-timeline', {}, other)).body.map(n => n.id)).toContain(published.data.noteId);
+	});
+
+	test('ID discussion, owner confirmation, distinct authors and permissions, Bot inbox and reactions', async () => {
+		const { token, agent } = await connect({
+			...settings, name: 'NewBot', review: false,
+			scopes: ['agent:owner-note', 'agent:bot-post', 'agent:publish', 'agent:public', 'agent:react', 'agent:mentions:read', 'agent:mentions:handle', 'agent:mentions:reply'],
+		});
+		const username = 'bot_' + agent.id.slice(-10);
+		const proposal = await call(token, 'proposeBotIds', { username, alternative: owner.username });
+		expect(proposal.data).toMatchObject({ suggestions: [{ username, available: true }, { username: owner.username, available: false }] });
+		expect((await api('users/show', { username }, owner)).status).not.toBe(200);
+		const create = { action: 'createBot', id: agent.id, username } as const;
+		expect((await api('i/agents', create, other)).status).not.toBe(200);
+		expect((await api('i/agents', { ...create, username: owner.username }, owner)).status).not.toBe(200);
+		expect((await api('i/agents', { ...create, action: 'checkBot' }, owner)).body.available).toBe(true);
+		await manage(owner, create);
+		expect((await api('i/agents', { ...create, username: 'anotherbot' }, owner)).status).not.toBe(200);
+		const bot = (await api('users/show', { username }, owner)).body;
+		expect(bot).toMatchObject({ isBot: true, name: 'NewBot', agentOwner: owner.username });
+		expect((await api('users/show', { userId: owner.id }, owner)).body.agentBots).toContain(username);
+		expect((await call(token, 'getConnection')).data).toMatchObject({ botUsername: username, actors: { bot: ['home', 'followers'], owner: ['home', 'followers', 'public'] } });
+		const post = { requestId: 'p', text: 'bot note', visibility: 'home' };
+		expect((await call(token, 'createNote', post)).status).toBe(400);
+		expect((await call(token, 'createNote', { ...post, actor: 'bot', visibility: 'public' })).status).toBe(403);
+		const noteId = (await call(token, 'createNote', { ...post, actor: 'bot' })).data.noteId;
+		expect((await api('notes/show', { noteId }, owner)).body).toMatchObject({ userId: bot.id, agent: { id: agent.id, ownerId: owner.id } });
+		expect((await call(token, 'createNote', { ...post, actor: 'owner' })).status).toBe(409);
+		const proxy = await call(token, 'createNote', { ...post, actor: 'owner', visibility: 'public', requestId: 'proxy' });
+		expect((await api('notes/show', { noteId: proxy.data.noteId }, owner)).body).toMatchObject({ userId: owner.id, agent: { botUsername: username } });
+
+		const dm = await call(token, 'sendOwnerNote', { requestId: 'dm', text: 'private-bot' });
+		expect((await api('notes/show', { noteId: dm.data.noteId }, owner)).body).toMatchObject({ userId: bot.id, visibleUserIds: [owner.id], visibility: 'specified' });
+		expect((await api('notes/show', { noteId: dm.data.noteId }, other)).body.text).toBeFalsy();
+		await expect.poll(async () => (await api('notes/timeline', {}, owner)).body.map(n => n.id)).toContain(dm.data.noteId);
+		const answer = await manage(owner, { action: 'reply', id: dm.data.noteId, text: 'private answer' });
+		expect((await call(token, 'listOwnerReplies')).data.replies[0]?.id).toBe(answer.noteId);
+		expect((await call(token, 'sendOwnerNote', { requestId: 'dm2', replyId: answer.noteId, text: 'Thanks' })).status).toBe(200);
+		const prompt = { text: '@' + username + ' Hello', visibility: 'home' } as const;
+		const foreign = (await api('notes/create', prompt, other)).body.createdNote;
+		const question = (await api('notes/create', prompt, owner)).body.createdNote;
+		await expect.poll(async () => (await call(token, 'listMentions')).data.questions.map(x => x.id)).toEqual([question.id]);
+		expect((await call(token, 'replyToMention', { requestId: 'other', id: foreign.id, text: 'No' })).status).toBe(404);
+		const response = await call(token, 'replyToMention', { requestId: 'reply', id: question.id, text: 'Hi' });
+		expect((await api('notes/show', { noteId: response.data.noteId }, owner)).body).toMatchObject({ userId: bot.id, replyId: question.id });
+		const reaction = { requestId: 'like', id: question.id, reaction: '👍' };
+		expect((await call(token, 'react', reaction)).status).toBe(200);
+		expect((await call(token, 'react', reaction)).status).toBe(200);
+		expect((await api('notes/reactions', { noteId: question.id }, owner)).body.map(r => r.user.id)).toEqual([bot.id]);
+		expect((await call(token, 'react', { ...reaction, actor: 'owner' })).status).toBe(400);
 	});
 
 	test('public questions require both owner and agent consent', async () => {

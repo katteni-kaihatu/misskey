@@ -262,6 +262,8 @@ export const packedUserDetailedNotMeOnlySchema = {
 			nullable: false, optional: false,
 			example: false,
 		},
+		agentOwner: { type: 'string', nullable: false, optional: true },
+		agentBots: { type: 'array', nullable: false, optional: true, items: { type: 'string', nullable: false, optional: false } },
 		description: {
 			type: 'string',
 			nullable: true, optional: false,

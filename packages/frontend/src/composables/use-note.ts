@@ -286,7 +286,7 @@ export function useNote(
 		if (props.mock) return;
 		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
 		if (!isLoggedIn) return;
-		if (appearNote.visibility === 'specified' && appearNote.agent && appearNote.userId === $i?.id) {
+		if (appearNote.visibility === 'specified' && appearNote.agent && (appearNote.agent.ownerId ?? appearNote.userId) === $i?.id) {
 			const t = i18n.ts._agentConnector;
 			const title = i18n.tsx._agentConnector.directReply({ name: appearNote.agent.icon + ' ' + appearNote.agent.name });
 			const input = await os.inputText({ title, text: t.shareReply, minLength: 1, maxLength: 2000 });

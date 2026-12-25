@@ -5,14 +5,17 @@
 
 import { Inject, Injectable, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
 import { DataSource, In, IsNull, LessThan, MoreThan, type EntityManager } from 'typeorm';
+import type { Config } from '@/config.js';
 import { DI } from '@/di-symbols.js';
 import { MiAgent, MiAgentMention, MiAgentMute, MiAgentOperation, type AgentProfile, type AgentSettings } from '@/models/Agent.js';
 import { MiUser } from '@/models/User.js';
 import { MiNote } from '@/models/Note.js';
-import { MiBlocking } from '@/models/Blocking.js';
-import { MiFollowing } from '@/models/Following.js';
+import { accepts, blocked } from './agent-mentions.js';
 import { shouldHideNoteByTime } from '@/misc/should-hide-note-by-time.js';
 import { RateLimiterService } from '@/server/api/RateLimiterService.js';
+import { SignupService } from './SignupService.js';
+import { ReactionService } from './ReactionService.js';
+import { IdentifiableError } from '@/misc/identifiable-error.js';
 import { RoleService } from './RoleService.js';
 import { IdService } from './IdService.js';
 import { NoteCreateService, type AgentPost } from './NoteCreateService.js';
@@ -22,7 +25,7 @@ import { AgentAuthService, agentIcons, invalidateAgent, validateName, validateSe
 import { agentAvatar } from './agent-avatar.js';
 import { agentClients, agentEnabled, agentScopes, agentWebhook, agentWakeRequest, checkAgent, connectionInfo, digest, questionsEnabled, randomKey, type AgentScope } from './agent-protocol.js';
 
-const profile = (a: MiAgent): AgentProfile => ({ id: a.id, name: a.settings.name, icon: a.settings.icon, ...(a.settings.avatar ? { avatar: a.settings.avatar } : {}) });
+const profile = (a: MiAgent): AgentProfile => ({ id: a.id, ...(a.bot ? { botUsername: a.bot.username, ownerId: a.ownerId } : {}), name: a.settings.name, icon: a.settings.icon, ...(a.settings.avatar ? { avatar: a.settings.avatar } : {}) });
 const registered = (a: MiAgent) => agentClients().find(c => c.id === a.clientId && c.redirect === a.redirect);
 const active = (a: MiAgent) => a.state === 'active' && a.expiresAt > new Date() && !!registered(a);
 const permits = (a: MiAgent, scope: AgentScope) => active(a) && a.settings.scopes.includes(scope) && agentScopes().includes(scope);
@@ -52,6 +55,9 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 		private notifications: NotificationService,
 		private http: HttpRequestService,
 		private notes: NoteCreateService,
+		private signup: SignupService,
+		private reactions: ReactionService,
+		@Inject(DI.config) private config: Config,
 	) {}
 
 	public onModuleInit() {
@@ -87,7 +93,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 	private async wake(m: MiAgentMention) {
 		await this.db.transaction(async manager => {
 			const agent = await this.lock(manager, m.agentId);
-			const row = await manager.findOneBy(MiAgentMention, { noteId: m.noteId, state: 'waiting', wakeAt: LessThan(new Date()) });
+			const row = await manager.findOneBy(MiAgentMention, { noteId: m.noteId, agentId: m.agentId, state: 'waiting', wakeAt: LessThan(new Date()) });
 			if (!row || !row.eventId) return;
 			const hook = agentWebhook(agent);
 			row.wakeAt = null;
@@ -125,7 +131,35 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 	private async lock(manager: EntityManager, id: string) {
 		const agent = await manager.findOne(MiAgent, { where: { id }, lock: { mode: 'pessimistic_write' } });
 		checkAgent(agent, 404);
+		if (agent.botUserId) agent.bot = await manager.findOneBy(MiUser, { id: agent.botUserId, isBot: true, host: IsNull() });
 		return agent;
+	}
+
+	public async avatar(id: string, hash: string) {
+		const agent = await this.db.manager.findOneBy(MiAgent, { botUserId: id });
+		const avatar = agent?.settings.avatar;
+		checkAgent(avatar && digest(avatar) === hash && await this.enabledUser(this.db.manager, id), 404);
+		return Buffer.from(avatar.split(',')[1], 'base64');
+	}
+
+	private async available(username: string) {
+		try {
+			await this.signup.checkUsername(username);
+			return true;
+		} catch (e) {
+			if (e instanceof Error && ['INVALID_USERNAME', 'DUPLICATED_USERNAME', 'USED_USERNAME'].includes(e.message)) return false;
+			throw e;
+		}
+	}
+
+	private async propose(agent: MiAgent, input: Record<string, string>) {
+		checkAgent(!agent.botUserId && input.username, 409, 'bot_already_linked');
+		checkAgent(!await this.limiter.limit({ key: 'agent/propose', duration: 60000, max: 12 }, agent.ownerId), 429);
+		const ids = [...new Set([input.username, input.alternative, input.another].filter(Boolean).map(n => n.replace(/^@/, '')))];
+		checkAgent(ids.every(n => /^[a-zA-Z0-9_]{1,20}$/.test(n)), 400, 'invalid_username');
+		const suggestions = await Promise.all(ids.map(async username => ({ username, available: await this.available(username) })));
+		const params = new URLSearchParams({ bot: agent.id, ids: ids.join(',') });
+		return { suggestions, setupUrl: this.config.url + '/settings/agents?' + params.toString(), requiresOwnerConfirmation: true };
 	}
 
 	public async manage(me: MiUser, p: AgentAction) {
@@ -138,7 +172,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 			return { redirect: await this.auth.decide(ownerId, p.key, p.action === 'allow' ? p.settings : undefined, p.id) };
 		}
 		if (p.action === 'list') {
-			const agents = await db.findBy(MiAgent, { ownerId });
+			const agents = await db.find(MiAgent, { where: { ownerId }, relations: { bot: true } });
 			const review = p.key ? await this.auth.review(p.key) : undefined;
 			const mutes = await db.findBy(MiAgentMute, { viewerId: ownerId });
 			const mutedAgents = await db.findBy(MiAgent, { id: In(mutes.filter(m => m.target.startsWith('agent:')).map(m => m.target.slice(6))) });
@@ -147,7 +181,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 				where: { id: In(mutes.filter(m => m.target.startsWith('owner:')).map(m => m.target.slice(6))) },
 			});
 			const muteLabels = [
-				...mutedAgents.filter(a => a.settings.scopes.some(scope => scope === 'agent:publish' || scope === 'agent:mentions:reply'))
+				...mutedAgents.filter(a => a.settings.scopes.some(scope => scope === 'agent:publish' || scope === 'agent:bot-post' || scope === 'agent:mentions:reply'))
 					.map(a => ({ target: 'agent:' + a.id, name: a.settings.icon + ' ' + a.settings.name })),
 				...mutedOwners.map(u => ({ target: 'owner:' + u.id, name: '@' + u.username })),
 			];
@@ -184,15 +218,16 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 		if (p.action === 'suggest') return this.suggest(me, p);
 		checkAgent(p.id);
 		const id = p.id;
+		let createdBot: MiUser | undefined;
 		let post: AgentPost | undefined;
 		const result = await this.db.transaction(async manager => {
 			if (p.action === 'reply') {
-				const note = await manager.findOneBy(MiNote, { id, userId: me.id, visibility: 'specified' });
+				const note = await manager.findOneBy(MiNote, { id, visibility: 'specified' });
 				checkAgent(note?.agent && p.text?.trim(), 404);
 				const agent = await this.lock(manager, note.agent.id);
-				checkAgent(agent.ownerId === ownerId && permits(agent, 'agent:owner-note') && await this.directNote(manager, agent, id, false), 403);
+				checkAgent(agent.ownerId === ownerId && (!agent.botUserId || (agent.bot && !agent.bot.isSuspended && !agent.bot.isDeleted)) && permits(agent, 'agent:owner-note') && await this.directNote(manager, agent, id, false), 403);
 				post = { manager, target: { ...profile(agent), ownerUsername: me.username } };
-				const reply = await this.create(post, me, p.text!, 'specified', id);
+				const reply = await this.create(post, me, p.text!, 'specified', id, note.userId);
 				await manager.insert(MiAgentMention, { agentId: agent.id, noteId: reply.id, state: 'private' });
 				return { noteId: reply.id };
 			}
@@ -203,7 +238,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 				const since = this.ids.gen(Date.now() - approvalLimit);
 				const sent = await manager.createQueryBuilder(MiNote, 'n').where('n.userId = :ownerId AND n.id > :since AND n.agentTarget IS NOT NULL', { ownerId, since }).getCount();
 				checkAgent(sent < 30, 429);
-				checkAgent(p.text && p.text.trim() && await this.accepts(manager, agent, me), 403);
+				checkAgent(p.text && p.text.trim() && await accepts(manager, agent, me), 403);
 				const owner = agent.ownerId === me.id ? me : await this.enabledUser(manager, agent.ownerId);
 				checkAgent(owner, 403);
 				post = { manager, target: { ...profile(agent), ownerUsername: owner.username } };
@@ -243,7 +278,18 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 			}
 			const agent = await this.lock(manager, id);
 			checkAgent(agent.ownerId === ownerId, 404);
-			if (p.action === 'update') {
+			if (p.action === 'checkBot' || p.action === 'createBot') {
+				checkAgent(p.username && !me.isBot && !me.movedToUri && !agent.botUserId && active(agent), 403);
+				if (p.action === 'checkBot') return { available: await this.available(p.username) };
+				checkAgent(!await this.limiter.limit({ key: 'agent/createBot', duration: approvalLimit, max: 3 }, ownerId), 429);
+				await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['signup:username:' + p.username.toLowerCase()]);
+				checkAgent(await this.available(p.username), 409);
+				const { account } = await this.signup.signup({ username: p.username, agentBot: { manager, name: agent.settings.name } });
+				agent.botUserId = account.id;
+				createdBot = account;
+				await this.auth.syncBot(manager, agent);
+				await manager.update(MiAgentOperation, { agentId: id, status: 'pending' }, { status: 'rejected', payload: null });
+			} else if (p.action === 'update') {
 				const s = p.settings;
 				checkAgent(s && (!s.thirdParty || agent.settings.thirdParty) && (s.review || !agent.settings.review), 403);
 				validateSettings(s, agent.settings.scopes, !!registered(agent)?.isolated);
@@ -253,6 +299,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 					agent.policy = 'owner';
 				}
 				agent.settings = s;
+				await this.auth.syncBot(manager, agent);
 			} else if (p.action === 'resume') {
 				checkAgent(agent.state === 'paused');
 				agent.state = 'active';
@@ -268,6 +315,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 			await manager.save(agent);
 			return {};
 		});
+		if (createdBot) this.signup.announceSignup(createdBot);
 		post?.afterCommit?.();
 		return result;
 	}
@@ -286,7 +334,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 		// Never hold a database lock during a remote fetch. Recheck the grant and
 		// the operation receipt under the lock below, including on concurrent retries.
 		if (input.avatar) {
-			const scope = operationScope(name);
+			const scope = operationScope(name, input.actor);
 			checkAgent(scope && permits(initial, scope) && permits(initial, 'agent:profile'), 403);
 			checkAgent(!input.icon && typeof input.requestId === 'string' && /^[\w.-]{1,96}$/.test(input.requestId));
 			if (!await this.db.manager.existsBy(MiAgentOperation, { connection: initial.connection, requestId: input.requestId })) {
@@ -298,8 +346,18 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 			const agent = await this.lock(manager, initial.id);
 			const owner = await this.enabledUser(manager, agent.ownerId);
 			checkAgent(owner && active(agent) && initial.connection === agent.connection && initial.tokenDigest === agent.tokenDigest, 401);
+			checkAgent(!owner.movedToUri && (!agent.botUserId || (agent.bot && !agent.bot.isSuspended && !agent.bot.isDeleted && !agent.bot.movedToUri)), 403);
 			await manager.update(MiAgent, agent.id, { lastUsedAt: new Date() });
-			if (name === 'getConnection') return { agentId: agent.id, hasAvatar: !!agent.settings.avatar, icon: agent.settings.icon, ...connectionInfo(agent.settings.name, agent.settings.scopes.filter(s => permits(agent, s)), agent.settings.review) };
+			if (name === 'proposeBotIds') return this.propose(agent, input);
+			if (name === 'getConnection') return {
+				botUsername: agent.bot?.username, ownerUsername: owner.username,
+				actors: {
+					...(agent.bot && permits(agent, 'agent:bot-post') ? { bot: permits(agent, 'agent:bot-public') ? ['home', 'followers', 'public'] : ['home', 'followers'] } : {}),
+					...(permits(agent, 'agent:publish') ? { owner: permits(agent, 'agent:public') ? ['home', 'followers', 'public'] : ['home', 'followers'] } : {}),
+				},
+				agentId: agent.id, hasAvatar: !!agent.settings.avatar, icon: agent.settings.icon,
+				...connectionInfo(agent.settings.name, agent.settings.scopes.filter(s => permits(agent, s)), agent.settings.review),
+			};
 			if (name === 'getOperation') {
 				const op = await manager.findOneBy(MiAgentOperation, { id: input.id, connection: agent.connection });
 				checkAgent(op && permits(agent, op.scope), 404);
@@ -315,7 +373,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 				for (const item of items) {
 					const note = await this.directNote(manager, agent, item.noteId, true);
 					if (note) replies.push({ id: note.id, replyId: note.replyId, text: note.text });
-					else await manager.delete(MiAgentMention, item.noteId);
+					else await manager.delete(MiAgentMention, { noteId: item.noteId, agentId: agent.id });
 				}
 				return { replies, before: items.at(-1)?.noteId };
 			}
@@ -329,12 +387,12 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 				for (const item of items) {
 					const note = await this.question(manager, agent, item.noteId);
 					if (note) questions.push({ id: note.id, text: note.text, sender: note.user?.username, fromOwner: note.userId === owner.id });
-					else await manager.delete(MiAgentMention, item.noteId);
+					else await manager.delete(MiAgentMention, { noteId: item.noteId, agentId: agent.id });
 				}
 				return { questions, before: items.at(-1)?.noteId };
 			}
 
-			const scope = operationScope(name);
+			const scope = operationScope(name, input.actor);
 			checkAgent(scope && permits(agent, scope), 403);
 			checkAgent(typeof input.requestId === 'string' && /^[\w.-]{1,96}$/.test(input.requestId));
 			const hash = digest(JSON.stringify([name, Object.entries(input).sort()]));
@@ -355,7 +413,20 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 				checkAgent(input.name || input.avatar || input.icon);
 				const { name: displayName, icon, avatar: photo } = this.persona(agent, input, avatar);
 				agent.settings = { ...agent.settings, name: displayName, icon, avatar: photo };
+				await this.auth.syncBot(manager, agent);
 				await manager.update(MiAgent, agent.id, { settings: agent.settings });
+			} else if (name === 'react') {
+				const bot = agent.bot;
+				checkAgent(bot && input.id && input.reaction && input.reaction.length <= 64, 403);
+				const target = await manager.findOne(MiNote, { where: { id: input.id }, relations: { user: true } });
+				checkAgent(target?.user && !target.user.host && !target.user.isSuspended && !target.user.isDeleted && !target.channelId &&
+					(target.visibility === 'public' || target.visibility === 'home') && !await blocked(manager, agent, target.userId), 404);
+				try {
+					await this.reactions.create(bot, target, input.reaction);
+				} catch (err) {
+					if (!(err instanceof IdentifiableError)) throw err;
+					checkAgent(err.id === '51c42bb4-931a-456b-bff7-e5a8a70dd298', 403);
+				}
 			} else if (name === 'setMentionPolicy') {
 				checkAgent(input.policy === 'owner' || ((input.policy === 'mutual' || input.policy === 'public') && agent.settings.thirdParty && registered(agent)?.isolated), 403);
 				await manager.update(MiAgent, agent.id, { policy: input.policy });
@@ -372,24 +443,28 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 						checkAgent(changed.affected, 404);
 					}
 					post = { manager, agent: op.payload.author };
-					const note = await this.create(post, owner, input.text, 'specified', input.replyId ?? null);
+					const note = await this.create(post, agent.bot ?? owner, input.text, 'specified', input.replyId ?? null);
 					op.noteId = note.id;
 					op.payload = null;
 					op.status = 'saved';
 					op.notify = agent.settings.notify;
 					if (op.notify) notify = op;
 				} else {
-					if (scope === 'agent:publish') {
+					if (scope === 'agent:publish' || scope === 'agent:bot-post') {
+						checkAgent(input.actor === 'owner' || (input.actor === 'bot' && agent.bot) || (!agent.bot && !input.actor), 400, 'choose_actor');
+						op.payload.actor = input.actor === 'bot' ? 'bot' : 'owner';
 						checkAgent(input.visibility === 'home' || input.visibility === 'followers' || input.visibility === 'public');
-						checkAgent(input.visibility !== 'public' || permits(agent, 'agent:public'), 403);
+						checkAgent(input.visibility !== 'public' || permits(agent, op.payload.actor === 'bot' ? 'agent:bot-public' : 'agent:public'), 403);
 						op.payload.visibility = input.visibility;
 					} else {
 						checkAgent(permits(agent, 'agent:mentions:read') && await this.question(manager, agent, input.id), 404);
 						const changed = await manager.update(MiAgentMention, { noteId: input.id, agentId: agent.id, state: 'waiting' }, { state: 'pending' });
 						checkAgent(changed.affected, 409);
 						op.payload.mentionId = input.id;
+						op.payload.actor = agent.bot ? 'bot' : 'owner';
 						op.payload.visibility = 'home';
 					}
+					op.payload.username = op.payload.actor === 'bot' ? agent.bot!.username : owner.username;
 					op.status = 'pending';
 					if (!agent.settings.review) post = await this.publish(manager, agent, op, owner);
 				}
@@ -410,6 +485,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 		if (input.name) {
 			validateName(input.name);
 			author.name = input.name.trim();
+			if (agent.botUserId) this.auth.checkBotName(author.name);
 		}
 		if (input.icon) {
 			checkAgent(agentIcons.includes(input.icon));
@@ -423,11 +499,15 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 		return author;
 	}
 
-	// A private thread is always local, authored by and addressed solely to its owner.
+	// Old self-addressed notes remain accessible. Linked threads have exactly two participants.
 	private async directNote(manager: EntityManager, agent: MiAgent, id: string, fromOwner: boolean): Promise<MiNote | null> {
-		const note = await manager.findOneBy(MiNote, { id, userId: agent.ownerId, localOnly: true, visibility: 'specified' });
-		if (!note || note.visibleUserIds.length !== 1 || note.visibleUserIds[0] !== agent.ownerId) return null;
-		if (!fromOwner) return note.agent?.id === agent.id ? note : null;
+		const note = await manager.findOneBy(MiNote, { id, localOnly: true, visibility: 'specified' });
+		if (!note || note.visibleUserIds.length !== 1) return null;
+		if (!fromOwner) {
+			return note.agent?.id === agent.id && (note.userId === agent.ownerId || note.userId === agent.botUserId) &&
+				note.visibleUserIds[0] === agent.ownerId ? note : null;
+		}
+		if (note.userId !== agent.ownerId || ![agent.ownerId, agent.botUserId].includes(note.visibleUserIds[0])) return null;
 		if (note.agent || note.agentTarget?.id !== agent.id || !note.replyId) return null;
 		const parent: MiNote | null = await this.directNote(manager, agent, note.replyId, false);
 		return parent ? note : null;
@@ -437,7 +517,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 		return { status: op.status, id: op.id, ...(op.noteId ? { noteId: op.noteId } : {}) };
 	}
 
-	private async create(agentPost: AgentPost, user: MiUser, text: string, visibility: string, replyId: string | null) {
+	private async create(agentPost: AgentPost, user: MiUser, text: string, visibility: string, replyId: string | null, recipientId = agentPost.agent?.ownerId ?? user.id) {
 		checkAgent(!user.movedToUri && !user.isSuspended && !user.isDeleted, 403);
 		const { rateLimitFactor } = await this.roles.getUserPolicies(user.id);
 		if (rateLimitFactor > 0) {
@@ -447,25 +527,29 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 		const prefix = agentPost.agent ? '[AI · ' + agentPost.agent.name + '] ' : '';
 		const note = await this.notes.fetchAndCreate(user, {
 			agentPost, createdAt: new Date(), text: prefix + text, visibility, localOnly: true, replyId,
-			fileIds: [], poll: null, renoteId: null, cw: null, visibleUserIds: visibility === 'specified' ? [user.id] : [], channelId: null, reactionAcceptance: null,
+			fileIds: [], poll: null, renoteId: null, cw: null, visibleUserIds: visibility === 'specified' ? [recipientId] : [], channelId: null, reactionAcceptance: null,
 			apMentions: [], apEmojis: [], apHashtags: [],
 		});
 		checkAgent(note.localOnly && note.visibility === visibility && (note.replyId ?? null) === replyId, 403);
-		if (visibility === 'specified') checkAgent(note.visibleUserIds.length === 1 && note.visibleUserIds[0] === user.id, 403);
+		if (visibility === 'specified') checkAgent(note.visibleUserIds.length === 1 && note.visibleUserIds[0] === recipientId, 403);
 		return note;
 	}
 
 	private async publish(manager: EntityManager, agent: MiAgent, op: MiAgentOperation, owner: MiUser) {
 		checkAgent(permits(agent, op.scope) && op.payload?.visibility && op.createdAt.getTime() > Date.now() - approvalLimit, 403);
-		const { author, mentionId, text, visibility } = op.payload;
-		checkAgent(visibility !== 'public' || permits(agent, 'agent:public'), 403);
+		const { author, mentionId, text, visibility, actor = 'owner' } = op.payload;
+		const user = actor === 'bot' ? agent.bot : owner;
+		checkAgent(user && !owner.movedToUri && !owner.isSuspended && !owner.isDeleted, 403);
+		checkAgent(!agent.botUserId || (agent.bot && !agent.bot.isDeleted && !agent.bot.isSuspended && !agent.bot.movedToUri), 403);
+		checkAgent(mentionId ? actor === (agent.bot ? 'bot' : 'owner') : op.scope === (actor === 'bot' ? 'agent:bot-post' : 'agent:publish'), 403);
+		checkAgent(visibility !== 'public' || permits(agent, actor === 'bot' ? 'agent:bot-public' : 'agent:public'), 403);
 		if (mentionId) {
 			checkAgent(permits(agent, 'agent:mentions:read') && await this.question(manager, agent, mentionId), 403);
 			const changed = await manager.update(MiAgentMention, { noteId: mentionId, agentId: agent.id, state: 'pending' }, { state: 'done' });
 			checkAgent(changed.affected, 409);
 		}
 		const post: AgentPost = { manager, agent: author };
-		const note = await this.create(post, owner, text, visibility, mentionId ?? null);
+		const note = await this.create(post, user, text, visibility, mentionId ?? null);
 		op.noteId = note.id;
 		op.status = 'published';
 		op.payload = null;
@@ -473,26 +557,15 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 		return post;
 	}
 
-	private async accepts(manager: EntityManager, agent: MiAgent, sender: MiUser) {
-		if (!questionsEnabled() || !permits(agent, 'agent:mentions:read') || sender.host || sender.isSuspended || sender.isDeleted || sender.isBot) return false;
-		const ownerId = agent.ownerId;
-		if (ownerId === sender.id) return true;
-		if (!agent.settings.thirdParty || !registered(agent)?.isolated || agent.policy === 'owner' || !await this.enabledUser(manager, ownerId)) return false;
-		if (await manager.existsBy(MiBlocking, [
-			{ blockerId: sender.id, blockeeId: ownerId }, { blockerId: ownerId, blockeeId: sender.id },
-		])) return false;
-		if (agent.policy === 'public') return true;
-		return await manager.countBy(MiFollowing, [
-			{ followerId: sender.id, followeeId: ownerId }, { followerId: ownerId, followeeId: sender.id },
-		]) === 2;
-	}
-
 	private async question(manager: EntityManager, agent: MiAgent, id: string) {
 		const note = await manager.findOne(MiNote, { where: { id }, relations: { user: true } });
-		if (!note?.user || note.agent || note.agentTarget?.id !== agent.id || !note.localOnly || note.visibility !== 'home') return null;
+		if (!note?.user || note.agent || note.channelId || note.includeDefault === false) return null;
+		if (note.agentTarget) {
+			if (note.agentTarget.id !== agent.id || !note.localOnly || note.visibility !== 'home') return null;
+		} else if (!agent.botUserId || !note.mentions.includes(agent.botUserId) || !['public', 'home'].includes(note.visibility)) return null;
 		const createdAt = this.ids.parse(note.id).date;
 		if (shouldHideNoteByTime(note.user.makeNotesHiddenBefore, createdAt) || shouldHideNoteByTime(note.user.makeNotesFollowersOnlyBefore, createdAt)) return null;
-		return await this.accepts(manager, agent, note.user) ? note : null;
+		return await accepts(manager, agent, note.user) ? note : null;
 	}
 
 	private async suggest(me: MiUser, p: AgentAction) {
@@ -500,19 +573,21 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 		const owner = await db.findOneBy(MiUser, { usernameLower: (p.username ?? me.username).toLowerCase(), host: IsNull(), isSuspended: false, isDeleted: false });
 		const agents = [];
 		if (owner) {
-			for (const agent of await db.findBy(MiAgent, { ownerId: owner.id, state: 'active' })) {
-				if (await this.accepts(db, agent, me)) agents.push({ ...profile(agent), username: owner.username, policy: agent.policy });
+			const target = owner.isBot ? { botUserId: owner.id } : { ownerId: owner.id };
+			for (const agent of await db.findBy(MiAgent, { ...target, state: 'active' })) {
+				if (await accepts(db, agent, me)) agents.push({ ...profile(agent), username: owner.username, policy: agent.policy });
 			}
 		}
 		return { agents };
 	}
 }
 
-export function operationScope(name: string): AgentScope | null {
+export function operationScope(name: string, actor?: string): AgentScope | null {
 	switch (name) {
 		case 'updateProfile': return 'agent:profile';
 		case 'sendOwnerNote': return 'agent:owner-note';
-		case 'createNote': return 'agent:publish';
+		case 'createNote': return actor === 'bot' ? 'agent:bot-post' : 'agent:publish';
+		case 'react': return 'agent:react';
 		case 'setMentionPolicy':
 		case 'dismissMention': return 'agent:mentions:handle';
 		case 'replyToMention': return 'agent:mentions:reply';

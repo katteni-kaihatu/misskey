@@ -19,7 +19,7 @@
 			<label v-if="data.agents?.length">{{ t.reconnect }}
 				<select v-model="editing" :class="$style.select" :disabled="busy" @change="edit(editing)">
 					<option value="">{{ t.newAgent }}</option>
-					<option v-for="a in data.agents" :key="a.id" :value="a.id">{{ a.icon }} {{ a.name }} · {{ a.id }}</option>
+					<option v-for="a in data.agents" :key="a.id" :value="a.id">{{ a.icon }} {{ a.name }} {{ a.botUsername ? '@' + a.botUsername : '' }} · {{ a.id }}</option>
 				</select>
 			</label>
 			<MkInfo v-if="editing" warn>{{ t.replace }}</MkInfo>
@@ -34,6 +34,7 @@
 				<MkButton v-for="tab in tabs" :key="tab.id" :primary="tab.id === section" @click="open(tab.id)">{{ tab.name }}</MkButton>
 			</div>
 			<template v-if="section === 'list'">
+				<MkInfo v-if="wrongBot" warn>{{ t.botWrongAccount }}</MkInfo>
 				<MkInfo v-if="!data.agents?.length">{{ i18n.ts.nothing }}</MkInfo>
 				<section v-for="a in data.agents" :key="a.id" class="_panel _gaps_s" :class="$style.card">
 					<div :class="$style.row">
@@ -41,6 +42,45 @@
 						<span v-else :class="$style.icon">{{ a.icon }}</span>
 						<div><strong>{{ a.name }}</strong><div>{{ a.client }} · {{ status(a.state) }}</div></div>
 					</div>
+					<div v-if="a.botUsername" :class="$style.row">
+						<i class="ti ti-robot" aria-hidden="true"></i>
+						<MkA :to="'/@' + a.botUsername">@{{ a.botUsername }}</MkA>
+						<span>{{ t.botOwner }} · @{{ account?.username }}</span>
+					</div>
+					<template v-else-if="a.state === 'active'">
+						<MkButton v-if="setupId !== a.id" @click="setup(a.id)"><i class="ti ti-at"></i> {{ t.botStart }}</MkButton>
+						<section v-else ref="setupPanels" class="_gaps_m" :class="$style.setup">
+							<strong>{{ t.botStart }}</strong>
+							<div v-if="choices.length" :class="$style.row" role="group" :aria-label="t.botChoices">
+								<MkButton v-for="id in choices" :key="id" :primary="id === username" @click="username = id">@{{ id }}</MkButton>
+							</div>
+							<div v-else>{{ t.botHelp }}</div>
+							<MkButton @click="discuss(a.id)"><i class="ti ti-messages"></i> {{ t.discuss }}</MkButton>
+							<MkInput v-model="username" :maxlength="20" :disabled="busy">
+								<template #label>{{ t.botInput }}</template>
+								<template #prefix>@</template>
+								<template #caption>{{ t.botFormat }}</template>
+							</MkInput>
+							<div role="status" aria-live="polite">
+								<span v-if="availability === 'ok'" :class="$style.available"><i class="ti ti-check"></i> {{ t.botAvailable }}</span>
+								<span v-else-if="availability === 'taken'">{{ t.botTaken }}</span>
+								<span v-else-if="availability === 'error'">{{ t.unavailable }}</span>
+								<MkLoading v-else-if="availability === 'checking'"/>
+							</div>
+							<div class="_gaps_s">
+								<div :class="$style.row"><i class="ti ti-robot"></i> {{ a.name }} · @{{ username || '…' }}</div>
+								<div :class="$style.row"><i class="ti ti-user"></i> {{ a.name }} · {{ t.note }} · @{{ account?.username }}</div>
+								<div>{{ t.botPreview }}</div>
+								<div v-if="!a.settings?.scopes.some(s => ['agent:react', 'agent:bot-post'].includes(s))">{{ t.botConsent }}</div>
+							</div>
+							<div v-if="a.settings?.scopes.includes('agent:mentions:reply')">{{ t.botReply }}</div>
+							<MkInfo warn>{{ t.botWarning }}</MkInfo>
+							<div :class="$style.row">
+								<MkButton primary :disabled="busy || availability !== 'ok'" @click="createBot(a.id)">{{ t.botConfirm }}</MkButton>
+								<MkButton :disabled="busy" @click="setup('')">{{ i18n.ts.cancel }}</MkButton>
+							</div>
+						</section>
+					</template>
 					<div>{{ t.agentId }} · <code>{{ a.id }}</code></div>
 					<div v-if="a.lastUsedAt">{{ t.used }} <MkTime :time="a.lastUsedAt"/></div>
 					<div v-if="a.expiresAt && a.state !== 'revoked'">{{ t.until }} <MkTime :time="a.expiresAt"/></div>
@@ -73,6 +113,7 @@
 						<span v-if="section === 'inbox'"><i class="ti ti-lock"></i> {{ t.inbox }}</span>
 						<span v-else>{{ item.visibility === 'public' ? i18n.ts._visibility.public : item.visibility === 'followers' ? i18n.ts._visibility.followers : i18n.ts._visibility.home }}</span>
 					</div>
+					<div v-if="item.actor && item.username"><strong>{{ t.botReview }} · @{{ item.username }}</strong> ({{ item.actor === 'bot' ? t.botAccount : t.note }})</div>
 					<MkA v-if="item.mentionId" :to="'/notes/' + item.mentionId">{{ t.question }} · {{ item.recipient ? '@' + item.recipient : item.mentionId }}</MkA>
 					<div :class="$style.body">{{ item.text }}</div>
 					<div v-if="section === 'inbox'" :class="$style.row">
@@ -108,12 +149,16 @@
 			<MkSwitch v-if="allowed('agent:profile')" v-model="profile">{{ t.profile }}<template #caption>{{ t.profileHint }}</template></MkSwitch>
 			<MkSwitch v-if="allowed('agent:owner-note')" v-model="privateNote">{{ t.privateNote }}<template #caption>{{ t.directHint }}</template></MkSwitch>
 			<MkSwitch v-if="privateNote" v-model="form.notify">{{ t.notify }}<template #caption>{{ t.noPreview }}</template></MkSwitch>
+			<MkSwitch v-if="allowed('agent:bot-post')" v-model="botPost">{{ t.botPost }}<template #caption>{{ t.botPostHint }}</template></MkSwitch>
+			<MkSwitch v-if="botPost && allowed('agent:bot-public')" v-model="botPublic">{{ t.botPublic }}<template #caption>{{ t.publicHint }}</template></MkSwitch>
+			<MkSwitch v-if="allowed('agent:react')" v-model="react">{{ t.botReact }}<template #caption>{{ t.botReactHint }}</template></MkSwitch>
+			<strong v-if="allowed('agent:publish')">{{ t.asOwner }} · @{{ account?.username }}</strong>
 			<MkSwitch v-if="allowed('agent:publish')" v-model="publish">{{ t.publish }}<template #caption>{{ t.followers }}</template></MkSwitch>
 			<MkSwitch v-if="publish && allowed('agent:public')" v-model="publicPost">{{ t.publicPost }}<template #caption>{{ t.publicHint }}</template></MkSwitch>
-			<MkSwitch v-if="allowed('agent:mentions:read') && allowed('agent:mentions:handle')" v-model="receive">{{ t.receive }}</MkSwitch>
-			<MkSwitch v-if="receive && allowed('agent:mentions:reply')" v-model="reply">{{ t.reply }}<template #caption>{{ t.replyHint }}</template></MkSwitch>
+			<MkSwitch v-if="allowed('agent:mentions:read') && allowed('agent:mentions:handle')" v-model="receive">{{ t.receive }}<template #caption>{{ t.botMentionHint }}</template></MkSwitch>
+			<MkSwitch v-if="receive && allowed('agent:mentions:reply')" v-model="reply">{{ t.reply }}<template #caption>{{ t.botReply }} {{ t.replyHint }}</template></MkSwitch>
 			<MkSwitch v-if="receive && (data.review?.client.isolated || current?.settings?.thirdParty)" v-model="form.thirdParty">{{ t.thirdParty }}</MkSwitch>
-			<MkSwitch v-if="publish || (receive && reply)" v-model="form.review" :disabled="!grant && current?.settings?.review">{{ t.review }}</MkSwitch>
+			<MkSwitch v-if="publish || botPost || (receive && reply)" v-model="form.review" :disabled="!grant && current?.settings?.review">{{ t.review }}</MkSwitch>
 			<div :class="$style.row">
 				<MkButton primary :disabled="busy || !scopes.length || !form.name.trim()" @click="save">{{ grant ? t.allow : i18n.ts.save }}</MkButton>
 				<MkButton :disabled="busy" @click="cancel">{{ grant ? i18n.ts.reject : i18n.ts.cancel }}</MkButton>
@@ -124,7 +169,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue';
+import { computed, ref, onMounted, watch, nextTick } from 'vue';
 import type { Endpoints } from 'misskey-js';
 import { i18n } from '@/i18n.js';
 import { $i } from '@/i.js';
@@ -162,6 +207,9 @@ const section = ref<Section>('list');
 const form = ref<Omit<Settings, 'scopes'>>();
 const profile = ref(false);
 const privateNote = ref(false);
+const botPost = ref(false);
+const botPublic = ref(false);
+const react = ref(false);
 const publish = ref(false);
 const publicPost = ref(false);
 const receive = ref(false);
@@ -172,6 +220,9 @@ const scopes = computed(() => {
 	const list: Settings['scopes'] = [];
 	if (profile.value) list.push('agent:profile');
 	if (privateNote.value) list.push('agent:owner-note');
+	if (botPost.value) list.push('agent:bot-post');
+	if (botPost.value && botPublic.value) list.push('agent:bot-public');
+	if (react.value) list.push('agent:react');
 	if (publish.value) list.push('agent:publish');
 	if (publish.value && publicPost.value) list.push('agent:public');
 	if (receive.value) {
@@ -180,6 +231,55 @@ const scopes = computed(() => {
 	}
 	return list;
 });
+
+const setupId = ref('');
+const setupPanels = ref<HTMLElement[]>([]);
+const username = ref('');
+const choices = ref<string[]>([]);
+const wrongBot = ref(false);
+const availability = ref<'idle' | 'checking' | 'ok' | 'taken' | 'error'>('idle');
+
+function discuss(id: string) {
+	copyToClipboard(i18n.tsx._agentConnector.discussPrompt({ id }));
+	os.success();
+}
+
+function setup(id: string, ids: string[] = []) {
+	setupId.value = id;
+	choices.value = ids;
+	username.value = ids[0] ?? '';
+	if (id) void nextTick(() => setupPanels.value[0]?.scrollIntoView({ block: 'nearest' }));
+}
+
+watch([setupId, username], ([id, value], _, onCleanup) => {
+	availability.value = 'idle';
+	if (!id || !value) return;
+	if (!/^[a-zA-Z0-9_]{1,20}$/.test(value)) {
+		availability.value = 'taken';
+		return;
+	}
+	availability.value = 'checking';
+	let stale = false;
+	const timer = window.setTimeout(async () => {
+		try {
+			const result = await request({ action: 'checkBot', id, username: value });
+			if (!stale) availability.value = result.available ? 'ok' : 'taken';
+		} catch {
+			if (!stale) availability.value = 'error';
+		}
+	}, 350);
+	onCleanup(() => {
+		stale = true;
+		window.clearTimeout(timer);
+	});
+}, { flush: 'sync' });
+
+async function createBot(id: string) {
+	const name = username.value;
+	if (id !== setupId.value || availability.value !== 'ok' || !account.value) return;
+	await act({ action: 'createBot', id, username: name }, i18n.tsx._agentConnector.botCreateQuestion({ username: name, owner: account.value.username }));
+	if (data.value?.agents?.some(a => a.id === id && a.botUsername)) setup('');
+}
 
 function allowed(scope: string) {
 	return (data.value?.review?.scopes ?? current.value?.settings?.scopes ?? []).includes(scope);
@@ -192,7 +292,8 @@ function status(state?: string) {
 }
 
 function capabilities(s: string[] = []) {
-	return [s.includes('agent:profile') && t.profile, s.includes('agent:owner-note') && t.privateNote, s.includes('agent:publish') && t.publish, s.includes('agent:public') && i18n.ts._visibility.public,
+	return [s.includes('agent:bot-post') && t.botPost, s.includes('agent:bot-public') && t.botPublic, s.includes('agent:react') && t.botReact,
+		s.includes('agent:profile') && t.profile, s.includes('agent:owner-note') && t.privateNote, s.includes('agent:publish') && t.asOwner, s.includes('agent:public') && i18n.ts._visibility.public,
 		s.includes('agent:mentions:read') && t.receive, s.includes('agent:mentions:reply') && t.reply].filter(Boolean).join(' · ');
 }
 
@@ -210,6 +311,9 @@ function edit(id: string) {
 	};
 	profile.value = !!s?.scopes.includes('agent:profile') && allowed('agent:profile');
 	privateNote.value = allowed('agent:owner-note') && (!s || s.scopes.includes('agent:owner-note'));
+	botPost.value = !!s?.scopes.includes('agent:bot-post') && allowed('agent:bot-post');
+	botPublic.value = !!s?.scopes.includes('agent:bot-public') && allowed('agent:bot-public');
+	react.value = !!s?.scopes.includes('agent:react') && allowed('agent:react');
 	publish.value = !!s?.scopes.includes('agent:publish') && allowed('agent:publish');
 	publicPost.value = !!s?.scopes.includes('agent:public') && allowed('agent:public');
 	receive.value = !!s?.scopes.includes('agent:mentions:read') && allowed('agent:mentions:read') && allowed('agent:mentions:handle');
@@ -335,6 +439,12 @@ onMounted(async () => {
 		}
 	}
 	await changeAccount();
+	const bot = query.get('bot');
+	if (!grant && bot && !failed.value) {
+		const mine = data.value?.agents?.find(a => a.id === bot);
+		if (!mine || mine.state !== 'active') wrongBot.value = true;
+		else if (!mine.botUsername) setup(bot, [...new Set((query.get('ids') ?? '').split(',').filter(v => /^[a-zA-Z0-9_]{1,20}$/.test(v)))].slice(0, 3));
+	}
 	if (!grant && query.has('item') && !failed.value) await open('inbox', undefined, query.get('item')!);
 });
 
@@ -346,6 +456,15 @@ definePage(() => ({ title: t.title, icon: 'ti ti-robot' }));
 	max-width: 680px;
 	margin: auto;
 	overflow-wrap: anywhere;
+}
+.setup {
+	border-block: 1px solid var(--MI_THEME-divider);
+	padding-block: 16px;
+	line-height: 1.6;
+	scroll-margin-block: 72px;
+}
+.available {
+	color: var(--MI_THEME-success);
 }
 .card {
 	padding: var(--MI-margin, 16px);

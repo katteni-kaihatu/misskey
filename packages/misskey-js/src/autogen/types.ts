@@ -5100,6 +5100,8 @@ export type components = {
             isSilenced: boolean;
             /** @example false */
             isSuspended: boolean;
+            agentOwner?: string;
+            agentBots?: string[];
             /** @example Hi masters, I am Ai! */
             description: string | null;
             location: string | null;
@@ -5465,12 +5467,16 @@ export type components = {
                 id: string;
                 name: string;
                 icon: string;
+                botUsername?: string;
+                ownerId?: string;
                 avatar?: string;
             };
             agentTarget?: {
                 id: string;
                 name: string;
                 icon: string;
+                botUsername?: string;
+                ownerId?: string;
                 avatar?: string;
                 ownerUsername: string;
             };
@@ -35420,7 +35426,7 @@ export interface operations {
             content: {
                 'application/json': {
                     /** @enum {string} */
-                    action: 'status' | 'list' | 'allow' | 'deny' | 'update' | 'pause' | 'resume' | 'revoke' | 'inbox' | 'openDirect' | 'reply' | 'read' | 'delete' | 'pending' | 'accept' | 'reject' | 'suggest' | 'ask' | 'mute' | 'unmute';
+                    action: 'status' | 'list' | 'checkBot' | 'createBot' | 'allow' | 'deny' | 'update' | 'pause' | 'resume' | 'revoke' | 'inbox' | 'openDirect' | 'reply' | 'read' | 'delete' | 'pending' | 'accept' | 'reject' | 'suggest' | 'ask' | 'mute' | 'unmute';
                     /** Format: misskey:id */
                     id?: string;
                     /** Format: misskey:id */
@@ -35436,7 +35442,7 @@ export interface operations {
                         notify: boolean;
                         review: boolean;
                         thirdParty: boolean;
-                        scopes: ('agent:owner-note' | 'agent:publish' | 'agent:public' | 'agent:profile' | 'agent:mentions:read' | 'agent:mentions:handle' | 'agent:mentions:reply')[];
+                        scopes: ('agent:bot-post' | 'agent:bot-public' | 'agent:react' | 'agent:owner-note' | 'agent:publish' | 'agent:public' | 'agent:profile' | 'agent:mentions:read' | 'agent:mentions:handle' | 'agent:mentions:reply')[];
                     };
                 };
             };
@@ -35449,6 +35455,7 @@ export interface operations {
                 };
                 content: {
                     'application/json': {
+                        available?: boolean;
                         enabled?: boolean;
                         questions?: boolean;
                         legacyInbox?: boolean;
@@ -35477,6 +35484,7 @@ export interface operations {
                             name: string;
                             icon: string;
                             avatar?: string;
+                            botUsername?: string;
                             username?: string;
                             state?: string;
                             policy?: string;
@@ -35495,6 +35503,8 @@ export interface operations {
                         }[];
                         items?: {
                             id: string;
+                            actor?: string;
+                            username?: string;
                             noteId?: string;
                             text?: string;
                             createdAt: string;

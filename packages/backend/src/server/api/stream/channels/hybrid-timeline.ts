@@ -60,7 +60,7 @@ export class HybridTimelineChannel extends Channel {
 
 		if (this.withFiles && (note.fileIds == null || note.fileIds.length === 0)) return;
 
-		const ordinary = includesDefault(note) && (isMe || Object.hasOwn(this.following, note.userId) || ((note.user.host == null || note.gridspaceShared) && note.visibility === 'public'));
+		const ordinary = includesDefault(note) && (isMe || (note.visibility === 'specified' && note.agent?.ownerId === this.user!.id) || Object.hasOwn(this.following, note.userId) || ((note.user.host == null || note.gridspaceShared) && note.visibility === 'public'));
 		if (!ordinary && !await this.hasFollowedChannelPlacement(note)) return;
 
 		if (!this.isNoteVisibleForMe(note)) return;

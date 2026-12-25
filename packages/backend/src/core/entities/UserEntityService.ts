@@ -9,6 +9,8 @@ import _Ajv from 'ajv';
 import { ModuleRef } from '@nestjs/core';
 import { In } from 'typeorm';
 import { NotificationReadService } from '@/core/NotificationReadService.js';
+import { MiAgent } from '@/models/Agent.js';
+import { agentEnabled } from '@/core/agent-protocol.js';
 import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
 import type { Packed } from '@/misc/json-schema.js';
@@ -463,12 +465,18 @@ export class UserEntityService implements OnModuleInit {
 		const notificationsInfo = isMe && isDetailed ? await this.getNotificationsInfo(user.id) : null;
 
 		// TODO: 例えば avatarUrl: true など間違った型を設定しても型エラーにならないのをどうにかする(ジェネリクス使わない方法で実装するしかなさそう？)
+		const links = isDetailed && user.host === null && agentEnabled() ? await this.usersRepository.manager.createQueryBuilder(MiAgent, 'agent')
+			.innerJoin('agent.owner', 'owner').innerJoin('agent.bot', 'bot')
+			.select('owner.username', 'owner').addSelect('bot.username', 'bot')
+			.where('(agent.ownerId = :id OR agent.botUserId = :id)', { id: user.id })
+			.andWhere('owner.isDeleted = false AND bot.isDeleted = false AND owner.isSuspended = false AND bot.isSuspended = false')
+			.getRawMany<{ owner: string; bot: string }>() : [];
 		const packed = {
 			id: user.id,
 			name: user.name,
 			username: user.username,
 			host: user.host,
-			avatarUrl: (user.avatarId == null ? null : user.avatarUrl) ?? this.getIdenticonUrl(user),
+			avatarUrl: (user.avatarId == null && !(user.isBot && !user.host && user.avatarUrl?.startsWith(this.config.url + '/agent/avatars/' + user.id + '/')) ? null : user.avatarUrl) ?? this.getIdenticonUrl(user),
 			avatarBlurhash: (user.avatarId == null ? null : user.avatarBlurhash),
 			avatarDecorations: user.avatarDecorations.length > 0 ? this.avatarDecorationService.getAll().then(decorations => user.avatarDecorations.filter(ud => decorations.some(d => d.id === ud.id)).map(ud => ({
 				id: ud.id,
@@ -508,6 +516,8 @@ export class UserEntityService implements OnModuleInit {
 			) : undefined,
 
 			...(isDetailed ? {
+				agentOwner: user.isBot ? links[0]?.owner : undefined,
+				agentBots: !user.isBot && links.length ? links.map(l => l.bot) : undefined,
 				url: profile!.url,
 				uri: user.uri,
 				movedTo: user.movedToUri ? this.apPersonService.resolvePerson(user.movedToUri).then(user => user.id).catch(() => null) : null,

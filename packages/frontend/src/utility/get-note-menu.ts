@@ -367,7 +367,7 @@ export function getNoteMenu(props: {
 				action: () => { void os.apiWithDialog('i/agents', { action: 'mute', target: 'agent:' + agent.id }); },
 			}, {
 				icon: 'ti ti-volume-3', text: t.muteOwner,
-				action: () => { void os.apiWithDialog('i/agents', { action: 'mute', target: 'owner:' + appearNote.userId }); },
+				action: () => { void os.apiWithDialog('i/agents', { action: 'mute', target: 'owner:' + (agent.ownerId ?? appearNote.userId) }); },
 			}, { type: 'divider' });
 		}
 		const statePromise = misskeyApi('notes/state', {

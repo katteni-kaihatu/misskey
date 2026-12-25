@@ -157,8 +157,8 @@ export class NoteEntityService implements OnModuleInit {
 		return new Set(mutes.map(m => m.target));
 	}
 
-	private matchesAgentMute(n: { agent?: { id: string } | null; userId: string; visibility: string }, targets: Set<string>) {
-		return n.visibility !== 'specified' && n.agent && (targets.has('all') || targets.has('owner:' + n.userId) || targets.has('agent:' + n.agent.id));
+	private matchesAgentMute(n: { agent?: { id: string; ownerId?: string } | null; userId: string; visibility: string }, targets: Set<string>) {
+		return n.visibility !== 'specified' && n.agent && (targets.has('all') || targets.has('owner:' + (n.agent.ownerId ?? n.userId)) || targets.has('agent:' + n.agent.id));
 	}
 
 	@bindThis

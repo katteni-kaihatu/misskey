@@ -37,6 +37,8 @@ test.describe('AI connector', () => {
 		await page.getByText('AIが自分の名前と画像を設定する', { exact: true }).click();
 		const publish = process.env.MISSKEY_AGENT_PUBLISH === '1';
 		if (publish) {
+			await page.getByText('Bot自身の名義で投稿する', { exact: true }).click();
+			await page.getByText('Bot名義でリアクションする', { exact: true }).click();
 			await page.getByText('タイムラインに投稿する', { exact: true }).click();
 			await page.getByText('パブリック投稿も許可する', { exact: true }).click();
 		}
@@ -111,6 +113,22 @@ test.describe('AI connector', () => {
 				await expect(page.getByText('今日はどうだった？', { exact: true }).first()).toBeVisible();
 				await expect(page.locator('header').filter({ hasText: /→\s*Muse/ }).getByRole('link', { name: '@alice' }).first()).toBeVisible();
 			}
+			const headers = { Authorization: 'Bearer ' + token };
+			const proposal = await request.post('/agent/v1/proposeBotIds', {
+				headers, data: { username: 'alice', alternative: 'nebi_test' },
+			});
+			await page.goto((await proposal.json()).setupUrl);
+			await expect(page.getByText(/このIDは使えません/)).toBeVisible();
+			const create = page.getByRole('button', { name: 'このIDでBotを作成' });
+			await expect(create).toBeDisabled();
+			await page.getByRole('button', { name: '@nebi_test', exact: true }).click();
+			await expect(create).toBeEnabled();
+			await create.click();
+			await expect(page.getByText(/@nebi_test を作成しますか/)).toBeVisible();
+			await page.getByRole('button', { name: 'OK', exact: true }).last().click();
+			await expect(page.getByRole('link', { name: '@nebi_test', exact: true })).toBeVisible();
+			const linked = await request.post('/agent/v1/getConnection', { headers, data: {} });
+			expect((await linked.json()).botUsername).toBe('nebi_test');
 		}
 	});
 });

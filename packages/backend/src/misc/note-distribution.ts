@@ -109,7 +109,7 @@ export function noteListingCondition(list: NoteListing): [string, Record<string,
 
 	const followedChannel = `EXISTS (SELECT 1 FROM channel_following cf JOIN channel route ON route.id = cf."followeeId"
 		WHERE cf."followerId" = :routeViewer AND ${placed} AND ${unmuted})`;
-	const authors = [`note."userId" = :routeViewer`, `EXISTS (SELECT 1 FROM following f WHERE f."followerId" = :routeViewer AND f."followeeId" = note."userId")`];
+	const authors = [`note."userId" = :routeViewer`, `(note.visibility = 'specified' AND note.agent ->> 'ownerId' = :routeViewer)`, `EXISTS (SELECT 1 FROM following f WHERE f."followerId" = :routeViewer AND f."followeeId" = note."userId")`];
 	const params: Record<string, unknown> = { routeViewer: list.viewerId };
 	if (list.kind === 'relay-social') {
 		params.routeHosts = list.relayHosts;

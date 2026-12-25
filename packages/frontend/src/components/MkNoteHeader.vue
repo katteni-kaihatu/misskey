@@ -5,17 +5,20 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <header>
-	<div v-if="note.agent" :class="$style.agent">
-		<strong>{{ note.agent.name }}</strong>
+	<div v-if="note.agent && (!note.agent.ownerId || note.user.id === note.agent.ownerId)" :class="$style.agent">
+		<MkA v-if="note.agent.botUsername" :to="'/@' + note.agent.botUsername"><strong>{{ note.agent.name }}</strong></MkA>
+		<strong v-else>{{ note.agent.name }}</strong>
 		<span :class="$style.isBot">{{ i18n.ts._agentConnector.note }}</span>
 	</div>
 	<MkAgentTarget v-if="note.agentTarget" :target="note.agentTarget"/>
 	<div :class="[$style.root, { [$style.withMusic]: track && !prefer.r.musicStatusIconOnly.value }]">
 		<div v-if="mock" :class="$style.name">
-			<MkUserName :user="note.user"/>
+			<template v-if="note.agent?.ownerId && note.agent.ownerId !== note.user.id">{{ note.agent.name }}</template>
+			<MkUserName v-else :user="note.user"/>
 		</div>
 		<MkA v-else v-user-preview="userPreview ?? note.user.id" :class="$style.name" :to="userPage(note.user)" @keydown.tab.stop>
-			<MkUserName :user="note.user"/>
+			<template v-if="note.agent?.ownerId && note.agent.ownerId !== note.user.id">{{ note.agent.name }}</template>
+			<MkUserName v-else :user="note.user"/>
 		</MkA>
 		<div v-if="note.user.isBot" :class="$style.isBot">bot</div>
 		<MkNowPlaying v-if="track" :class="[$style.music, { [$style.musicIconOnly]: prefer.r.musicStatusIconOnly.value }]" :track="track" :iconOnly="prefer.r.musicStatusIconOnly.value"/>
