@@ -6,6 +6,8 @@
 import * as fs from 'node:fs';
 import { Inject, Injectable } from '@nestjs/common';
 import { format as dateFormat } from 'date-fns';
+import type { Config } from '@/config.js';
+import { deniedBotNotes } from '@/core/bot-note-privacy.js';
 import { DI } from '@/di-symbols.js';
 import type { MiNoteFavorite, NoteFavoritesRepository, PollsRepository, MiUser, UsersRepository } from '@/models/_.js';
 import type Logger from '@/logger.js';
@@ -27,6 +29,7 @@ export class ExportFavoritesProcessorService {
 	private logger: Logger;
 
 	constructor(
+		@Inject(DI.config) private config: Config,
 		@Inject(DI.usersRepository)
 		private usersRepository: UsersRepository,
 
@@ -107,7 +110,9 @@ export class ExportFavoritesProcessorService {
 
 				cursor = favorites.at(-1)?.id ?? null;
 
+				const denied = await deniedBotNotes(this.usersRepository.manager, this.config.host, user.id, favorites.map(item => item.note.id));
 				for (const favorite of favorites) {
+					if (denied.has(favorite.note.id)) continue;
 					const noteCreatedAt = this.idService.parse(favorite.note.id).date;
 					if (shouldHideNoteByTime(favorite.note.user.makeNotesHiddenBefore, noteCreatedAt)) {
 						continue;

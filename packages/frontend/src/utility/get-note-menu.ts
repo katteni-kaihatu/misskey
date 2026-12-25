@@ -355,6 +355,9 @@ export function getNoteMenu(props: {
 
 	if ($i) {
 		const agent = appearNote.agent;
+		if (agent || appearNote.user.isBot) {
+			menuItems.push({ type: 'link', icon: 'ti ti-lock', text: i18n.ts._botPrivacy.shortcut, to: '/settings/privacy?botPrivacy=1' });
+		}
 		if (agent && appearNote.visibility !== 'specified') {
 			const t = i18n.ts._agentConnector;
 			const label = { type: 'label' as const, text: t.title };

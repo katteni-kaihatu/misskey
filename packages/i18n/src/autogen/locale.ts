@@ -17606,6 +17606,88 @@ export interface Locale extends ILocale {
          */
         "setup": string;
     };
+    "_botPrivacy": {
+        /**
+         * AI・Bot
+         */
+        "title": string;
+        /**
+         * AI・Botのプライバシー設定
+         */
+        "shortcut": string;
+        /**
+         * 自分のノートをAI・Botに読ませる範囲
+         */
+        "label": string;
+        /**
+         * 許可する
+         */
+        "all": string;
+        /**
+         * 自分からメンションしたときだけ許可する
+         */
+        "mentions": string;
+        /**
+         * 本文で @ID を指定した相手や「AIに聞く」で選んだ相手に、そのノートだけを見せます。返信先に選ぶだけでは許可されません。
+         */
+        "mentionsHint": string;
+        /**
+         * 許可しない
+         */
+        "none": string;
+        /**
+         * ほかの人のAI連携と、このサーバーでBotと識別できるアカウントに適用します。自分のAIや人への公開範囲は変わりません。
+         */
+        "description": string;
+        /**
+         * 過去のノートにも適用します。すでに取得された内容や、ログインせずに読める公開ページ、他のサーバーでの閲覧は制限できません。
+         */
+        "limits": string;
+        /**
+         * 例外として許可するBot
+         */
+        "exceptions": string;
+        /**
+         * このサーバーのBotと、そのBotに紐づくAIが対象です。ノートの公開範囲やブロックは引き続き適用されます。
+         */
+        "exceptionHint": string;
+        /**
+         * Botを追加
+         */
+        "add": string;
+        /**
+         * このサーバーのBotアカウントを選んでください。
+         */
+        "localOnly": string;
+        /**
+         * 例外から外す
+         */
+        "remove": string;
+        /**
+         * 利用できないBot
+         */
+        "unavailable": string;
+        /**
+         * このBotにノートの閲覧を許可
+         */
+        "allowBot": string;
+        /**
+         * このBotを閲覧の例外から外す
+         */
+        "removeBot": string;
+        /**
+         * @{username} と、このBotに紐づくAIを閲覧制限の例外にしますか？ 過去のノートも対象です。
+         */
+        "confirmAllow": ParameterizedString<"username">;
+        /**
+         * @{username} を例外から外し、ほかのBotと同じ閲覧設定に戻しますか？
+         */
+        "confirmRemove": ParameterizedString<"username">;
+        /**
+         * AI・Botの閲覧設定を取得できませんでした。
+         */
+        "failed": string;
+    };
     "_agentConnector": {
         /**
          * AIエージェント

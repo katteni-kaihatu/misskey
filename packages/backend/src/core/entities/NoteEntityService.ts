@@ -21,6 +21,7 @@ import type { UsersRepository, NotesRepository, FollowingsRepository, PollsRepos
 import { bindThis } from '@/decorators.js';
 import { DebounceLoader } from '@/misc/loader.js';
 import { IdService } from '@/core/IdService.js';
+import { deniedBotNotes } from '@/core/bot-note-privacy.js';
 import { MiAgentMute } from '@/models/Agent.js';
 import { shouldHideNoteByTime } from '@/misc/should-hide-note-by-time.js';
 import { isQuotePacked, isRenotePacked } from '@/misc/is-renote.js';
@@ -111,7 +112,7 @@ export class NoteEntityService implements OnModuleInit {
 		@Inject(DI.channelsRepository)
 		private channelsRepository: ChannelsRepository,
 
-		@Inject(DI.config) config: Config,
+		@Inject(DI.config) private config: Config,
 
 		//private userEntityService: UserEntityService,
 		//private driveFileEntityService: DriveFileEntityService,
@@ -343,6 +344,12 @@ export class NoteEntityService implements OnModuleInit {
 
 	@bindThis
 	public async isVisibleForMe(note: MiNote, meId: MiUser['id'] | null): Promise<boolean> {
+		if (meId && meId !== note.userId && (await this.cacheService.findUserById(meId)).isBot &&
+			(await deniedBotNotes(this.notesRepository.manager, this.config.host, meId, [note.id])).size) return false;
+		return this.visibleToAudience(note, meId);
+	}
+
+	private async visibleToAudience(note: MiNote, meId: string | null): Promise<boolean> {
 		// This code must always be synchronized with the checks in QueryService.generateVisibilityQuery.
 		// visibility が specified かつ自分が指定されていなかったら非表示
 		if (note.visibility === 'specified') {
@@ -780,9 +787,12 @@ export class NoteEntityService implements OnModuleInit {
 			},
 		});
 
+		const denied = meId && (await this.cacheService.findUserById(meId)).isBot
+			? await deniedBotNotes(this.notesRepository.manager, this.config.host, meId, noteIds)
+			: null;
 		const notes: MiNote[] = [];
 		for (const note of fetched) {
-			if (await this.isVisibleForMe(note, meId)) {
+			if (!denied?.has(note.id) && await this.visibleToAudience(note, meId)) {
 				notes.push(note);
 			}
 		}

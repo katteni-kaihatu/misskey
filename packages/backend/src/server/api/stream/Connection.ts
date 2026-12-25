@@ -7,6 +7,9 @@ import * as WebSocket from 'ws';
 import promiseLimit from 'promise-limit';
 import { ContextIdFactory, ModuleRef, REQUEST } from '@nestjs/core';
 import { Inject, Injectable, Scope } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import type { Config } from '@/config.js';
+import { deniedBotNotes, filterBotPayload } from '@/core/bot-note-privacy.js';
 import { DI } from '@/di-symbols.js';
 import { isJsonObject } from '@/misc/json-value.js';
 import type { JsonObject, JsonValue } from '@/misc/json-value.js';
@@ -19,7 +22,7 @@ import { CacheService } from '@/core/CacheService.js';
 import { bindThis } from '@/decorators.js';
 import { NotificationService } from '@/core/NotificationService.js';
 import type { MiAccessToken } from '@/models/AccessToken.js';
-import type { MiUser } from '@/models/User.js';
+import { MiUser } from '@/models/User.js';
 import { MainChannel } from '@/server/api/stream/channels/main.js';
 import { HomeTimelineChannel } from '@/server/api/stream/channels/home-timeline.js';
 import { GridspaceTimelineChannel } from '@/server/api/stream/channels/gridspace-timeline.js';
@@ -64,6 +67,8 @@ export default class Connection {
 	public token?: MiAccessToken;
 	private wsConnection: WebSocket.WebSocket;
 	private messageQueue = promiseLimit<void>(1);
+	private botQueue = promiseLimit<void>(1);
+	private pendingBotEvents = 0;
 	public subscriber: StreamEventEmitter;
 	private channels: Map<string, Channel> = new Map();
 	private subscribingNotes: Map<string, number> = new Map();
@@ -85,6 +90,8 @@ export default class Connection {
 		private channelMutingService: ChannelMutingService,
 		@Inject(DI.meta)
 		private meta: MiMeta,
+		@Inject(DI.db) private db: DataSource,
+		@Inject(DI.config) private config: Config,
 		@Inject(REQUEST)
 		request: ConnectionRequest,
 	) {
@@ -138,6 +145,7 @@ export default class Connection {
 		this.subscriber = subscriber;
 
 		this.wsConnection = wsConnection;
+		if (this.user) this.subscriber.on('internal', this.onUserUpdated);
 		this.wsConnection.on('message', data => this.messageQueue(() => this.onWsConnectionMessage(data)));
 
 		this.subscriber.on('broadcast', data => {
@@ -174,6 +182,18 @@ export default class Connection {
 			case 'channel': this.onChannelMessageRequested(body); break;
 			case 'ch': this.onChannelMessageRequested(body); break; // alias
 		}
+	}
+
+	@bindThis
+	private onUserUpdated(data: GlobalEvents['internal']['payload']) {
+		if (data.type !== 'localUserUpdated' || !this.user || data.body.id !== this.user.id) return;
+		// Do not trust the connection-time account type after a profile change.
+		const previous = this.user;
+		this.user = new MiUser({ ...previous, isBot: true });
+		const pending = this.user;
+		void this.db.manager.findOneByOrFail(MiUser, { id: previous.id }).then(updated => {
+			if (this.user === pending) this.user = updated;
+		}).catch(() => this.wsConnection.terminate());
 	}
 
 	@bindThis
@@ -253,6 +273,7 @@ export default class Connection {
 		// TODO: ugcVisibilityForVisitor が local の場合の扱いを NoteEntityService.shouldHideNote と揃える
 		if (this.user == null && this.meta.ugcVisibilityForVisitor === 'none') return;
 
+		if (this.user?.isBot && (await deniedBotNotes(this.db.manager, this.config.host, this.user.id, [data.body.id])).size) return;
 		this.sendMessageToWs('noteUpdated', {
 			id: data.body.id,
 			type: data.type,
@@ -290,6 +311,16 @@ export default class Connection {
 	 */
 	@bindThis
 	public sendMessageToWs(type: string, payload: JsonObject) {
+		if (!this.user?.isBot) return this.writeMessage(type, payload);
+		const id = this.user.id;
+		if (++this.pendingBotEvents > 256) return this.wsConnection.terminate();
+		void this.botQueue(async () => {
+			const visible = await filterBotPayload(this.db.manager, this.config.host, id, payload);
+			if (visible !== undefined && this.wsConnection.readyState === this.wsConnection.OPEN) this.writeMessage(type, visible as JsonObject);
+		}).catch(() => this.wsConnection.terminate()).finally(() => { this.pendingBotEvents--; });
+	}
+
+	private writeMessage(type: string, payload: JsonObject) {
 		const message = JSON.stringify({
 			type: type,
 			body: payload,
@@ -430,6 +461,7 @@ export default class Connection {
 	 */
 	@bindThis
 	public dispose() {
+		this.subscriber?.off('internal', this.onUserUpdated);
 		if (this.fetchIntervalId) clearInterval(this.fetchIntervalId);
 
 		for (const c of this.channels.values()) {

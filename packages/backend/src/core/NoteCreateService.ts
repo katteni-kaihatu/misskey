@@ -400,7 +400,7 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 				},
 			});
 
-			if (renote == null) {
+			if (renote == null || (user.isBot && !await this.noteEntityService.isVisibleForMe(renote, user.id))) {
 				throw new IdentifiableError('53983c56-e163-45a6-942f-4ddc485d4290', 'No such renote target');
 			} else if (isRenote(renote) && !isQuote(renote)) {
 				throw new IdentifiableError('bde24c37-121f-4e7d-980d-cec52f599f02', 'Cannot renote pure renote');
@@ -1077,7 +1077,7 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 			return;
 		}
 		if (!data.gridspaceHistorical && !data.agentPost && !user.isBot && !user.host && mentionedUsers.length) {
-			void queueBotMentions(this.db.manager, note).catch(() => console.warn('Agent mention delivery failed'));
+			void queueBotMentions(this.db.manager, note, this.config.host).catch(() => console.warn('Agent mention delivery failed'));
 		}
 		if (data.gridspaceHistorical) {
 			// Historical reads populate storage and ordered timelines, never new-post notifications or activity charts.

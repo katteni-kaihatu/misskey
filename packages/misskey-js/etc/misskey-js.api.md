@@ -2400,6 +2400,8 @@ declare namespace entities {
         IAppsResponse,
         IAuthorizedAppsRequest,
         IAuthorizedAppsResponse,
+        IBotPrivacyRequest,
+        IBotPrivacyResponse,
         IChangePasswordRequest,
         IClaimAchievementRequest,
         IDeleteAccountRequest,
@@ -3383,6 +3385,12 @@ type IAuthorizedAppsRequest = operations['i___authorized-apps']['requestBody']['
 
 // @public (undocumented)
 type IAuthorizedAppsResponse = operations['i___authorized-apps']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type IBotPrivacyRequest = operations['i___bot-privacy']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type IBotPrivacyResponse = operations['i___bot-privacy']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type IChangePasswordRequest = operations['i___change-password']['requestBody']['content']['application/json'];

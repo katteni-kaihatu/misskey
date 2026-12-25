@@ -168,4 +168,42 @@ test.describe('AI connector', () => {
 			await expect(page.getByText('AI代理投稿', { exact: true })).not.toBeVisible();
 		}
 	});
+
+	test('manage Bot readership from privacy, a profile and a note on mobile', async ({ page, request }) => {
+		await resetState();
+		await registerUser('admin', 'pass', true);
+		const alice = await registerUser('alice', 'alice1234');
+		const bot = await registerUser('robot', 'robot1234');
+		const profile = await request.post('/api/i/update', { data: { i: bot.token, isBot: true } });
+		expect((await profile.json()).isBot).toBe(true);
+		const created = await request.post('/api/notes/create', { data: { i: bot.token, text: 'Bot profile test' } });
+		const { createdNote } = await created.json();
+		await signIn(page, 'alice', 'alice1234');
+		await closeUserSetupDialog(page);
+		await page.setViewportSize({ width: 390, height: 844 });
+		const privacy = async () => (await request.post('/api/i/bot-privacy', { data: { i: alice.token } })).json();
+		const shortcut = page.getByText('AI・Botのプライバシー設定', { exact: true });
+		const mentions = page.locator('input[name="botPrivacy"][value="mentions"]');
+		await page.goto(BASE_URL + '/settings/agents');
+		await shortcut.click();
+		await expect(page.locator('input[name="botPrivacy"][value="all"]')).toBeChecked();
+		await expect(mentions).toBeInViewport();
+		await mentions.check();
+		await expect.poll(async () => (await privacy()).mode).toBe('mentions');
+		await expect(page.getByRole('button', { name: 'Botを追加' })).toBeVisible();
+		await page.goto(BASE_URL + '/@robot');
+		await page.locator('button.menu .ti-dots').first().click();
+		await page.getByText('このBotにノートの閲覧を許可', { exact: true }).click();
+		await page.getByRole('button', { name: 'OK', exact: true }).last().click();
+		await expect.poll(async () => (await privacy()).allowed.map((u: { username: string }) => u.username)).toEqual(['robot']);
+		await page.goto(BASE_URL + '/notes/' + createdNote.id);
+		await page.locator('article button .ti-dots').first().click();
+		await shortcut.click();
+		await expect(mentions).toBeChecked();
+		await expect(page.getByRole('link', { name: /@robot/ }).first()).toBeVisible();
+		await page.getByRole('button', { name: '例外から外す' }).click();
+		await expect.poll(async () => (await privacy()).allowed).toEqual([]);
+		await page.locator('input[name="botPrivacy"][value="none"]').check();
+		await expect.poll(async () => (await privacy()).mode).toBe('none');
+	});
 });

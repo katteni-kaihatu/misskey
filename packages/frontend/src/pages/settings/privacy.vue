@@ -98,11 +98,46 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</MkSwitch>
 		</SearchMarker>
 
-		<SearchMarker :keywords="['crawle', 'ai']">
-			<MkSwitch v-model="preventAiLearning" @update:modelValue="save()">
-				<template #label><SearchLabel>{{ i18n.ts.preventAiLearning }}</SearchLabel></template>
-				<template #caption><SearchText>{{ i18n.ts.preventAiLearningDescription }}</SearchText></template>
-			</MkSwitch>
+		<SearchMarker :keywords="['AI', 'Bot', 'MCP', 'agent', 'エージェント', 'オプトアウト']">
+			<FormSection>
+				<template #label><SearchLabel>{{ i18n.ts._botPrivacy.title }}</SearchLabel></template>
+				<div ref="botSection" class="_gaps_m" :class="$style.botSection">
+					<template v-if="policy">
+						<fieldset :key="botRevision" class="_gaps_s" :class="$style.botModes" :disabled="botBusy">
+							<legend><SearchText>{{ i18n.ts._botPrivacy.label }}</SearchText></legend>
+							<div class="_caption"><SearchText>{{ i18n.ts._botPrivacy.description }}</SearchText></div>
+							<label v-for="mode in botModes" :key="mode" :class="$style.botOption">
+								<input type="radio" name="botPrivacy" :value="mode" :checked="policy.mode === mode" @change="changeBot({ mode })">
+								<span>{{ botText[mode] }}<span v-if="mode === 'mentions'" class="_caption">{{ botText.mentionsHint }}</span></span>
+							</label>
+						</fieldset>
+						<FormSlot v-if="policy.mode !== 'all' || policy.allowed.length">
+							<template #label>{{ botText.exceptions }}</template>
+							<div class="_gaps_s">
+								<div class="_caption">{{ botText.exceptionHint }}</div>
+								<div v-for="bot in policy.allowed" :key="bot.id" :class="$style.botRow">
+									<MkA v-if="bot.username" :to="'/@' + bot.username"><i class="ti ti-robot"></i> {{ bot.name }} @{{ bot.username }}</MkA>
+									<span v-else>{{ botText.unavailable }}</span>
+									<MkButton small :disabled="botBusy" @click="changeBot({ removeId: bot.id })">{{ botText.remove }}</MkButton>
+								</div>
+								<MkButton v-if="policy.mode !== 'all'" :disabled="botBusy" @click="chooseBot"><i class="ti ti-plus"></i> {{ botText.add }}</MkButton>
+							</div>
+						</FormSlot>
+						<div class="_caption"><SearchText>{{ i18n.ts._botPrivacy.limits }}</SearchText></div>
+					</template>
+					<MkLoading v-else-if="botBusy"/>
+					<template v-else>
+						<MkInfo warn>{{ botText.failed }}</MkInfo>
+						<MkButton @click="changeBot({})">{{ i18n.ts.retry }}</MkButton>
+					</template>
+					<SearchMarker :keywords="['crawle', 'ai']">
+						<MkSwitch v-model="preventAiLearning" @update:modelValue="save()">
+							<template #label><SearchLabel>{{ i18n.ts.preventAiLearning }}</SearchLabel></template>
+							<template #caption><SearchText>{{ i18n.ts.preventAiLearningDescription }}</SearchText></template>
+						</MkSwitch>
+					</SearchMarker>
+				</div>
+			</FormSection>
 		</SearchMarker>
 
 		<SearchMarker :keywords="['explore']">
@@ -252,7 +287,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { ref, computed, watch, onBeforeUnmount } from 'vue';
+import type { Endpoints } from 'misskey-js';
+import MkButton from '@/components/MkButton.vue';
+import { ref, computed, watch, onBeforeUnmount, onMounted, nextTick } from 'vue';
 import type { MkSelectItem } from '@/components/MkSelect.vue';
 import type { FollowApprovalPeriodUnit } from '@/utility/follow-approval.js';
 import MkSwitch from '@/components/MkSwitch.vue';
@@ -274,6 +311,45 @@ import MkInfo from '@/components/MkInfo.vue';
 import MkFeatureBanner from '@/components/MkFeatureBanner.vue';
 
 const $i = ensureSignin();
+const botText = i18n.ts._botPrivacy;
+const botSection = ref<HTMLElement>();
+const botModes = ['all', 'mentions', 'none'] as const;
+type BotPolicy = Endpoints['i/bot-privacy']['res'];
+const policy = ref<BotPolicy>();
+const botBusy = ref(false);
+const botRevision = ref(0);
+
+async function changeBot(update: Endpoints['i/bot-privacy']['req']) {
+	if (botBusy.value) return;
+	botBusy.value = true;
+	try {
+		const writing = Object.keys(update).length > 0;
+		policy.value = await (writing ? os.apiWithDialog('i/bot-privacy', update) : misskeyApi('i/bot-privacy', {}));
+	} catch {
+		// Restore native radio state after an unsuccessful save.
+		botRevision.value++;
+	} finally {
+		botBusy.value = false;
+	}
+}
+
+async function chooseBot() {
+	const bot = await os.selectUser({ includeSelf: false, localOnly: true });
+	if (!bot.isBot || bot.host != null) {
+		await os.alert({ type: 'info', text: botText.localOnly });
+		return;
+	}
+	if ((await os.confirm({ type: 'question', text: i18n.tsx._botPrivacy.confirmAllow({ username: bot.username }) })).canceled) return;
+	await changeBot({ allowId: bot.id });
+}
+
+onMounted(async () => {
+	await changeBot({});
+	if (new URLSearchParams(window.location.search).has('botPrivacy')) {
+		await nextTick();
+		botSection.value?.scrollIntoView({ block: 'start' });
+	}
+});
 
 const isLocked = ref($i.isLocked);
 const autoAcceptFollowed = ref($i.autoAcceptFollowed);
@@ -538,3 +614,50 @@ definePage(() => ({
 	icon: 'ti ti-lock-open',
 }));
 </script>
+
+<style lang="scss" module>
+.botSection {
+	scroll-margin-top: 6em;
+}
+
+.botModes {
+	border: 0;
+	padding: 0;
+	margin: 0;
+	min-width: 0;
+
+	> legend {
+		padding: 0;
+		font-weight: bold;
+	}
+}
+
+.botOption {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+	padding: 10px 12px;
+	border-radius: var(--MI-radius);
+	background: var(--MI_THEME-panel);
+	cursor: pointer;
+
+	input {
+		margin: 0;
+		accent-color: var(--MI_THEME-accent);
+	}
+
+	span span {
+		display: block;
+		margin-top: .4em;
+	}
+}
+
+.botRow {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: .5em;
+	justify-content: space-between;
+	overflow-wrap: anywhere;
+}
+</style>

@@ -190,6 +190,10 @@ export class MiUserProfile {
 	})
 	public preventAiLearning: boolean;
 
+	// Only the account owner and the note visibility checks may read exceptions.
+	@Column('jsonb', { nullable: true, select: false })
+	public botNotePolicy: { mode: 'all' | 'mentions' | 'none'; allowed: string[] } | null;
+
 	@Column('boolean', {
 		default: false,
 	})

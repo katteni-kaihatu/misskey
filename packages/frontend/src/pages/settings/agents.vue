@@ -31,6 +31,7 @@
 				<MkButton primary @click="copy"><i class="ti ti-copy"></i> {{ t.add }}</MkButton>
 				<code>{{ endpoint }}</code>
 			</div>
+			<MkA to="/settings/privacy?botPrivacy=1" class="_link"><i class="ti ti-lock"></i> {{ i18n.ts._botPrivacy.shortcut }}</MkA>
 			<div :class="$style.row" role="group" :aria-label="t.title">
 				<MkButton v-for="tab in tabs" :key="tab.id" :primary="tab.id === section" @click="open(tab.id)">{{ tab.name }}</MkButton>
 			</div>

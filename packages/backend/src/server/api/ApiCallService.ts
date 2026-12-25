@@ -18,6 +18,7 @@ import { bindThis } from '@/decorators.js';
 import { RoleService } from '@/core/RoleService.js';
 import { TelemetryService } from '@/core/telemetry/TelemetryService.js';
 import type { Config } from '@/config.js';
+import { filterBotPayload } from '@/core/bot-note-privacy.js';
 import { ApiError } from './error.js';
 import { RateLimiterService } from './RateLimiterService.js';
 import { ApiLoggerService } from './ApiLoggerService.js';
@@ -558,8 +559,12 @@ export class ApiCallService implements OnApplicationShutdown {
 
 		// The API span starts in handleRequest/handleMultipartRequest so it also covers
 		// authentication, rate limiting, and parameter validation.
-		return await ep.exec(data, user, token, file, request.ip, request.headers)
+		const result = await ep.exec(data, user, token, file, request.ip, request.headers)
 			.catch((err: Error) => this.#onExecError(ep, data, err, user?.id));
+		if (!user?.isBot || result == null) return result;
+		const filtered = await filterBotPayload(this.userIpsRepository.manager, this.config.host, user.id, result);
+		if (filtered === undefined) throw new ApiError(accessDenied);
+		return filtered;
 	}
 
 	@bindThis

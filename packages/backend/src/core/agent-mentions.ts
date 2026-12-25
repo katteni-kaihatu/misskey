@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { deniedBotNotes } from './bot-note-privacy.js';
 import { In, type EntityManager } from 'typeorm';
 import { MiAgent, MiAgentMention } from '@/models/Agent.js';
 import { MiBlocking } from '@/models/Blocking.js';
@@ -34,7 +35,7 @@ export async function accepts(manager: EntityManager, agent: MiAgent, sender: Mi
 }
 
 // Queue references only. Recheck visibility, sender and consent before every read or reply.
-export async function queueBotMentions(manager: EntityManager, note: MiNote) {
+export async function queueBotMentions(manager: EntityManager, note: MiNote, host: string) {
 	if (!questionsEnabled() || note.userHost || note.channelId || note.includeDefault === false || !note.mentions.length ||
 		!['public', 'home'].includes(note.visibility) || note.agent || note.agentTarget) return;
 	const agents = await manager.findBy(MiAgent, { botUserId: In(note.mentions), state: 'active' });
@@ -45,6 +46,7 @@ export async function queueBotMentions(manager: EntityManager, note: MiNote) {
 		await manager.transaction(async tx => {
 			const agent = await tx.findOne(MiAgent, { where: { id: target.id, connection: target.connection }, lock: { mode: 'pessimistic_write' } });
 			if (!agent || !await accepts(tx, agent, sender)) return;
+			if ((await deniedBotNotes(tx, host, agent, [note.id])).size) return;
 			const eventId = agentWebhook(agent) ? randomKey() : null;
 			await tx.createQueryBuilder().insert().into(MiAgentMention).values({
 				agentId: agent.id, noteId: note.id, state: 'waiting', eventId, wakeAt: eventId ? new Date() : null,

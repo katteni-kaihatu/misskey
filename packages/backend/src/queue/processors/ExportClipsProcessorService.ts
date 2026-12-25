@@ -7,6 +7,8 @@ import * as fs from 'node:fs';
 import { Writable } from 'node:stream';
 import { Inject, Injectable } from '@nestjs/common';
 import { format as dateFormat } from 'date-fns';
+import type { Config } from '@/config.js';
+import { deniedBotNotes } from '@/core/bot-note-privacy.js';
 import { DI } from '@/di-symbols.js';
 import type { ClipNotesRepository, ClipsRepository, MiClip, MiClipNote, MiUser, PollsRepository, UsersRepository } from '@/models/_.js';
 import type Logger from '@/logger.js';
@@ -28,6 +30,7 @@ export class ExportClipsProcessorService {
 	private logger: Logger;
 
 	constructor(
+		@Inject(DI.config) private config: Config,
 		@Inject(DI.usersRepository)
 		private usersRepository: UsersRepository,
 
@@ -160,7 +163,9 @@ export class ExportClipsProcessorService {
 
 			cursor = clipNotes.at(-1)?.id ?? null;
 
+			const denied = await deniedBotNotes(this.usersRepository.manager, this.config.host, userId, clipNotes.map(item => item.note.id));
 			for (const clipNote of clipNotes) {
+				if (denied.has(clipNote.note.id)) continue;
 				const noteCreatedAt = this.idService.parse(clipNote.note.id).date;
 				if (shouldHideNoteByTime(clipNote.note.user.makeNotesHiddenBefore, noteCreatedAt)) {
 					continue;

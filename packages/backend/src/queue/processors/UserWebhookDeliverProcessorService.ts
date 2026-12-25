@@ -5,6 +5,7 @@
 
 import { Inject, Injectable } from '@nestjs/common';
 import * as Bull from 'bullmq';
+import { filterBotPayload } from '@/core/bot-note-privacy.js';
 import { DI } from '@/di-symbols.js';
 import type { WebhooksRepository } from '@/models/_.js';
 import type { Config } from '@/config.js';
@@ -37,6 +38,9 @@ export class UserWebhookDeliverProcessorService {
 		try {
 			this.logger.debug(`delivering ${job.data.webhookId}`);
 
+			// A queued delivery may predate a privacy change.
+			const content = await filterBotPayload(this.webhooksRepository.manager, this.config.host, job.data.userId, job.data.content);
+			if (content === undefined) return 'filtered';
 			const res = await this.httpRequestService.send(job.data.to, {
 				method: 'POST',
 				headers: {
@@ -53,7 +57,7 @@ export class UserWebhookDeliverProcessorService {
 					eventId: job.data.eventId,
 					createdAt: job.data.createdAt,
 					type: job.data.type,
-					body: job.data.content,
+					body: content,
 				}),
 			});
 

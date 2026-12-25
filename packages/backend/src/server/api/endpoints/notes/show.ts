@@ -66,6 +66,10 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				throw err;
 			});
 
+			if (me?.isBot && !await this.noteEntityService.isVisibleForMe(note, me.id)) {
+				throw new ApiError(meta.errors.noSuchNote);
+			}
+
 			if (note.user!.requireSigninToViewContents && me == null) {
 				throw new ApiError(meta.errors.contentRestrictedByUser);
 			}

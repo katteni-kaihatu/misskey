@@ -22,6 +22,7 @@ import { SignupService } from './SignupService.js';
 import { ReactionService } from './ReactionService.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
 import { QueryService } from './QueryService.js';
+import { deniedBotNotes } from './bot-note-privacy.js';
 import { readHomeTimeline } from './agent-home-timeline.js';
 import { RoleService } from './RoleService.js';
 import { IdService } from './IdService.js';
@@ -251,6 +252,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 				checkAgent(p.text && p.text.trim() && await accepts(manager, agent, me), 403);
 				const owner = agent.ownerId === me.id ? me : await this.enabledUser(manager, agent.ownerId);
 				checkAgent(owner, 403);
+				checkAgent(await this.canAsk(manager, agent, ownerId), 403);
 				post = { manager, target: { ...profile(agent), ownerUsername: owner.username } };
 				const note = await this.create(post, me, p.text, 'home', null);
 				checkAgent(note.visibility === 'home');
@@ -386,7 +388,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 			if (name === 'readHomeTimeline') {
 				checkAgent(permits(agent, 'agent:timeline:read'), 403);
 				checkAgent(!await this.limiter.limit({ key: 'agent/home', duration: 60000, max: 12 }, owner.id), 429, 'rate_limited');
-				return readHomeTimeline(manager, this.queryService, this.ids, owner, agent.id);
+				return readHomeTimeline(manager, this.queryService, this.ids, owner, agent, this.config.host);
 			}
 			if (name === 'listOwnerReplies') {
 				checkAgent(permits(agent, 'agent:owner-note'), 403);
@@ -446,6 +448,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 				const target = await manager.findOne(MiNote, { where: { id: input.id }, relations: { user: true } });
 				checkAgent(target?.user && !target.user.host && !target.user.isSuspended && !target.user.isDeleted && !target.channelId &&
 					(target.visibility === 'public' || target.visibility === 'home') && !await blocked(manager, agent, target.userId), 404);
+				checkAgent(!(await deniedBotNotes(manager, this.config.host, agent, [target.id])).size, 404);
 				try {
 					await this.reactions.create(bot, target, input.reaction);
 				} catch (err) {
@@ -634,7 +637,16 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 		} else if (!agent.botUserId || !note.mentions.includes(agent.botUserId) || !['public', 'home'].includes(note.visibility)) return null;
 		const createdAt = this.ids.parse(note.id).date;
 		if (shouldHideNoteByTime(note.user.makeNotesHiddenBefore, createdAt) || shouldHideNoteByTime(note.user.makeNotesFollowersOnlyBefore, createdAt)) return null;
+		if ((await deniedBotNotes(manager, this.config.host, agent, [note.id])).size) return null;
 		return await accepts(manager, agent, note.user) ? note : null;
+	}
+
+	private async canAsk(manager: EntityManager, agent: MiAgent, senderId: string) {
+		if (agent.ownerId === senderId) return true;
+		const sender = await manager.createQueryBuilder(MiUserProfile, 'p').select(['p.userId', 'p.botNotePolicy'])
+			.where('p.userId = :senderId', { senderId }).getOneOrFail();
+		const policy = sender.botNotePolicy;
+		return policy?.mode !== 'none' || (agent.botUserId != null && policy.allowed.includes(agent.botUserId));
 	}
 
 	private async suggest(me: MiUser, p: AgentAction) {
@@ -644,7 +656,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 		if (owner) {
 			const target = owner.isBot ? { botUserId: owner.id } : { ownerId: owner.id };
 			for (const agent of await db.findBy(MiAgent, { ...target, state: 'active' })) {
-				if (await accepts(db, agent, me)) agents.push({ ...profile(agent), username: owner.username, policy: agent.policy });
+				if (await accepts(db, agent, me) && await this.canAsk(db, agent, me.id)) agents.push({ ...profile(agent), username: owner.username, policy: agent.policy });
 			}
 		}
 		return { agents };

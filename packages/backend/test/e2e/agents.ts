@@ -8,7 +8,7 @@ process.env.NODE_ENV = 'test';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { api, port, sendEnvUpdateRequest, signup } from '../utils.js';
+import { api, port, post, sendEnvUpdateRequest, signup, waitFire } from '../utils.js';
 import { digest, museRedirect, randomKey } from '@/core/agent-protocol.js';
 import type { Endpoints } from 'misskey-js';
 
@@ -489,4 +489,82 @@ describe('agent connector', () => {
 		await manage(owner, { action: 'revoke', id: agent.id });
 		expect((await call(token, 'readHomeTimeline')).status).toBe(401);
 	});
+
+	test('the author controls home reads, queued mentions and reactions, including existing notes', async () => {
+		const author = await signup();
+		const { agent, token } = await connect({
+			...settings, name: 'Privacy', thirdParty: true, review: false,
+			scopes: ['agent:timeline:read', 'agent:mentions:read', 'agent:mentions:handle', 'agent:mentions:reply', 'agent:react'],
+		}, custom);
+		const username = 'reader_' + agent.id.slice(-8);
+		await manage(owner, { action: 'createBot', id: agent.id, username });
+		const bot = (await api('users/show', { username }, owner)).body;
+		await call(token, 'setMentionPolicy', { requestId: 'all', policy: 'public' });
+		await api('following/create', { userId: author.id }, owner);
+		const read = async () => (await call(token, 'readHomeTimeline')).data.notes.map(n => n.id);
+		const ordinary = await post(author, { text: 'earlier post' });
+		expect(await read()).toContain(ordinary.id);
+		expect((await api('i/bot-privacy', { mode: 'mentions' }, author)).body).toEqual({ mode: 'mentions', allowed: [] });
+		expect((await api('i/bot-privacy', { allowId: owner.id }, author)).status).toBe(400);
+		const human = await post(author, { text: '@' + owner.username + ' hi' });
+		const direct = await post(author, { text: '@' + username + ' hello' });
+		const ids = await read();
+		expect(ids).toContain(direct.id);
+		expect(ids).not.toContain(human.id);
+		expect(ids).not.toContain(ordinary.id);
+		await expect.poll(async () => (await call(token, 'listMentions')).data.questions.map(n => n.id)).toContain(direct.id);
+		await api('i/bot-privacy', { mode: 'none' }, author);
+		expect((await call(token, 'listMentions')).data.questions).toEqual([]);
+		expect((await call(token, 'react', { requestId: 'blocked', id: ordinary.id, reaction: '👍' })).status).toBe(404);
+		expect((await call(token, 'replyToMention', { requestId: 'reply', id: direct.id, text: 'no' })).status).not.toBe(200);
+		await api('i/bot-privacy', { allowId: bot.id }, author);
+		expect(await read()).toContain(ordinary.id);
+		await api('i/bot-privacy', { removeId: bot.id }, author);
+		await api('i/bot-privacy', { mode: 'none' }, owner);
+		const own = await post(owner, { text: 'my own note' });
+		const final = await read();
+		expect(final).not.toContain(ordinary.id);
+		expect(final).toContain(own.id);
+		await api('i/bot-privacy', { mode: 'all' }, owner);
+	});
+
+	test('regular Bot accounts need an explicit body mention, even for embedded notes and streams', async () => {
+		const bot = await signup();
+		const author = await signup();
+		const person = await signup();
+		expect((await api('i/update', { isBot: true }, bot)).body.isBot).toBe(true);
+		expect((await api('i/bot-privacy', {}, author)).body).toEqual({ mode: 'all', allowed: [] });
+		const hidden = await post(author, { text: 'restricted post' });
+		const show = (id: string, user = bot) => api('notes/show', { noteId: id }, user);
+		expect((await show(hidden.id)).status).toBe(200);
+		const original = await post(bot, { text: 'question' });
+		await api('i/bot-privacy', { mode: 'mentions' }, author);
+		const reply = await post(author, { text: 'implicit reply', replyId: original.id });
+		const cw = await post(author, { text: 'cw body', cw: '@' + bot.username });
+		const quote = await post(person, { text: 'quotation', renoteId: hidden.id });
+		const allowed = await post(author, { text: '@' + bot.username + ' hello' });
+		expect((await show(allowed.id)).status).toBe(200);
+		expect((await show(hidden.id, person)).body.text).toBe(hidden.text);
+		for (const note of [hidden, cw, reply]) expect((await show(note.id)).status).toBe(400);
+		const quoted = await show(quote.id);
+		expect(quoted.body.text).toBe('quotation');
+		expect(JSON.stringify(quoted.body)).not.toContain(hidden.text);
+		const timeline = (await api('users/notes', { userId: author.id }, bot)).body;
+		expect(timeline.map(n => n.id)).toEqual([allowed.id]);
+		expect((await api('notes/reactions/create', { noteId: hidden.id, reaction: '👍' }, bot)).status).not.toBe(204);
+		expect((await api('notes/create', { replyId: hidden.id, text: 'no' }, bot)).status).not.toBe(200);
+		expect((await api('notes/create', { renoteId: hidden.id }, bot)).status).not.toBe(200);
+		expect(await waitFire(bot, 'localTimeline', () => post(author, { text: 'not for bot' }), msg => msg.body?.text === 'not for bot')).toBe(false);
+		expect(await waitFire(bot, 'localTimeline', () => post(author, { text: '@' + bot.username + ' for bot' }), msg => msg.body?.text?.endsWith(' for bot'))).toBe(true);
+		await api('i/bot-privacy', { mode: 'none' }, author);
+		expect((await show(allowed.id)).status).toBe(400);
+		const result = (await api('i/bot-privacy', { allowId: bot.id }, author)).body;
+		expect(result.allowed[0].id).toBe(bot.id);
+		expect((await show(hidden.id)).status).toBe(200);
+		const restricted = await post(author, { visibility: 'followers', text: 'followers' });
+		expect((await show(restricted.id)).status).not.toBe(200);
+		await api('i/bot-privacy', { removeId: bot.id }, author);
+		expect((await show(hidden.id)).status).toBe(400);
+		expect((await api('users/show', { userId: author.id }, person)).body).not.toHaveProperty('botNotePolicy');
+	}, 30000);
 });

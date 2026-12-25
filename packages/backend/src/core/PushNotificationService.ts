@@ -6,6 +6,7 @@
 import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
 import push from 'web-push';
 import * as Redis from 'ioredis';
+import { filterBotPayload } from '@/core/bot-note-privacy.js';
 import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
 import type { Packed } from '@/misc/json-schema.js';
@@ -100,6 +101,8 @@ export class PushNotificationService implements OnApplicationShutdown {
 			this.meta.swPrivateKey);
 
 		const subscriptions = await this.subscriptionsCache.fetch(userId);
+		if (subscriptions.length && body && 'note' in body && body.note &&
+			await filterBotPayload(this.swSubscriptionsRepository.manager, this.config.host, userId, body.note) === undefined) return;
 
 		for (const subscription of subscriptions) {
 			if ([

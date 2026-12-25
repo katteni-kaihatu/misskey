@@ -389,6 +389,24 @@ export function getUserMenu(user: Misskey.entities.UserDetailed, router: Router 
 			},
 		});
 
+		if (user.isBot && user.host == null) {
+			menuItems.push(misskeyApi('i/bot-privacy', {}).then(policy => {
+				const allowed = policy.allowed.some(bot => bot.id === user.id);
+				if (!allowed && policy.mode === 'all') {
+					return { type: 'link' as const, icon: 'ti ti-lock', text: i18n.ts._botPrivacy.shortcut, to: '/settings/privacy?botPrivacy=1' };
+				}
+				const label = allowed ? i18n.ts._botPrivacy.removeBot : i18n.ts._botPrivacy.allowBot;
+				return {
+					icon: 'ti ti-robot', text: label,
+					action: async () => {
+						const message = allowed ? i18n.tsx._botPrivacy.confirmRemove : i18n.tsx._botPrivacy.confirmAllow;
+						if ((await os.confirm({ type: 'question', title: label, text: message({ username: user.username }) })).canceled) return;
+						await os.apiWithDialog('i/bot-privacy', allowed ? { removeId: user.id } : { allowId: user.id });
+					},
+				};
+			}).catch(() => null));
+		}
+
 		if ($i.policies.chatAvailability === 'available' && user.canChat && user.host == null) {
 			menuItems.push({
 				type: 'link',
