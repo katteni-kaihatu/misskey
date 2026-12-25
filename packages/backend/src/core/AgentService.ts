@@ -26,9 +26,10 @@ import { IdService } from './IdService.js';
 import { NoteCreateService, type AgentPost } from './NoteCreateService.js';
 import { NotificationService } from './NotificationService.js';
 import { HttpRequestService } from './HttpRequestService.js';
-import { AgentAuthService, agentIcons, invalidateAgent, validateName, validateSettings } from './AgentAuthService.js';
+import { AgentAuthService, agentIcons, invalidateAgent, validateName, validateSettings, visibleAgentSettings } from './AgentAuthService.js';
+import { describeConnection } from './agent-onboarding.js';
 import { agentAvatar, agentImages, type AgentImageInput } from './agent-avatar.js';
-import { agentClients, agentEnabled, agentScopes, agentWebhook, agentWakeRequest, checkAgent, connectionInfo, digest, questionsEnabled, randomKey, type AgentScope } from './agent-protocol.js';
+import { agentClients, agentEnabled, agentScopes, agentWebhook, agentWakeRequest, checkAgent, digest, questionsEnabled, randomKey, type AgentScope } from './agent-protocol.js';
 
 const profile = (a: MiAgent): AgentProfile => ({ id: a.id, ...(a.bot ? { botUsername: a.bot.username, ownerId: a.ownerId } : {}), name: a.settings.name, icon: a.settings.icon, ...(a.settings.avatar ? { avatar: a.settings.avatar } : {}) });
 const registered = (a: MiAgent) => agentClients().find(c => c.id === a.clientId && c.redirect === a.redirect);
@@ -195,7 +196,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 				legacyInbox: !review && await db.existsBy(MiAgentOperation, { agentId: In(agents.map(a => a.id)), status: 'saved', noteId: IsNull() }),
 				review, icons: agentIcons, muteLabels, scopes: agentScopes(), mutes: mutes.map(m => m.target),
 				agents: agents.filter(a => !review || (a.clientId === review.client.id && a.redirect === review.client.redirect)).map(a => ({
-					...profile(a), settings: a.settings, state: a.state === 'active' && !active(a) ? 'expired' : a.state,
+					...profile(a), settings: visibleAgentSettings(a.settings), state: a.state === 'active' && !active(a) ? 'expired' : a.state,
 					lastUsedAt: a.lastUsedAt?.toISOString(), expiresAt: a.expiresAt.toISOString(), client: registered(a)?.name ?? a.clientId,
 					policy: a.policy,
 				})),
@@ -304,7 +305,7 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 					await invalidateAgent(manager, agent);
 					agent.policy = 'owner';
 				}
-				agent.settings = s;
+				agent.settings = { ...s, pendingWelcome: agent.settings.pendingWelcome };
 				await this.auth.syncBot(manager, agent);
 			} else if (p.action === 'resume') {
 				checkAgent(agent.state === 'paused');
@@ -366,18 +367,14 @@ export class AgentService implements OnModuleInit, OnApplicationShutdown {
 			const owner = await this.enabledUser(manager, agent.ownerId);
 			checkAgent(owner && active(agent) && initial.connection === agent.connection && initial.tokenDigest === agent.tokenDigest, 401);
 			checkAgent(!owner.movedToUri && (!agent.botUserId || (agent.bot && !agent.bot.isSuspended && !agent.bot.isDeleted && !agent.bot.movedToUri)), 403);
-			await manager.update(MiAgent, agent.id, { lastUsedAt: new Date() });
+			await manager.update(MiAgent, agent.id, {
+				lastUsedAt: new Date(),
+				...(name === 'getConnection' && agent.settings.pendingWelcome ? { settings: visibleAgentSettings(agent.settings) } : {}),
+			});
 			if (name === 'proposeBotIds') return this.propose(agent, input);
-			if (name === 'getConnection') return {
-				botUsername: agent.bot?.username, ownerUsername: owner.username,
-				canAttachImages: !!agent.bot && permits(agent, 'agent:images'),
-				actors: {
-					...(agent.bot && permits(agent, 'agent:bot-post') ? { bot: permits(agent, 'agent:bot-public') ? ['home', 'followers', 'public'] : ['home', 'followers'] } : {}),
-					...(permits(agent, 'agent:publish') ? { owner: permits(agent, 'agent:public') ? ['home', 'followers', 'public'] : ['home', 'followers'] } : {}),
-				},
-				agentId: agent.id, hasAvatar: !!agent.settings.avatar, icon: agent.settings.icon,
-				...connectionInfo(agent.settings.name, agent.settings.scopes.filter(s => permits(agent, s)), agent.settings.review),
-			};
+			if (name === 'getConnection') {
+				return describeConnection(agent, owner.username, agent.settings.scopes.filter(s => permits(agent, s)), !!registered(agent)?.isolated, this.config.url);
+			}
 			if (name === 'getOperation') {
 				const op = await manager.findOneBy(MiAgentOperation, { id: input.id, connection: agent.connection });
 				checkAgent(op && permits(agent, op.scope), 404);

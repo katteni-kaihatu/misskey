@@ -34,7 +34,7 @@ async function call(token: string, name: string, args: Record<string, unknown> =
 		method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
 		body: JSON.stringify(args),
 	});
-	return { status: res.status, data: await res.json() as { status: string; id: string; questions: { id: string }[]; replies: { id: string; text: string }[]; noteId: string } };
+	return { status: res.status, data: await res.json() as { onboarding: { offerNow: boolean; topics: { id: string }[] }; status: string; id: string; questions: { id: string }[]; replies: { id: string; text: string }[]; noteId: string } };
 }
 
 async function begin(s = settings, redirect = museRedirect, id?: string) {
@@ -87,9 +87,21 @@ describe('agent connector', () => {
 			method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
 			body: JSON.stringify({ id: 1, jsonrpc: '2.0', method, params }),
 		})).json() as Promise<{ result: { serverInfo: { name: string }; tools: { name: string }[]; structuredContent: { connected: boolean } } }>;
-		expect((await message('initialize')).result.serverInfo.name).toBe('gridspace');
+		expect((await message('initialize')).result).toMatchObject({
+			serverInfo: { name: 'gridspace' }, instructions: expect.stringContaining('getConnection'),
+		});
 		expect((await message('tools/list')).result.tools.map((t: { name: string }) => t.name)).toEqual(['getConnection', 'proposeBotIds', 'sendOwnerNote', 'listOwnerReplies', 'getOperation']);
-		expect((await message('tools/call', { name: 'getConnection' })).result.structuredContent.connected).toBe(true);
+		expect((await message('tools/list')).result.tools[0]).toMatchObject({ name: 'getConnection', description: expect.stringContaining('onboarding') });
+		const first = (await message('tools/call', { name: 'getConnection' })).result;
+		expect(first.structuredContent).toMatchObject({
+			connected: true, notifyOwner: true, actors: {}, canAttachImages: false,
+			onboarding: { offerNow: true, reconnected: false, newlyGranted: [], topics: [{ id: 'direct', question: expect.stringContaining('？') }] },
+		});
+		expect(first.structuredContent).not.toHaveProperty('mentions');
+		expect(JSON.stringify(first)).not.toContain(token);
+		// A new transport session is not another OAuth approval.
+		await message('initialize');
+		expect((await message('tools/call', { name: 'getConnection' })).result.structuredContent).toMatchObject({ onboarding: { offerNow: false } });
 		expect((await exchange()).status).toBe(400);
 		expect((await call(token, 'getConnection')).status).toBe(401);
 	});
@@ -177,14 +189,21 @@ describe('agent connector', () => {
 	test('pause invalidates outstanding consent and reconnect rotates credentials', async () => {
 		const s = { ...settings, name: 'Reconnect' };
 		const { agent, token } = await connect(s);
+		expect((await call(token, 'listOwnerReplies')).status).toBe(200);
+		const listed = (await api('i/agents', { action: 'list' }, owner)).body.agents?.find(a => a.id === agent.id);
+		expect(listed?.settings).not.toHaveProperty('pendingWelcome');
+		const initial = await Promise.all([call(token, 'getConnection'), call(token, 'getConnection')]);
+		expect(initial.map(x => x.data.onboarding.offerNow).sort()).toEqual([false, true]);
 		const exchange = await begin(s, museRedirect, agent.id);
 		await manage(owner, { action: 'pause', id: agent.id });
 		expect((await exchange()).status).toBe(403);
 		expect((await call(token, 'getConnection')).status).toBe(401);
-		const replacement = await connect(s, museRedirect, agent.id);
+		const replacement = await connect({ ...s, scopes: ['agent:owner-note', 'agent:profile'] }, museRedirect, agent.id);
 		expect(replacement.agent.id).toBe(agent.id);
 		expect((await call(token, 'getConnection')).status).toBe(401);
-		expect((await call(replacement.token, 'getConnection')).status).toBe(200);
+		expect((await call(replacement.token, 'getConnection')).data).toMatchObject({
+			agentId: agent.id, onboarding: { offerNow: true, reconnected: true, newlyGranted: ['agent:profile'], topics: [{ id: 'profile' }, { id: 'direct' }] },
+		});
 	});
 
 	test('registration and alternate client discovery', async () => {
@@ -194,11 +213,14 @@ describe('agent connector', () => {
 		expect((await register(custom)).status).toBe(201);
 		expect((await register(museRedirect + '?other')).status).toBe(400);
 		const spec = await fetch(server + '/agent/openapi.json');
-		expect((await spec.text())).toContain('sendOwnerNote');
+		const apiSpec = await spec.text();
+		expect(apiSpec).toContain('sendOwnerNote');
+		expect(apiSpec).toContain('onboarding');
 	});
 
 	test('notifications can be disabled and consent cannot be escalated by editing', async () => {
 		const { token, agent } = await connect({ ...settings, name: 'Quiet', notify: false });
+		expect((await call(token, 'getConnection')).data).toMatchObject({ notifyOwner: false });
 		const saved = await call(token, 'sendOwnerNote', { requestId: 'silent', text: 'no alert' });
 		expect(saved.status).toBe(200);
 		expect(JSON.stringify((await api('i/notifications', {}, owner)).body)).not.toContain(saved.data.id);
@@ -257,6 +279,10 @@ describe('agent connector', () => {
 			...settings, name: 'NewBot', review: false,
 			scopes: ['agent:owner-note', 'agent:bot-post', 'agent:publish', 'agent:public', 'agent:react', 'agent:mentions:read', 'agent:mentions:handle', 'agent:mentions:reply'],
 		});
+		const setup = (await call(token, 'getConnection')).data;
+		expect(setup.onboarding.topics[0]).toMatchObject({ id: 'botId', guidance: expect.stringContaining('proposeBotIds') });
+		expect(setup).not.toHaveProperty('botUsername');
+		expect(setup.onboarding.topics.map(t => t.id)).not.toContain('reactions');
 		const username = 'bot_' + agent.id.slice(-10);
 		const proposal = await call(token, 'proposeBotIds', { username, alternative: owner.username });
 		expect(proposal.data).toMatchObject({ suggestions: [{ username, available: true }, { username: owner.username, available: false }] });
@@ -271,6 +297,10 @@ describe('agent connector', () => {
 		expect(bot).toMatchObject({ isBot: true, name: 'NewBot', agentOwner: owner.username });
 		expect((await api('users/show', { userId: owner.id }, owner)).body.agentBots).toContain(username);
 		expect((await call(token, 'getConnection')).data).toMatchObject({ botUsername: username, actors: { bot: ['home', 'followers'], owner: ['home', 'followers', 'public'] } });
+		const linked = (await call(token, 'getConnection')).data;
+		expect(linked).toMatchObject({ review: false, mentions: { canReply: true, canAcceptOthers: false, policy: 'owner', delivery: 'onCheck' } });
+		expect(linked.onboarding.topics.map(t => t.id)).toEqual(['identity', 'audience', 'mentions', 'direct', 'reactions', 'review']);
+		expect(linked.onboarding.offerNow).toBe(false);
 		const post = { requestId: 'p', text: 'bot note', visibility: 'home' };
 		expect((await call(token, 'createNote', post)).status).toBe(400);
 		expect((await call(token, 'createNote', { ...post, actor: 'bot', visibility: 'public' })).status).toBe(403);
@@ -325,6 +355,8 @@ describe('agent connector', () => {
 		await manage(owner, { action: 'createBot', username, id: agent.id });
 		const bot = (await api('users/show', { username }, owner)).body;
 		expect(await schema()).toMatchObject({ images: { maxItems: 4 } });
+		const guide = (await call(token, 'getConnection')).data.onboarding;
+		expect(guide.topics.map(t => t.id)).toEqual(['identity', 'audience', 'images', 'review']);
 		expect((await call(token, 'sendOwnerNote', post)).status).toBe(400);
 		for (const images of [[], [null], [{ src, fileId: 'foreign' }], [{ src, sensitive: 'no' }], Array(5).fill({ src }), [{ src: 'http://localhost' }], [{ src: 'data:image/png;base64,AAAA' }]]) {
 			expect((await call(token, 'createNote', { ...post, images })).status).toBe(400);
@@ -370,6 +402,10 @@ describe('agent connector', () => {
 		const ask = { action: 'ask', id: agent.id, text: 'Question?' } as const;
 		expect((await api('i/agents', ask, other)).status).not.toBe(200);
 		expect((await call(token, 'setMentionPolicy', { requestId: 'policy', policy: 'public' })).status).toBe(200);
+		const connection = (await call(token, 'getConnection')).data;
+		expect(connection).toMatchObject({ mentions: { policy: 'public', canAcceptOthers: true } });
+		expect(connection.onboarding.topics.map(t => t.id)).toContain('mentionPolicy');
+		expect(connection.onboarding.topics).toContainEqual(expect.objectContaining({ id: 'review', guidance: '呼びかけへの返信は承認待ちにならない。' }));
 		const { noteId } = await manage(other, ask);
 		const question = await api('notes/show', { noteId }, other);
 		expect(question.body.userId).toBe(other.id);

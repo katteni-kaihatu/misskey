@@ -17620,9 +17620,25 @@ export interface Locale extends ILocale {
          */
         "add": string;
         /**
-         * ぐりすぺのリモートMCPコネクターを追加して。接続先は {url} です。OAuthで連携して、まずは私だけにノートを送れるようにしたい。
+         * ぐりすぺのリモートMCPコネクターを追加して。接続先は {url} です。OAuthで連携して、まずは私だけにノートを送れるようにしたい。つながったら getConnection を呼んで、今できることを例を挙げて教えてね。onboarding を参考に、これからどう使うか一つずつ相談しよう。まだ投稿や設定変更はしないでね。
          */
         "prompt": ParameterizedString<"url">;
+        /**
+         * 許可したらAIとのチャットに戻りましょう。案内がなければ、@{owner} で設定の「AIエージェント」を開き、相談用の文をコピーしてチャットに貼り付けてください。
+         */
+        "afterConnect": ParameterizedString<"owner">;
+        /**
+         * 使い方を相談する文をコピー
+         */
+        "guide": string;
+        /**
+         * ぐりすぺでの使い方を一緒に決めよう。getConnection を呼んで、エージェントIDが {id} か確認してね。違う場合はそこで止めて教えて。合っていたら、今できることを身近な例で短く紹介して、onboarding からまだ決めていないことを一つ選んで私に提案してね。一問ずつ相談しよう。まだ投稿や設定変更はしないでね。
+         */
+        "guidePrompt": ParameterizedString<"id">;
+        /**
+         * コピーしました。AIとのチャットに貼り付けてください。
+         */
+        "guideCopied": string;
         /**
          * AIエージェントを追加
          */

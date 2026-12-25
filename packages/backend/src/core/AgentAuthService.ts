@@ -16,8 +16,14 @@ import { agentAvatar } from './agent-avatar.js';
 import { IdService } from './IdService.js';
 import { agentClients, agentEnabled, agentScopes, checkAgent, digest, randomKey, validateAgentRequest } from './agent-protocol.js';
 
+export function visibleAgentSettings(settings: MiAgent['settings']): AgentSettings {
+	const visible = { ...settings };
+	delete visible.pendingWelcome;
+	return visible;
+}
+
 function revision(agent: MiAgent) {
-	return digest(JSON.stringify([agent.connection, agent.botUserId, agent.state, agent.settings]));
+	return digest(JSON.stringify([agent.connection, agent.botUserId, agent.state, visibleAgentSettings(agent.settings)]));
 }
 
 const deadline = () => new Date(Date.now() + 300000);
@@ -146,7 +152,13 @@ export class AgentAuthService {
 			agent.connection = randomKey();
 			agent.clientId = client.id;
 			agent.redirect = client.redirect;
-			agent.settings = settings;
+			agent.settings = {
+				...settings,
+				pendingWelcome: {
+					reconnected: !!agentId,
+					added: agentId ? settings.scopes.filter(scope => !agent.settings.scopes.includes(scope)) : [],
+				},
+			};
 			agent.state = 'active';
 			agent.policy = 'owner';
 			agent.tokenDigest = digest(token);

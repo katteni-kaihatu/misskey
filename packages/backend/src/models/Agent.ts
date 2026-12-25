@@ -48,7 +48,10 @@ export class MiAgent {
 	public redirect: string;
 
 	@Column('jsonb')
-	public settings: AgentSettings;
+	public settings: AgentSettings & {
+		// Server-only, consumed once by getConnection under the agent row lock.
+		pendingWelcome?: { reconnected: boolean; added: AgentScope[] };
+	};
 
 	@Column('varchar', { default: 'owner' })
 	public policy: 'owner' | 'mutual' | 'public';

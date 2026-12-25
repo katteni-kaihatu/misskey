@@ -31,6 +31,7 @@ test.describe('AI connector', () => {
 		await page.route(redirect + '**', route => route.fulfill({ status: 200, body: 'Test callback' }));
 		await page.goto(BASE_URL + '/agent/authorize?' + params.toString());
 		await expect(page.getByText('自分だけにノートを送る', { exact: true })).toBeVisible();
+		await expect(page.getByText(/許可したらAIとのチャットに戻りましょう/)).toBeVisible();
 		await expect(page.getByText('@alice', { exact: true }).first()).toBeAttached();
 		await expect(page.getByText('提案された名前', { exact: true }).first()).toBeVisible();
 		await expect(page.locator('img[src^="data:image/webp;base64,"]').first()).toBeVisible();
@@ -58,6 +59,13 @@ test.describe('AI connector', () => {
 		});
 		expect(response.ok()).toBe(true);
 		const { access_token: token } = await response.json();
+		const intro = await request.post('/agent/mcp', {
+			headers: { Authorization: 'Bearer ' + token },
+			data: { jsonrpc: '2.0', id: 0, method: 'tools/call', params: { name: 'getConnection' } },
+		});
+		const { onboarding } = (await intro.json()).result.structuredContent;
+		expect(onboarding.offerNow).toBe(true);
+		expect(onboarding.topics[0].id).toBe(publish ? 'botId' : 'direct');
 		const change = await request.post('/agent/mcp', {
 			headers: { Authorization: 'Bearer ' + token },
 			data: { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'updateProfile', arguments: { requestId: 'rename', name: 'Muse' } } },
@@ -88,6 +96,7 @@ test.describe('AI connector', () => {
 		});
 		expect((await replies.json()).replies).toEqual([{ id: replyId, replyId: directId, text: '了解！' }]);
 		await page.goto(BASE_URL + '/settings/agents');
+		await expect(page.getByRole('button', { name: '使い方を相談する文をコピー' })).toBeVisible();
 		if (publish) {
 			const pending = await request.post('/agent/v1/createNote', {
 				headers: { Authorization: 'Bearer ' + token },

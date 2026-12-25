@@ -23,6 +23,7 @@
 				</select>
 			</label>
 			<MkInfo v-if="editing" warn>{{ t.replace }}</MkInfo>
+			<MkInfo v-if="account">{{ i18n.tsx._agentConnector.afterConnect({ owner: account.username }) }}</MkInfo>
 		</template>
 		<template v-else-if="!form">
 			<MkFeatureBanner icon="/fluent-emoji/1f916.png" color="var(--MI_THEME-accent)">{{ t.intro }}</MkFeatureBanner>
@@ -85,6 +86,7 @@
 					<div v-if="a.lastUsedAt">{{ t.used }} <MkTime :time="a.lastUsedAt"/></div>
 					<div v-if="a.expiresAt && a.state !== 'revoked'">{{ t.until }} <MkTime :time="a.expiresAt"/></div>
 					<div>{{ capabilities(a.settings?.scopes) }}</div>
+					<MkButton v-if="a.state === 'active'" @click="copyGuide(a.id)"><i class="ti ti-messages" aria-hidden="true"></i> {{ t.guide }}</MkButton>
 					<div v-if="a.state !== 'revoked'" :class="$style.row">
 						<MkButton @click="edit(a.id)">{{ i18n.ts.edit }}</MkButton>
 						<MkButton v-if="a.state === 'active'" @click="act({ action: 'pause', id: a.id }, t.pauseConfirm)">{{ t.pause }}</MkButton>
@@ -187,7 +189,6 @@ import { host } from '@@/js/config.js';
 import { getAccounts } from '@/accounts.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { canRevealFile, shouldHideFileByDefault } from '@/utility/sensitive-file.js';
-import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
 import * as os from '@/os.js';
 import { definePage } from '@/page.js';
 import MkButton from '@/components/MkButton.vue';
@@ -257,8 +258,7 @@ const wrongBot = ref(false);
 const availability = ref<'idle' | 'checking' | 'ok' | 'taken' | 'error'>('idle');
 
 function discuss(id: string) {
-	copyToClipboard(i18n.tsx._agentConnector.discussPrompt({ id }));
-	os.success();
+	return copyPrompt(i18n.tsx._agentConnector.discussPrompt({ id }), t.discuss);
 }
 
 function setup(id: string, ids: string[] = []) {
@@ -315,7 +315,20 @@ function capabilities(s: string[] = []) {
 }
 
 function copy() {
-	copyToClipboard(i18n.tsx._agentConnector.prompt({ url: endpoint }));
+	return copyPrompt(i18n.tsx._agentConnector.prompt({ url: endpoint }), t.add);
+}
+
+function copyGuide(id: string) {
+	return copyPrompt(i18n.tsx._agentConnector.guidePrompt({ id }), t.guide);
+}
+
+async function copyPrompt(text: string, title: string) {
+	try {
+		await navigator.clipboard.writeText(text);
+		os.toast(t.guideCopied);
+	} catch {
+		os.alert({ type: 'info', title, text });
+	}
 }
 
 function edit(id: string) {

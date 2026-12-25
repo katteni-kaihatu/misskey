@@ -8,6 +8,7 @@ import { RateLimiterService } from './api/RateLimiterService.js';
 import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
 import { AgentAuthService, agentIcons } from '@/core/AgentAuthService.js';
+import { connectionDescription, connectionInstructions } from '@/core/agent-onboarding.js';
 import { AgentService, operationScope } from '@/core/AgentService.js';
 import { maxAgentImages, maxImageSourceLength, type AgentImageInput } from '@/core/agent-avatar.js';
 import { AgentError, agentClients, agentEnabled, agentScopes, checkAgent } from '@/core/agent-protocol.js';
@@ -41,7 +42,7 @@ function validateImages(images: unknown): AgentImageInput[] {
 
 const personaFields = ['name?', 'avatar?', 'icon?'];
 const tools = [
-	['getConnection', 'Show this agent and granted permissions. No timeline or private history.'],
+	['getConnection', connectionDescription],
 	['proposeBotIds', 'Discuss a permanent Misskey @ID with your owner. Offer up to three short names, explain your choices, check availability here and iterate. Show the owner the returned setupUrl to confirm in Misskey. No reservation or creation. Never claim an ID was created until getConnection returns botUsername.', 'username', 'alternative?', 'another?'],
 	['react', 'React as your linked Bot only to a visible local public or home note. Use a Unicode emoji or local :emoji:.', 'requestId', 'id', 'reaction'],
 	['updateProfile', 'Change your own persona for future notes, never the owner account. Provide name, avatar or icon. An icon removes the photo. Never use private links.', 'requestId', ...personaFields],
@@ -141,7 +142,7 @@ export class AgentServerService {
 			scopes_supported: agentScopes(), response_types_supported: ['code'],
 		}));
 		fastify.get('/agent/openapi.json', async () => ({
-			openapi: '3.1.0', info: { title: 'Gridspace agent connector', version: '1.0.0' },
+			openapi: '3.1.0', info: { title: 'Gridspace agent connector', version: '1.1.0', description: connectionInstructions },
 			servers: [{ url: issuer + '/v1' }],
 			components: { securitySchemes: { agent: { type: 'oauth2', flows: { authorizationCode: {
 				authorizationUrl: issuer + '/authorize', tokenUrl: issuer + '/token',
@@ -200,7 +201,8 @@ export class AgentServerService {
 				const version = params?.protocolVersion;
 				return rpc({
 					protocolVersion: version && ['2025-03-26', '2025-06-18', '2025-11-25'].includes(version) ? version : '2025-11-25',
-					capabilities: { tools: {} }, serverInfo: { name: 'gridspace', version: '1.0.0' },
+					capabilities: { tools: {} }, serverInfo: { name: 'gridspace', version: '1.1.0' },
+					instructions: connectionInstructions,
 				});
 			}
 			if (method === 'ping') return rpc({});
