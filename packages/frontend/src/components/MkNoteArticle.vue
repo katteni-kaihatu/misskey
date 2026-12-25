@@ -6,7 +6,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
 <article :class="[$style.article, { [$style.compactTop]: compactTop, [$style.hoverOnly]: footerOnHover, [$style.dense]: dense }]" data-note-article>
 	<MkNoteChannel :channel="channel" :placements="placements" display="bar"/>
-	<MkAvatar :class="[$style.avatar, { [$style.sticky]: stickyAvatar }]" :user="user" :link="avatarLink" :preview="avatarPreview" :musicStatus="avatarPreview"/>
+	<MkAgentAvatar v-if="agent" :class="[$style.avatar, { [$style.sticky]: stickyAvatar }]" :agent="agent" :user="user" :mock="!avatarLink"/>
+	<MkAvatar v-else :class="[$style.avatar, { [$style.sticky]: stickyAvatar }]" :user="user" :link="avatarLink" :preview="avatarPreview" :musicStatus="avatarPreview"/>
 	<div :class="$style.main">
 		<slot name="header"/>
 		<div style="container-type: inline-size;"><slot/></div>
@@ -18,13 +19,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup lang="ts">
+import MkAgentAvatar from '@/components/MkAgentAvatar.vue';
 import type { entities } from 'misskey-js';
 import type { NotePlacement } from '@/utility/multi-note.js';
 import MkAvatar from '@/components/global/MkAvatar.vue';
 import MkNoteChannel from '@/components/MkNoteChannel.vue';
 
 withDefaults(defineProps<{
-	user: entities.UserLite;
+	user: entities.UserLite; agent?: entities.Note['agent'];
 	channel?: { id: string; name: string; color: string } | null;
 	placements?: readonly NotePlacement[] | null;
 	channelTo?: string;

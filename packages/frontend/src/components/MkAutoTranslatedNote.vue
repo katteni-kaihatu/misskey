@@ -52,7 +52,11 @@ const translated = computed(() => {
 	return normalize(value.text ?? props.note.text) !== normalize(props.note.text) ||
 		normalize(value.cw ?? props.note.cw) !== normalize(props.note.cw);
 });
-const displayText = computed(() => translated.value && !showOriginal.value ? result.value?.text ?? props.note.text : props.note.text);
+const displayText = computed(() => {
+	const value = translated.value && !showOriginal.value ? result.value?.text ?? props.note.text : props.note.text;
+	const prefix = props.note.agent && '[AI · ' + props.note.agent.name + '] ';
+	return prefix && value?.startsWith(prefix) ? value.slice(prefix.length) : value;
+});
 
 onMounted(() => {
 	observer = new IntersectionObserver(entries => { intersecting.value = entries.some(entry => entry.isIntersecting); });

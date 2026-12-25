@@ -1,0 +1,202 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+process.env.NODE_ENV = 'test';
+
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { api, port, sendEnvUpdateRequest, signup } from '../utils.js';
+import { digest, museRedirect, randomKey } from '@/core/agent-protocol.js';
+import type { Endpoints } from 'misskey-js';
+
+const server = 'http://127.0.0.1:' + port;
+type User = Awaited<ReturnType<typeof signup>>;
+type Request = Endpoints['i/agents']['req'];
+type SettingsScope = NonNullable<Request['settings']>['scopes'][number];
+const settings: NonNullable<Request['settings']> = {
+	name: 'Muse', icon: '🪐', review: true, notify: true, scopes: ['agent:owner-note'], thirdParty: false,
+};
+const flags = ['MISSKEY_AGENTS', 'MISSKEY_AGENT_PUBLISH', 'MISSKEY_AGENT_QUESTIONS'];
+const custom = 'https://assistant.example.org/callback';
+let owner: User;
+let other: User;
+
+async function manage(user: User, params: Request) {
+	const res = await api('i/agents', params, user);
+	expect(res.status, JSON.stringify(res.body)).toBe(200);
+	return res.body as unknown as { redirect: string; agents: { id: string; name: string }[]; items: { id: string; text: string }[]; noteId: string };
+}
+
+async function call(token: string, name: string, args: Record<string, unknown> = {}) {
+	const res = await fetch(server + '/agent/v1/' + name, {
+		method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+		body: JSON.stringify(args),
+	});
+	return { status: res.status, data: await res.json() as { status: string; id: string; questions: { id: string }[]; noteId?: string } };
+}
+
+async function begin(s = settings, redirect = museRedirect, id?: string) {
+	const state = randomKey();
+	const verifier = randomKey();
+	const client = { client_id: redirect === museRedirect ? 'muse' : 'custom', redirect_uri: redirect };
+	const res = await fetch(server + '/agent/authorize?' + new URLSearchParams({
+		...client, state, response_type: 'code', code_challenge_method: 'S256', code_challenge: digest(verifier),
+	}), { redirect: 'manual' });
+	expect(res.status).toBe(302);
+	const key = new URL(res.headers.get('location')!).searchParams.get('grant')!;
+	const { redirect: callback } = await manage(owner, { action: 'allow', id, key, settings: s });
+	const params = new URL(callback).searchParams;
+	expect(params.get('state')).toBe(state);
+	const exchange = (codeVerifier = verifier) => fetch(server + '/agent/token', {
+		method: 'POST', body: new URLSearchParams({ ...client, code: params.get('code')!, code_verifier: codeVerifier, grant_type: 'authorization_code' }),
+	});
+	return exchange;
+}
+
+async function connect(s = settings, redirect = museRedirect, id?: string) {
+	const exchange = await begin(s, redirect, id);
+	expect((await exchange(randomKey())).status).toBe(400);
+	const tokenResponse = await exchange();
+	expect(tokenResponse.status).toBe(200);
+	const { access_token: token } = await tokenResponse.json() as { access_token: string };
+	const agent = (await manage(owner, { action: 'list' })).agents.find(a => a.name === s.name)!;
+	return { agent, token: token as string, exchange };
+}
+
+describe('agent connector', () => {
+	beforeAll(async () => {
+		for (const key of [...flags, 'MISSKEY_AGENT_ISOLATED']) await sendEnvUpdateRequest({ key, value: '1' });
+		await sendEnvUpdateRequest({ key: 'MISSKEY_AGENT_CALLBACK', value: custom });
+		owner = await signup();
+		other = await signup();
+	});
+	afterAll(async () => {
+		for (const key of [...flags, 'MISSKEY_AGENT_ISOLATED', 'MISSKEY_AGENT_CALLBACK']) await sendEnvUpdateRequest({ key, value: '' });
+	});
+
+	test('discovery, allowlisted client, PKCE, code reuse and MCP tools', async () => {
+		const mcp = server + '/agent/mcp';
+		const challenge = await fetch(mcp);
+		expect(challenge.status).toBe(401);
+		expect(challenge.headers.get('www-authenticate')).toContain('oauth-protected-resource');
+		expect((await fetch(server + '/.well-known/oauth-authorization-server/agent')).status).toBe(200);
+		const { token, exchange } = await connect({ ...settings, name: 'OAuth test' });
+		const message = async (method: string, params = {}) => (await fetch(mcp, {
+			method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+			body: JSON.stringify({ id: 1, jsonrpc: '2.0', method, params }),
+		})).json() as Promise<{ result: { serverInfo: { name: string }; tools: { name: string }[]; structuredContent: { connected: boolean } } }>;
+		expect((await message('initialize')).result.serverInfo.name).toBe('gridspace');
+		expect((await message('tools/list')).result.tools.map((t: { name: string }) => t.name)).toEqual(['getConnection', 'sendOwnerNote', 'getOperation']);
+		expect((await message('tools/call', { name: 'getConnection' })).result.structuredContent.connected).toBe(true);
+		expect((await exchange()).status).toBe(400);
+		expect((await call(token, 'getConnection')).status).toBe(401);
+	});
+
+	test('private item, retry, notification, separation and revocation', async () => {
+		const { token, agent } = await connect();
+		const input = { text: 'private-only-test', requestId: 'p1' };
+		const send = () => call(token, 'sendOwnerNote', input);
+		const [a, b] = await Promise.all([send(), send()]);
+		expect(a.status).toBe(200);
+		expect(a.data).toEqual(b.data);
+		expect((await call(token, 'sendOwnerNote', { ...input, text: 'changed' })).status).toBe(409);
+		expect((await call(token, 'sendOwnerNote', { ...input, ownerId: other.id })).status).toBe(400);
+		expect((await call(token, 'createNote', { ...input, visibility: 'home' })).status).toBe(403);
+		expect((await api('i', {}, { token })).status).not.toBe(200);
+		expect((await manage(owner, { action: 'inbox' })).items.map(x => x.text)).toEqual([input.text]);
+		expect((await manage(other, { action: 'inbox', id: a.data.id })).items).toEqual([]);
+		const notifications = await api('i/notifications', {}, owner);
+		expect(JSON.stringify(notifications.body)).not.toContain(input.text);
+		expect(JSON.stringify(notifications.body)).toContain(a.data.id);
+		expect(JSON.stringify((await api('users/notes', { userId: owner.id }, owner)).body)).not.toContain(input.text);
+		await manage(owner, { action: 'revoke', id: agent.id });
+		expect((await send()).status).toBe(401);
+		await manage(owner, { action: 'delete', id: a.data.id });
+	});
+
+	test('pause invalidates outstanding consent and reconnect rotates credentials', async () => {
+		const s = { ...settings, name: 'Reconnect' };
+		const { agent, token } = await connect(s);
+		const exchange = await begin(s, museRedirect, agent.id);
+		await manage(owner, { action: 'pause', id: agent.id });
+		expect((await exchange()).status).toBe(403);
+		expect((await call(token, 'getConnection')).status).toBe(401);
+		const replacement = await connect(s, museRedirect, agent.id);
+		expect(replacement.agent.id).toBe(agent.id);
+		expect((await call(token, 'getConnection')).status).toBe(401);
+		expect((await call(replacement.token, 'getConnection')).status).toBe(200);
+	});
+
+	test('registration and alternate client discovery', async () => {
+		const register = (uri: string) => fetch(server + '/agent/register', {
+			method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ redirect_uris: [uri], token_endpoint_auth_method: 'none' }),
+		});
+		expect((await register(custom)).status).toBe(201);
+		expect((await register(museRedirect + '?other')).status).toBe(400);
+		const spec = await fetch(server + '/agent/openapi.json');
+		expect((await spec.text())).toContain('sendOwnerNote');
+	});
+
+	test('notifications can be disabled and consent cannot be escalated by editing', async () => {
+		const { token, agent } = await connect({ ...settings, name: 'Quiet', notify: false });
+		const saved = await call(token, 'sendOwnerNote', { requestId: 'silent', text: 'no alert' });
+		expect(saved.status).toBe(200);
+		expect(JSON.stringify((await api('i/notifications', {}, owner)).body)).not.toContain(saved.data.id);
+		const settingsUpdate = { ...settings, scopes: ['agent:publish'] as SettingsScope[] };
+		expect((await api('i/agents', { action: 'update', id: agent.id, settings: settingsUpdate }, owner)).status).not.toBe(200);
+		expect((await api('i/agents', { action: 'delete', id: saved.data.id }, other)).status).not.toBe(200);
+	});
+
+	test('review, follower delivery and independent mute', async () => {
+		const { token, agent } = await connect({ ...settings, name: 'Writer', scopes: ['agent:publish'] });
+		await api('following/create', { userId: owner.id }, other);
+		const input = { requestId: 'n1', text: 'post', visibility: 'home' };
+		const pending = await call(token, 'createNote', input);
+		expect(pending.status).toBe(202);
+		const { noteId } = await manage(owner, { action: 'accept', id: pending.data.id });
+		const show = await api('notes/show', { noteId }, other);
+		expect(show.body.agent?.id).toBe(agent.id);
+		expect(show.body.localOnly).toBe(true);
+		expect((await call(token, 'createNote', input)).data.noteId).toBe(noteId);
+		const timeline = async () => (await api('notes/timeline', {}, other)).body.map(n => n.id);
+		await expect.poll(timeline).toContain(noteId);
+		await manage(other, { action: 'mute', target: 'agent:' + agent.id });
+		expect(await timeline()).not.toContain(noteId);
+		await manage(other, { action: 'unmute', target: 'agent:' + agent.id });
+		expect(await timeline()).toContain(noteId);
+		for (const target of ['all', 'owner:' + owner.id]) {
+			await manage(other, { action: 'mute', target });
+			expect(await timeline()).not.toContain(noteId);
+			await manage(other, { action: 'unmute', target });
+		}
+		const next = await call(token, 'createNote', { ...input, requestId: 'n2' });
+		await manage(owner, { action: 'revoke', id: agent.id });
+		expect((await api('i/agents', { action: 'accept', id: next.data.id }, owner)).status).not.toBe(200);
+	});
+
+	test('public questions require both owner and agent consent', async () => {
+		const { token, agent } = await connect({
+			...settings, name: 'Helper', thirdParty: true, review: false,
+			scopes: ['agent:mentions:read', 'agent:mentions:handle', 'agent:mentions:reply'],
+		}, custom);
+		const ask = { action: 'ask', id: agent.id, text: 'Question?' } as const;
+		expect((await api('i/agents', ask, other)).status).not.toBe(200);
+		expect((await call(token, 'setMentionPolicy', { requestId: 'policy', policy: 'public' })).status).toBe(200);
+		const { noteId } = await manage(other, ask);
+		const question = await api('notes/show', { noteId }, other);
+		expect(question.body.userId).toBe(other.id);
+		expect(question.body.agentTarget).toMatchObject({ id: agent.id, ownerUsername: owner.username });
+		expect((await call(token, 'listMentions')).data.questions[0].id).toBe(noteId);
+		const reply = { requestId: 'r1', id: noteId, text: 'Response' };
+		expect((await call(token, 'replyToMention', reply)).data.status).toBe('published');
+		expect((await call(token, 'replyToMention', { ...reply, requestId: 'r2' })).status).not.toBe(200);
+		const deleted = await manage(other, ask);
+		await api('notes/delete', { noteId: deleted.noteId }, other);
+		expect((await call(token, 'listMentions')).data.questions).toEqual([]);
+		const blocked = await manage(other, ask);
+		await api('blocking/create', { userId: owner.id }, other);
+		expect((await call(token, 'replyToMention', { ...reply, requestId: 'r3', id: blocked.noteId })).status).not.toBe(200);
+		expect((await call(token, 'listMentions')).data.questions).toEqual([]);
+	});
+});

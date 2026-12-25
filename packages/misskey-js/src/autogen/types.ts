@@ -3106,6 +3106,16 @@ export type paths = {
          */
         post: operations['i___2fa___update-key'];
     };
+    '/i/agents': {
+        /**
+         * i/agents
+         * @description Manage owned AI agents, consent, private deliveries, publication reviews, questions and viewer mutes.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes*
+         */
+        post: operations['i___agents'];
+    };
     '/i/apps': {
         /**
          * i/apps
@@ -5451,6 +5461,17 @@ export type components = {
             isAuthorized?: boolean;
         };
         Note: {
+            agent?: {
+                id: string;
+                name: string;
+                icon: string;
+            };
+            agentTarget?: {
+                id: string;
+                name: string;
+                icon: string;
+                ownerUsername: string;
+            };
             /**
              * Format: id
              * @example xxxxxxxxxx
@@ -5814,6 +5835,7 @@ export type components = {
             createdAt: string;
             /** @enum {string} */
             type: 'app';
+            agentItemId?: string;
             body: string;
             header: string | null;
             icon: string | null;
@@ -35372,6 +35394,151 @@ export interface operations {
             };
             /** @description I'm Ai */
             418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    i___agents: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** @enum {string} */
+                    action: 'status' | 'list' | 'allow' | 'deny' | 'update' | 'pause' | 'resume' | 'revoke' | 'inbox' | 'read' | 'delete' | 'pending' | 'accept' | 'reject' | 'suggest' | 'ask' | 'mute' | 'unmute';
+                    /** Format: misskey:id */
+                    id?: string;
+                    /** Format: misskey:id */
+                    before?: string;
+                    key?: string;
+                    username?: string;
+                    target?: string;
+                    text?: string;
+                    settings?: {
+                        name: string;
+                        icon: string;
+                        notify: boolean;
+                        review: boolean;
+                        thirdParty: boolean;
+                        scopes: ('agent:owner-note' | 'agent:publish' | 'agent:mentions:read' | 'agent:mentions:handle' | 'agent:mentions:reply')[];
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        enabled?: boolean;
+                        questions?: boolean;
+                        muteLabels?: {
+                            target: string;
+                            name: string;
+                        }[];
+                        redirect?: string;
+                        noteId?: string;
+                        icons?: string[];
+                        scopes?: string[];
+                        mutes?: string[];
+                        review?: {
+                            client: {
+                                id: string;
+                                name: string;
+                                redirect: string;
+                                isolated: boolean;
+                            };
+                            scopes: string[];
+                        };
+                        agents?: {
+                            id: string;
+                            name: string;
+                            icon: string;
+                            username?: string;
+                            state?: string;
+                            policy?: string;
+                            expiresAt?: string;
+                            lastUsedAt?: string;
+                            client?: string;
+                            settings?: {
+                                name: string;
+                                icon: string;
+                                notify: boolean;
+                                review: boolean;
+                                thirdParty: boolean;
+                                scopes: string[];
+                            };
+                        }[];
+                        items?: {
+                            id: string;
+                            text?: string;
+                            createdAt: string;
+                            read: boolean;
+                            visibility?: string;
+                            mentionId?: string;
+                            recipient?: string;
+                            author?: {
+                                id: string;
+                                name: string;
+                                icon: string;
+                            };
+                        }[];
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

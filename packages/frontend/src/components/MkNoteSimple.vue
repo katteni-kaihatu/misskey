@@ -7,7 +7,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 <div v-if="!hideByPlugin && note?.isHidden" :class="$style.deleted">{{ i18n.ts.invisibleNote }}</div>
 <div v-else-if="!hideByPlugin && (note || $slots.default)" :class="$style.root" data-note-simple>
 	<slot name="avatar" :avatarClass="[$style.avatar, prefer.s.useStickyIcons ? $style.useSticky : null]">
-		<MkAvatar v-if="note" :class="[$style.avatar, prefer.s.useStickyIcons ? $style.useSticky : null]" :user="note.user" link preview musicStatus/>
+		<MkAgentAvatar v-if="note?.agent" :class="[$style.avatar, prefer.s.useStickyIcons ? $style.useSticky : null]" :agent="note.agent" :user="note.user"/>
+		<MkAvatar v-else-if="note" :class="[$style.avatar, prefer.s.useStickyIcons ? $style.useSticky : null]" :user="note.user" link preview musicStatus/>
 	</slot>
 	<div :class="$style.main">
 		<slot name="header" :headerClass="$style.header"><MkNoteHeader v-if="note" :class="$style.header" :note="note" :mini="true"/></slot>
@@ -32,6 +33,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
+import MkAgentAvatar from '@/components/MkAgentAvatar.vue';
 import { computed, ref } from 'vue';
 import * as Misskey from 'misskey-js';
 import MkNoteHeader from '@/components/MkNoteHeader.vue';

@@ -171,6 +171,10 @@ export const ROUTE_DEF = [{
 		name: 'connect',
 		component: page(() => import('@/pages/settings/connect.vue')),
 	}, {
+		path: '/agents',
+		name: 'connect',
+		component: page(() => import('@/pages/settings/agents.vue')),
+	}, {
 		path: '/apps',
 		name: 'connect',
 		component: page(() => import('@/pages/settings/apps.vue')),

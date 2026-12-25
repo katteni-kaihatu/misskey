@@ -26,7 +26,9 @@ describe('NoteCreateService', () => {
 	describe('is-renote', () => {
 		const base: MiNote = {
 			id: 'some-note-id',
-			replyId: null,
+			agent: null,
+		agentTarget: null,
+		replyId: null,
 			reply: null,
 			renoteId: null,
 			renote: null,

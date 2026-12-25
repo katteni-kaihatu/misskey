@@ -187,7 +187,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 					.orWhere(new Brackets(qb => {
 						qb // 返信だけど投稿者自身への返信
 							.where('note.replyId IS NOT NULL')
-							.andWhere('note.replyUserId = note.userId');
+							.andWhere('note.replyUserId = note.userId')
+							.andWhere('(note.agent IS NULL OR note.userId = :agentViewerId)', { agentViewerId: me?.id ?? null });
 					}));
 			}));
 		}

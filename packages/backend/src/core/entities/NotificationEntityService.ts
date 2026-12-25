@@ -92,6 +92,10 @@ export class NotificationEntityService implements OnModuleInit {
 		) : undefined;
 		// if the note has been deleted, don't show this notification
 		if (needsNote && !noteIfNeed) return null;
+		if (needsNote) {
+			const source = await noteIfNeed;
+			if (source?.agent && await this.noteEntityService.isAgentMuted([source], meId)) return null;
+		}
 
 		const needsUser = 'notifierId' in notification;
 		const userIfNeed = needsUser ? (
@@ -190,6 +194,7 @@ export class NotificationEntityService implements OnModuleInit {
 				fileId: notification.fileId,
 			} : {}),
 			...(notification.type === 'app' ? {
+				...(notification.agentItemId ? { agentItemId: notification.agentItemId } : {}),
 				body: notification.customBody,
 				header: notification.customHeader,
 				icon: notification.customIcon,

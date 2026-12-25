@@ -3,9 +3,26 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+const agentSchema = {
+	type: 'object', optional: true, nullable: false,
+	properties: {
+		id: { type: 'string', optional: false, nullable: false },
+		name: { type: 'string', optional: false, nullable: false },
+		icon: { type: 'string', optional: false, nullable: false },
+	},
+} as const;
+
 export const packedNoteSchema = {
 	type: 'object',
 	properties: {
+		agent: agentSchema,
+		agentTarget: {
+			...agentSchema,
+			properties: {
+				...agentSchema.properties,
+				ownerUsername: { type: 'string', optional: false, nullable: false },
+			},
+		},
 		id: {
 			type: 'string',
 			optional: false, nullable: false,

@@ -48,6 +48,7 @@ import { MiMuting } from '@/models/Muting.js';
 import { MiRenoteMuting } from '@/models/RenoteMuting.js';
 import { MiGridspacePlacement, MiGridspacePlacementTarget } from '@/models/GridspacePlacement.js';
 import { MiChannelPlacementPin, MiNoteChannelPlacement, MiNoteCreateReceipt, MiNoteCreateDispatch } from '@/models/NotePlacement.js';
+import { MiAgent, MiAgentGrant, MiAgentOperation, MiAgentMute, MiAgentMention } from '@/models/Agent.js';
 import { MiNote } from '@/models/Note.js';
 import { MiNoteFavorite } from '@/models/NoteFavorite.js';
 import { MiExtendedNoteReaction } from '@/models/ExtendedNoteReaction.js';
@@ -224,6 +225,11 @@ export const entities = [
 	MiMuting,
 	MiRenoteMuting,
 	MiBlocking,
+	MiAgent,
+	MiAgentGrant,
+	MiAgentOperation,
+	MiAgentMute,
+	MiAgentMention,
 	MiNote,
 	MiGridspacePlacement,
 	MiGridspacePlacementTarget,

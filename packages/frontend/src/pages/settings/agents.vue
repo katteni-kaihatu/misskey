@@ -1,0 +1,321 @@
+<!--
+ SPDX-FileCopyrightText: syuilo and misskey-project
+ SPDX-License-Identifier: AGPL-3.0-only
+-->
+
+<template>
+<div class="_gaps_m" :class="$style.root">
+	<MkInfo v-if="failed" warn>{{ t.unavailable }}</MkInfo>
+	<MkLoading v-else-if="!data"/>
+	<template v-else>
+		<template v-if="data.review">
+			<h2>{{ t.authorize }}</h2>
+			<div>{{ t.from }} · <strong>{{ data.review.client.name }}</strong></div>
+			<label>{{ t.account }}
+				<select v-model="selected" :class="$style.select" :disabled="busy" @change="changeAccount">
+					<option v-for="u in accounts" :key="u.id" :value="u.id">@{{ u.username }}</option>
+				</select>
+			</label>
+			<label v-if="data.agents?.length">{{ t.reconnect }}
+				<select v-model="editing" :class="$style.select" :disabled="busy" @change="edit(editing)">
+					<option value="">{{ t.newAgent }}</option>
+					<option v-for="a in data.agents" :key="a.id" :value="a.id">{{ a.icon }} {{ a.name }} · {{ a.id }}</option>
+				</select>
+			</label>
+			<MkInfo v-if="editing" warn>{{ t.replace }}</MkInfo>
+		</template>
+		<template v-else-if="!form">
+			<MkFeatureBanner icon="/fluent-emoji/1f916.png" color="var(--MI_THEME-accent)">{{ t.intro }}</MkFeatureBanner>
+			<div :class="$style.row">
+				<MkButton primary @click="copy"><i class="ti ti-copy"></i> {{ t.add }}</MkButton>
+				<code>{{ endpoint }}</code>
+			</div>
+			<div :class="$style.row" role="group" :aria-label="t.title">
+				<MkButton v-for="tab in tabs" :key="tab.id" :primary="tab.id === section" @click="open(tab.id)">{{ tab.name }}</MkButton>
+			</div>
+			<template v-if="section === 'list'">
+				<MkInfo v-if="!data.agents?.length">{{ i18n.ts.nothing }}</MkInfo>
+				<section v-for="a in data.agents" :key="a.id" class="_panel _gaps_s" :class="$style.card">
+					<div :class="$style.row">
+						<span :class="$style.icon">{{ a.icon }}</span>
+						<div><strong>{{ a.name }}</strong><div>{{ a.client }} · {{ status(a.state) }}</div></div>
+					</div>
+					<div v-if="a.lastUsedAt">{{ t.used }} <MkTime :time="a.lastUsedAt"/></div>
+					<div v-if="a.expiresAt && a.state !== 'revoked'">{{ t.until }} <MkTime :time="a.expiresAt"/></div>
+					<div>{{ capabilities(a.settings?.scopes) }}</div>
+					<div v-if="a.state !== 'revoked'" :class="$style.row">
+						<MkButton @click="edit(a.id)">{{ i18n.ts.edit }}</MkButton>
+						<MkButton v-if="a.state === 'active'" @click="act({ action: 'pause', id: a.id }, t.pauseConfirm)">{{ t.pause }}</MkButton>
+						<MkButton v-if="a.state === 'paused'" @click="act({ action: 'resume', id: a.id })">{{ t.resume }}</MkButton>
+						<MkButton danger @click="act({ action: 'revoke', id: a.id }, t.revokeConfirm)">{{ t.revoke }}</MkButton>
+					</div>
+				</section>
+				<FormSection>
+					<template #label>{{ t.mutes }}</template>
+					<MkSwitch :modelValue="data.mutes?.includes('all') ?? false" @update:modelValue="v => act({ action: v ? 'mute' : 'unmute', target: 'all' })">{{ t.muteAll }}</MkSwitch>
+					<div v-for="target in data.mutes?.filter(m => m !== 'all')" :key="target" :class="$style.row">
+						<span>{{ data.muteLabels?.find(m => m.target === target)?.name ?? target }}</span>
+						<MkButton @click="act({ action: 'unmute', target })">{{ i18n.ts.unmute }}</MkButton>
+					</div>
+				</FormSection>
+			</template>
+			<template v-else>
+				<MkInfo v-if="section === 'inbox'">{{ t.noPreview }}</MkInfo>
+				<MkInfo v-if="!items.length">{{ i18n.ts.nothing }}</MkInfo>
+				<article v-for="item in items" :key="item.id" class="_panel _gaps_s" :class="$style.card">
+					<div :class="$style.row">
+						<span :class="$style.icon">{{ item.author?.icon }}</span>
+						<strong>{{ item.author?.name }}</strong>
+						<MkTime :time="item.createdAt"/>
+						<span v-if="section === 'inbox'"><i class="ti ti-lock"></i> {{ t.inbox }}</span>
+						<span v-else>{{ item.visibility === 'followers' ? i18n.ts._visibility.followers : i18n.ts._visibility.home }}</span>
+					</div>
+					<MkA v-if="item.mentionId" :to="'/notes/' + item.mentionId">{{ t.question }} · {{ item.recipient ? '@' + item.recipient : item.mentionId }}</MkA>
+					<div :class="$style.body">{{ item.text }}</div>
+					<div v-if="section === 'inbox'" :class="$style.row">
+						<MkButton v-if="!item.read" @click="act({ action: 'read', id: item.id })">{{ t.read }}</MkButton>
+						<MkButton danger @click="act({ action: 'delete', id: item.id }, t.deleteConfirm)">{{ i18n.ts.delete }}</MkButton>
+					</div>
+					<div v-else :class="$style.row">
+						<MkButton primary @click="act({ action: 'accept', id: item.id })">{{ t.approve }}</MkButton>
+						<MkButton @click="act({ action: 'reject', id: item.id })">{{ i18n.ts.reject }}</MkButton>
+					</div>
+				</article>
+				<MkButton v-if="more" :disabled="busy" @click="open(section, items.at(-1)?.id)">{{ t.more }}</MkButton>
+			</template>
+		</template>
+		<section v-if="form" class="_panel _gaps_m" :class="$style.card">
+			<div :class="$style.row">
+				<span :class="$style.icon">{{ form.icon }}</span>
+				<div><strong>{{ form.name }}</strong> · {{ t.note }}<div>{{ t.owner }} @{{ account?.username }}</div></div>
+			</div>
+			<MkInput v-model="form.name" :maxlength="32"><template #label>{{ i18n.ts.name }}</template></MkInput>
+			<div :class="$style.row" role="group" :aria-label="t.icon">
+				<button v-for="icon in data.icons" :key="icon" class="_button" :class="$style.choice" :aria-pressed="form.icon === icon" @click="form.icon = icon">{{ icon }}</button>
+			</div>
+			<strong>{{ t.permissions }}</strong>
+			<MkInfo v-if="!grant">{{ t.scopeChange }}</MkInfo>
+			<MkSwitch v-if="allowed('agent:owner-note')" v-model="privateNote">{{ t.privateNote }}</MkSwitch>
+			<MkSwitch v-if="privateNote" v-model="form.notify">{{ t.notify }}<template #caption>{{ t.noPreview }}</template></MkSwitch>
+			<MkSwitch v-if="allowed('agent:publish')" v-model="publish">{{ t.publish }}<template #caption>{{ t.followers }}</template></MkSwitch>
+			<MkSwitch v-if="allowed('agent:mentions:read') && allowed('agent:mentions:handle')" v-model="receive">{{ t.receive }}</MkSwitch>
+			<MkSwitch v-if="receive && allowed('agent:mentions:reply')" v-model="reply">{{ t.reply }}</MkSwitch>
+			<MkSwitch v-if="receive && (data.review?.client.isolated || current?.settings?.thirdParty)" v-model="form.thirdParty">{{ t.thirdParty }}</MkSwitch>
+			<MkSwitch v-if="publish || (receive && reply)" v-model="form.review" :disabled="!grant && current?.settings?.review">{{ t.review }}</MkSwitch>
+			<div :class="$style.row">
+				<MkButton primary :disabled="busy || !scopes.length || !form.name.trim()" @click="save">{{ grant ? t.allow : i18n.ts.save }}</MkButton>
+				<MkButton :disabled="busy" @click="cancel">{{ grant ? i18n.ts.reject : i18n.ts.cancel }}</MkButton>
+			</div>
+		</section>
+	</template>
+</div>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, onMounted } from 'vue';
+import type { Endpoints } from 'misskey-js';
+import { i18n } from '@/i18n.js';
+import { $i } from '@/i.js';
+import { host } from '@@/js/config.js';
+import { getAccounts } from '@/accounts.js';
+import { misskeyApi } from '@/utility/misskey-api.js';
+import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
+import * as os from '@/os.js';
+import { definePage } from '@/page.js';
+import MkButton from '@/components/MkButton.vue';
+import MkSwitch from '@/components/MkSwitch.vue';
+import MkInput from '@/components/MkInput.vue';
+import MkInfo from '@/components/MkInfo.vue';
+import MkFeatureBanner from '@/components/MkFeatureBanner.vue';
+import FormSection from '@/components/form/section.vue';
+
+type Request = Endpoints['i/agents']['req'];
+type Settings = NonNullable<Request['settings']>;
+type Result = Endpoints['i/agents']['res'];
+type Section = 'list' | 'inbox' | 'pending';
+const t = i18n.ts._agentConnector;
+const tabs = [{ id: 'list', name: t.title }, { id: 'inbox', name: t.inbox }, { id: 'pending', name: t.pending }] as const;
+const query = new URLSearchParams(window.location.search);
+const grant = query.get('grant') ?? undefined;
+const endpoint = window.location.origin + '/agent/mcp';
+const accounts = ref<{ id: string; username: string; token: string }[]>([]);
+const selected = ref($i?.id);
+const account = computed(() => accounts.value.find(u => u.id === selected.value));
+const busy = ref(false);
+const failed = ref(false);
+const data = ref<Result>();
+const editing = ref('');
+const current = computed(() => data.value?.agents?.find(a => a.id === editing.value));
+const section = ref<Section>('list');
+const form = ref<Omit<Settings, 'scopes'>>();
+const privateNote = ref(false);
+const publish = ref(false);
+const receive = ref(false);
+const reply = ref(false);
+const items = ref<NonNullable<Result['items']>>([]);
+const more = ref(false);
+const scopes = computed(() => {
+	const list: Settings['scopes'] = [];
+	if (privateNote.value) list.push('agent:owner-note');
+	if (publish.value) list.push('agent:publish');
+	if (receive.value) {
+		list.push('agent:mentions:read', 'agent:mentions:handle');
+		if (reply.value) list.push('agent:mentions:reply');
+	}
+	return list;
+});
+
+function allowed(scope: string) {
+	return (data.value?.review?.scopes ?? current.value?.settings?.scopes ?? []).includes(scope);
+}
+
+function status(state?: string) {
+	if (state === 'active') return t.connected;
+	if (state === 'paused') return t.pause;
+	return state === 'expired' ? t.expired : t.revoked;
+}
+
+function capabilities(s: string[] = []) {
+	return [s.includes('agent:owner-note') && t.privateNote, s.includes('agent:publish') && t.publish,
+		s.includes('agent:mentions:read') && t.receive, s.includes('agent:mentions:reply') && t.reply].filter(Boolean).join(' · ');
+}
+
+function copy() {
+	copyToClipboard(i18n.tsx._agentConnector.prompt({ url: endpoint }));
+}
+
+function edit(id: string) {
+	editing.value = id;
+	const s = current.value?.settings;
+	form.value = {
+		icon: s?.icon ?? '🪐', name: s?.name ?? data.value?.review?.client.name ?? '',
+		review: s?.review ?? true, notify: s?.notify ?? true, thirdParty: s?.thirdParty ?? false,
+	};
+	privateNote.value = allowed('agent:owner-note') && (!s || s.scopes.includes('agent:owner-note'));
+	publish.value = !!s?.scopes.includes('agent:publish') && allowed('agent:publish');
+	receive.value = !!s?.scopes.includes('agent:mentions:read') && allowed('agent:mentions:read') && allowed('agent:mentions:handle');
+	reply.value = !!s?.scopes.includes('agent:mentions:reply') && allowed('agent:mentions:reply');
+}
+
+function request(params: Request) {
+	return misskeyApi('i/agents', params, account.value?.token);
+}
+
+async function open(next: Section, before?: string, id?: string) {
+	const result = await request({ action: next, before, id, key: grant });
+	if (next === 'list') data.value = result;
+	else {
+		items.value = [...(before ? items.value : []), ...result.items ?? []];
+		more.value = result.items?.length === 30;
+	}
+	section.value = next;
+}
+
+async function changeAccount() {
+	editing.value = '';
+	form.value = undefined;
+	items.value = [];
+	busy.value = true;
+	try {
+		await open('list');
+		if (grant && data.value?.review) edit('');
+	} catch {
+		failed.value = true;
+	} finally {
+		busy.value = false;
+	}
+}
+
+async function act(params: Request, confirm?: string) {
+	if (busy.value || (confirm && (await os.confirm({ type: 'warning', text: confirm })).canceled)) return;
+	busy.value = true;
+	try {
+		const result = await request(params);
+		if (result.redirect) {
+			window.location.assign(result.redirect);
+			return;
+		}
+		form.value = undefined;
+		await open(section.value);
+	} catch {
+		os.alert({ type: 'error', text: t.unavailable });
+	} finally {
+		busy.value = false;
+	}
+}
+
+function save() {
+	if (!form.value || !scopes.value.length) return;
+	void act({ action: grant ? 'allow' : 'update', id: editing.value || undefined, key: grant,
+		settings: { ...form.value, name: form.value.name.trim(), scopes: scopes.value, thirdParty: receive.value && form.value.thirdParty } });
+}
+
+function cancel() {
+	if (grant) void act({ action: 'deny', key: grant });
+	else form.value = undefined;
+}
+
+onMounted(async () => {
+	if (!$i || window.top !== window.self) {
+		failed.value = true;
+		return;
+	}
+	accounts.value = [$i];
+	if (grant) {
+		const available = await getAccounts().catch(() => []);
+		for (const a of available) {
+			if (a.host === host && a.id !== $i.id && a.token) accounts.value.push({ id: a.id, username: a.username, token: a.token });
+		}
+	}
+	await changeAccount();
+	if (!grant && query.has('item') && !failed.value) await open('inbox', undefined, query.get('item')!);
+});
+
+definePage(() => ({ title: t.title, icon: 'ti ti-robot' }));
+</script>
+
+<style module lang="scss">
+.root {
+	max-width: 680px;
+	margin: auto;
+	overflow-wrap: anywhere;
+}
+.card {
+	padding: var(--MI-margin, 16px);
+}
+.row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	align-items: center;
+}
+.select {
+	display: block;
+	box-sizing: border-box;
+	width: 100%;
+	margin-top: 6px;
+	padding: 10px;
+	border: 1px solid var(--MI_THEME-divider);
+	border-radius: 8px;
+	background: var(--MI_THEME-panel);
+	color: var(--MI_THEME-fg);
+}
+.icon {
+	font-size: 2em;
+}
+.choice {
+	border: 2px solid transparent;
+	border-radius: 100%;
+	font-size: 1.65em;
+	padding: 6px;
+
+	&[aria-pressed=true] {
+		border-color: var(--MI_THEME-accent);
+		background: var(--MI_THEME-accentedBg);
+	}
+}
+.body {
+	white-space: pre-wrap;
+	line-height: 1.7;
+}
+</style>

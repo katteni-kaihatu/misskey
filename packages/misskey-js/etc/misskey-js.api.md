@@ -2394,6 +2394,8 @@ declare namespace entities {
         I2faRemoveKeyRequest,
         I2faUnregisterRequest,
         I2faUpdateKeyRequest,
+        IAgentsRequest,
+        IAgentsResponse,
         IAppsRequest,
         IAppsResponse,
         IAuthorizedAppsRequest,
@@ -3363,6 +3365,12 @@ type I2faUnregisterRequest = operations['i___2fa___unregister']['requestBody']['
 
 // @public (undocumented)
 type I2faUpdateKeyRequest = operations['i___2fa___update-key']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type IAgentsRequest = operations['i___agents']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type IAgentsResponse = operations['i___agents']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type IAppsRequest = operations['i___apps']['requestBody']['content']['application/json'];

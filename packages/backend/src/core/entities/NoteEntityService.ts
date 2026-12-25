@@ -21,6 +21,7 @@ import type { UsersRepository, NotesRepository, FollowingsRepository, PollsRepos
 import { bindThis } from '@/decorators.js';
 import { DebounceLoader } from '@/misc/loader.js';
 import { IdService } from '@/core/IdService.js';
+import { MiAgentMute } from '@/models/Agent.js';
 import { shouldHideNoteByTime } from '@/misc/should-hide-note-by-time.js';
 import { isQuotePacked, isRenotePacked } from '@/misc/is-renote.js';
 import { ReactionsBufferingService } from '@/core/ReactionsBufferingService.js';
@@ -145,8 +146,24 @@ export class NoteEntityService implements OnModuleInit {
 		return packedNote.visibility;
 	}
 
+	public async isAgentMuted(notes: Packed<'Note'>[], meId: string | null): Promise<boolean> {
+		if (!meId || !notes.some(n => n.agent)) return false;
+		const targets = await this.getAgentMutes(meId);
+		return notes.some(n => this.matchesAgentMute(n, targets));
+	}
+
+	private async getAgentMutes(viewerId: string) {
+		const mutes = await this.notesRepository.manager.findBy(MiAgentMute, { viewerId });
+		return new Set(mutes.map(m => m.target));
+	}
+
+	private matchesAgentMute(n: { agent?: { id: string } | null; userId: string }, targets: Set<string>) {
+		return n.agent && (targets.has('all') || targets.has('owner:' + n.userId) || targets.has('agent:' + n.agent.id));
+	}
+
 	@bindThis
-	public async shouldHideNote(packedNote: Packed<'Note'>, meId: MiUser['id'] | null): Promise<boolean> {
+	public async shouldHideNote(packedNote: Packed<'Note'>, meId: MiUser['id'] | null, mutedAgents?: Set<string>): Promise<boolean> {
+		if (packedNote.agent && (mutedAgents ? this.matchesAgentMute(packedNote, mutedAgents) : await this.isAgentMuted([packedNote], meId))) return true;
 		if (meId === packedNote.userId) return false;
 		// TODO: isVisibleForMe を使うようにしても良さそう(型違うけど)
 
@@ -407,6 +424,7 @@ export class NoteEntityService implements OnModuleInit {
 				packedFiles: Map<MiNote['fileIds'][number], Packed<'DriveFile'> | null>;
 				placements?: PlacementMap;
 				relatedNotes?: Map<string, MiNote | null>;
+				mutedAgents?: Set<string>;
 				packedUsers: Map<MiUser['id'], Packed<'UserLite'>>
 			};
 		},
@@ -457,6 +475,8 @@ export class NoteEntityService implements OnModuleInit {
 			createdAt: this.idService.parse(note.id).date.toISOString(),
 			userId: note.userId,
 			user: packedUsers?.get(note.userId) ?? this.userEntityService.pack(note.user ?? note.userId, me),
+			...(note.agent ? { agent: note.agent } : {}),
+			...(note.agentTarget ? { agentTarget: note.agentTarget } : {}),
 			text: text,
 			cw: note.cw,
 			visibility: note.visibility,
@@ -530,7 +550,7 @@ export class NoteEntityService implements OnModuleInit {
 
 		this.treatVisibility(packed);
 
-		if (!opts.skipHide && (await this.shouldHideNote(packed, meId))) {
+		if (!opts.skipHide && (await this.shouldHideNote(packed, meId, options?._hint_?.mutedAgents))) {
 			this.hideNote(packed);
 		}
 
@@ -588,6 +608,11 @@ export class NoteEntityService implements OnModuleInit {
 		},
 	) {
 		if (notes.length === 0) return [];
+		const muted = me && notes.some(n => n.agent || n.renote?.agent || n.reply?.agent) ? await this.getAgentMutes(me.id) : undefined;
+		if (muted?.size) {
+			notes = notes.filter(n => !this.matchesAgentMute(n, muted) && !(n.renote && this.matchesAgentMute(n.renote, muted)));
+			if (!notes.length) return [];
+		}
 
 		const bufferedReactions = this.meta.enableReactionsBuffering ? await this.reactionsBufferingService.getMany([...getAppearNoteIds(notes)]) : null;
 
@@ -672,6 +697,7 @@ export class NoteEntityService implements OnModuleInit {
 		return await Promise.all(notes.map(n => this.pack(n, me, {
 			...options,
 			_hint_: {
+				mutedAgents: muted,
 				bufferedReactions,
 				placements,
 				relatedNotes,

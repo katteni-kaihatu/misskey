@@ -5,6 +5,7 @@
 
 import { Check, Entity, Index, JoinColumn, Column, PrimaryColumn, ManyToOne } from 'typeorm';
 import { noteVisibilities, noteReactionAcceptances } from '@/types.js';
+import type { AgentProfile } from './Agent.js';
 import { id } from './util/id.js';
 import { MiUser } from './User.js';
 import { MiChannel } from './Channel.js';
@@ -27,6 +28,12 @@ import type { MiDriveFile } from './DriveFile.js';
 @Check('CHK_NOTE_CHANNEL_ONLY', '"includeDefault" IS DISTINCT FROM FALSE OR ("localOnly" AND NOT "gridspaceShared")')
 @Entity('note')
 export class MiNote {
+	@Column('jsonb', { nullable: true })
+	public agent: AgentProfile | null;
+
+	@Column('jsonb', { nullable: true })
+	public agentTarget: (AgentProfile & { ownerUsername: string }) | null;
+
 	@PrimaryColumn(id())
 	public id: string;
 

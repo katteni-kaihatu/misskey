@@ -50,7 +50,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 	<template v-else>
 		<MkNoteDetailedArticle :channel="appearNote.channel" :placements="!appearNote.isHidden && appearNote.multiNoteKind ? appearNote.channelPlacements : undefined" :showChannelLink="false" :compactTop="isRenote" @contextmenu.stop="onContextmenu">
-			<template #header><MkNoteDetailedHeader :user="appearNote.user" :visibility="appearNote.visibility" :localOnly="appearNote.localOnly" :noRelay="appearNote.noRelay"><MkInstanceTicker v-if="showTicker" :host="appearNote.user.host" :instance="appearNote.user.instance"/></MkNoteDetailedHeader></template>
+			<template #header><MkNoteDetailedHeader :agent="appearNote.agent" :agentTarget="appearNote.agentTarget" :user="appearNote.user" :visibility="appearNote.visibility" :localOnly="appearNote.localOnly" :noRelay="appearNote.noRelay"><MkInstanceTicker v-if="showTicker" :host="appearNote.user.host" :instance="appearNote.user.instance"/></MkNoteDetailedHeader></template>
 			<div :class="$style.noteContent">
 				<MkNotePlacements v-if="!appearNote.isHidden && appearNote.multiNoteKind" :placements="appearNote.channelPlacements" :unavailable="appearNote.channelPlacementsUnavailable" :includeDefault="appearNote.includeDefault"/>
 				<MkNoteCw v-if="appearNote.cw != null" v-model="showContent" :cw="appearNote.cw" :text="appearNote.text" :author="appearNote.user" :emojiUrls="appearNote.emojis" :files="appearNote.files" :poll="appearNote.poll" :renote="appearNote.renote" interactive/>
@@ -61,7 +61,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<MkAutoTranslatedNote v-slot="{ text, translated }" :note="appearNote" :active="appearNote.cw == null || showContent">
 						<MkNoteText
 							v-if="appearNote.text"
-							:parsedNodes="translated ? undefined : parsed"
+							:parsedNodes="translated || text !== appearNote.text ? undefined : parsed"
 							:text="text ?? ''"
 							:author="appearNote.user"
 							:nyaize="'respect'"

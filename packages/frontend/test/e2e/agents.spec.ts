@@ -1,0 +1,92 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { createHash, randomBytes } from 'node:crypto';
+import { test, expect } from './fixtures.js';
+import { BASE_URL, closeUserSetupDialog, registerUser, resetState, signIn } from './utils.js';
+
+// Uses the isolated Playwright database. Never follow a callback to Meta in a test.
+test.use({ locale: 'ja-JP', trace: 'off' });
+
+test.describe('AI connector', () => {
+	test.skip(process.env.MISSKEY_AGENTS !== '1', 'Requires the agent feature on the local test server');
+
+	test('authorize a connector and use enabled tools from a mobile notification', async ({ page, request }) => {
+		await resetState();
+		await registerUser('admin', 'pass', true);
+		await registerUser('alice', 'alice1234');
+		await signIn(page, 'alice', 'alice1234');
+		await closeUserSetupDialog(page);
+		const verifier = randomBytes(32).toString('base64url');
+		const redirect = 'https://agent.meta.ai/api/hatch/oauth/callback';
+		const client = { client_id: 'muse', redirect_uri: redirect };
+		const state = randomBytes(24).toString('base64url');
+		const params = new URLSearchParams({
+			...client, state, response_type: 'code', code_challenge_method: 'S256',
+			code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+		});
+		await page.route(redirect + '**', route => route.fulfill({ status: 200, body: 'Test callback' }));
+		await page.goto(BASE_URL + '/agent/authorize?' + params.toString());
+		await expect(page.getByText('自分だけにノートを送る', { exact: true })).toBeVisible();
+		await expect(page.getByText('@alice', { exact: true }).first()).toBeAttached();
+		const publish = process.env.MISSKEY_AGENT_PUBLISH === '1';
+		if (publish) await page.getByText('タイムラインに投稿する', { exact: true }).click();
+		const questions = publish && process.env.MISSKEY_AGENT_QUESTIONS === '1';
+		if (questions) await page.getByText('呼びかけを受け取る', { exact: true }).click();
+		const callback = page.waitForRequest(r => r.url().startsWith(redirect));
+		await page.getByRole('button', { name: '許可して追加' }).click();
+		const query = new URL((await callback).url()).searchParams;
+		expect(query.get('state')).toBe(state);
+		// Optional second worker with the same public origin and database.
+		const exchange = process.env.MISSKEY_AGENT_TEST_SECOND_WORKER === '1' ? 'http://127.0.0.1:61813' : BASE_URL;
+		const response = await request.post(exchange + '/agent/token', {
+			form: { ...client, code: query.get('code')!, code_verifier: verifier, grant_type: 'authorization_code' },
+		});
+		expect(response.ok()).toBe(true);
+		const { access_token: token } = await response.json();
+		const text = '集合まであと15分です。';
+		const receipt = await request.post('/agent/mcp', {
+			headers: { Authorization: 'Bearer ' + token },
+			data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'sendOwnerNote', arguments: { requestId: 'sample', text } } },
+		});
+		const { id } = (await receipt.json()).result.structuredContent;
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.goto(BASE_URL + '/my/notifications');
+		const notice = page.getByRole('link', { name: 'AIエージェントからノートが届きました' }).first();
+		await expect(notice).toHaveAttribute('href', '/settings/agents?item=' + id);
+		await expect(page.getByText(text)).not.toBeAttached();
+		await notice.click();
+		await expect(page.getByText(text)).toBeVisible();
+		await page.getByRole('button', { name: '既読にする' }).click();
+		await expect(page.getByRole('button', { name: '既読にする' })).not.toBeVisible();
+		if (publish) {
+			const pending = await request.post('/agent/v1/createNote', {
+				headers: { Authorization: 'Bearer ' + token },
+				data: { text: '投稿の確認', visibility: 'home', requestId: 'public' },
+			});
+			expect(pending.status()).toBe(202);
+			await page.getByRole('button', { name: '承認待ち' }).click();
+			await expect(page.getByText('投稿の確認', { exact: true })).toBeVisible();
+			const approved = page.waitForResponse(r => r.url().endsWith('/api/i/agents') && r.request().postDataJSON().action === 'accept');
+			await page.getByRole('button', { name: 'この内容で投稿' }).click();
+			const { noteId } = await (await approved).json();
+			await page.goto(BASE_URL + '/notes/' + noteId);
+			await expect(page.getByText('投稿の確認', { exact: true }).first()).toBeVisible();
+			await expect(page.getByText(/Muse.*AI代理投稿/).first()).toBeVisible();
+			if (questions) {
+				await page.locator('article button .ti-dots').first().click();
+				await page.getByText('Muse に聞く', { exact: true }).click();
+				await page.getByRole('textbox').last().fill('今日はどうだった？');
+				await page.getByRole('button', { name: 'OK', exact: true }).last().click();
+				const send = page.waitForResponse(r => r.url().endsWith('/api/i/agents') && r.request().postDataJSON().action === 'ask');
+				await page.getByRole('button', { name: 'OK', exact: true }).last().click();
+				const { noteId: questionId } = await (await send).json();
+				await page.goto(BASE_URL + '/notes/' + questionId);
+				await expect(page.getByText('今日はどうだった？', { exact: true }).first()).toBeVisible();
+				await expect(page.locator('header').filter({ hasText: '→ 🪐 Muse' }).getByRole('link', { name: '@alice' }).first()).toBeVisible();
+			}
+		}
+	});
+});

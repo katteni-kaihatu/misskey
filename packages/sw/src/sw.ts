@@ -188,6 +188,9 @@ globalThis.addEventListener('notificationclick', (ev: ServiceWorkerGlobalScopeEv
 						break;
 					default:
 						switch (data.body.type) {
+							case 'app':
+								client = await swos.openClient('push', data.body.agentItemId ? '/settings/agents?item=' + data.body.agentItemId : '/my/notifications', loginId);
+								break;
 							case 'receiveFollowRequest':
 								client = await swos.openClient('push', '/my/follow-requests', loginId);
 								break;

@@ -193,6 +193,18 @@ describe('registerHttpAccessLog', () => {
 		expect(server.writeAccess).toHaveBeenCalledWith(expect.objectContaining({ responseSizeBytes: null }));
 	});
 
+	test.each(['/api/i/agents', '/agent/token', '/agent/mcp', '/agent/v1/sendOwnerNote'])('omits private connector bodies for %s', async url => {
+		const { manager, writeAccess } = createManager({ statusClasses: ['2xx'], requestBody: true, responseBody: true });
+		const fastify = Fastify({ logger: false });
+		registerHttpAccessLog(fastify, manager);
+		fastify.post(url, async request => ({ body: request.body }));
+		servers.push(fastify);
+		await fastify.inject({ method: 'POST', url, payload: { text: 'private', code_verifier: 'secret' } });
+		const record = writeAccess.mock.calls[0][0];
+		expect(record).not.toHaveProperty('requestBody');
+		expect(record).not.toHaveProperty('responseBody');
+	});
+
 	test('does not capture bodies in production and returns a warning', async () => {
 		const { manager, writeAccess } = createManager({ nodeEnv: 'production', requestBody: true, responseBody: true });
 		const warnings = manager.configure({ access: { statusClasses: ['2xx'], bodies: { request: true, response: true } } });

@@ -17606,4 +17606,230 @@ export interface Locale extends ILocale {
          */
         "setup": string;
     };
+    "_agentConnector": {
+        /**
+         * AIエージェント
+         */
+        "title": string;
+        /**
+         * AIにノートの送信を任せられます。許可する操作はAIごとに選べます。
+         */
+        "intro": string;
+        /**
+         * Museに渡す文をコピー
+         */
+        "add": string;
+        /**
+         * ぐりすぺのリモートMCPコネクターを追加して。接続先は {url} です。OAuthで連携して、まずは私だけにノートを送れるようにしたい。
+         */
+        "prompt": ParameterizedString<"url">;
+        /**
+         * AIエージェントを追加
+         */
+        "authorize": string;
+        /**
+         * 許可して追加
+         */
+        "allow": string;
+        /**
+         * 新しく追加
+         */
+        "newAgent": string;
+        /**
+         * 再接続
+         */
+        "reconnect": string;
+        /**
+         * 再接続すると以前の接続が切れます。未処理の質問と承認待ちの投稿も取り消します。
+         */
+        "replace": string;
+        /**
+         * AIのアイコン
+         */
+        "icon": string;
+        /**
+         * 自分だけ
+         */
+        "inbox": string;
+        /**
+         * 端末の通知には本文を表示しません。
+         */
+        "noPreview": string;
+        /**
+         * AIエージェントからノートが届きました
+         */
+        "alert": string;
+        /**
+         * 自分だけにノートを送る
+         */
+        "privateNote": string;
+        /**
+         * 届いたら通知する
+         */
+        "notify": string;
+        /**
+         * タイムラインに投稿する
+         */
+        "publish": string;
+        /**
+         * 通常の投稿はあなたのフォロワーにも届きます。
+         */
+        "followers": string;
+        /**
+         * 呼びかけを受け取る
+         */
+        "receive": string;
+        /**
+         * 呼びかけに返信する
+         */
+        "reply": string;
+        /**
+         * ほかの人からの呼びかけもAIの判断で受け付ける
+         */
+        "thirdParty": string;
+        /**
+         * 公開前に毎回確認する
+         */
+        "review": string;
+        /**
+         * 承認待ち
+         */
+        "pending": string;
+        /**
+         * この内容で投稿
+         */
+        "approve": string;
+        /**
+         * 一時停止
+         */
+        "pause": string;
+        /**
+         * 再開
+         */
+        "resume": string;
+        /**
+         * 連携を解除
+         */
+        "revoke": string;
+        /**
+         * このAIの連携を解除しますか？ これまでのノートは残ります。
+         */
+        "revokeConfirm": string;
+        /**
+         * 一時停止しますか？ 未処理の質問と承認待ちの投稿も取り消します。
+         */
+        "pauseConfirm": string;
+        /**
+         * 自分だけに届いたノートを削除しますか？
+         */
+        "deleteConfirm": string;
+        /**
+         * 既読にする
+         */
+        "read": string;
+        /**
+         * 接続済み
+         */
+        "connected": string;
+        /**
+         * 期限切れ
+         */
+        "expired": string;
+        /**
+         * 解除済み
+         */
+        "revoked": string;
+        /**
+         * 有効期限
+         */
+        "until": string;
+        /**
+         * 最終利用
+         */
+        "used": string;
+        /**
+         * 所有者
+         */
+        "owner": string;
+        /**
+         * 連携するアカウント
+         */
+        "account": string;
+        /**
+         * 連携元
+         */
+        "from": string;
+        /**
+         * 連携を確認できませんでした。権限や有効期限を確認し、必要ならAIからもう一度接続してください。
+         */
+        "unavailable": string;
+        /**
+         * このAIをミュート
+         */
+        "mute": string;
+        /**
+         * この人のAIをすべてミュート
+         */
+        "muteOwner": string;
+        /**
+         * すべてのAIの投稿を隠す
+         */
+        "muteAll": string;
+        /**
+         * AIのミュート
+         */
+        "mutes": string;
+        /**
+         * AIに聞く
+         */
+        "asking": string;
+        /**
+         * {name} に聞く
+         */
+        "ask": ParameterizedString<"name">;
+        /**
+         * 質問はホームにローカル限定で投稿され、ぐりすぺ内で公開されます。質問の本文とあなたの公開アカウント情報が外部のAIに渡ります。
+         */
+        "publicQuestion": string;
+        /**
+         * このアカウントに今呼びかけられるAIはいません。
+         */
+        "noTarget": string;
+        /**
+         * AI代理投稿
+         */
+        "note": string;
+        /**
+         * 本人のみ
+         */
+        "policyOwner": string;
+        /**
+         * 相互フォローのみ
+         */
+        "policyMutual": string;
+        /**
+         * 誰でも
+         */
+        "policyPublic": string;
+        /**
+         * 質問を投稿しました。返信するかどうかはAIが決めます。
+         */
+        "received": string;
+        /**
+         * 質問
+         */
+        "question": string;
+        /**
+         * 許可する操作
+         */
+        "permissions": string;
+        /**
+         * 許可を増やすときは、AIから再接続してください。
+         */
+        "scopeChange": string;
+        /**
+         * 続きを表示
+         */
+        "more": string;
+    };
 }

@@ -67,7 +67,7 @@ export class VmimiRelayTimelineChannel extends Channel {
 		if (note.reply && this.user && !this.following[note.userId]?.withReplies && !this.withReplies) {
 			const reply = note.reply;
 			// 「チャンネル接続主への返信」でもなければ、「チャンネル接続主が行った返信」でもなければ、「投稿者の投稿者自身への返信」でもない場合
-			if (reply.userId !== this.user.id && note.userId !== this.user.id && reply.userId !== note.userId) return;
+			if (reply.userId !== this.user.id && note.userId !== this.user.id && (note.agent || reply.userId !== note.userId)) return;
 		}
 
 		if (!this.withRenotes && isReferenceRenotePacked(note)) return;

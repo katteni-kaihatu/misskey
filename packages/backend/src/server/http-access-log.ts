@@ -141,7 +141,9 @@ export function registerHttpAccessLog(fastify: FastifyInstance, manager: LogMana
 
 	// 送信前のpayloadを読み取りますが、元の値は変更せず、そのまま次のhookへ渡します。
 	fastify.addHook('onSend', (request, reply, payload, done) => {
-		if (!manager.shouldWriteAccess(reply.statusCode)) {
+		// OAuth grants and agent notes must stay out of both request and response body logs.
+		const route = request.routeOptions.url;
+		if (route === '/api/i/agents' || route?.startsWith('/agent/') || !manager.shouldWriteAccess(reply.statusCode)) {
 			done(null, payload);
 			return;
 		}

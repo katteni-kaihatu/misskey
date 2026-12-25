@@ -39,7 +39,12 @@ export class MainChannel extends Channel {
 	@bindThis
 	private async onData(data: EventTypesToEventPayload<MainEventTypes>) {
 		switch (data.type) {
+			case 'reply': {
+				if (data.body.agent && await this.noteEntityService.isAgentMuted([data.body], this.user?.id ?? null)) return;
+				break;
+			}
 			case 'notification': {
+				if (data.body.note?.agent && await this.noteEntityService.isAgentMuted([data.body.note], this.user?.id ?? null)) return;
 				// Ignore notifications from instances the user has muted
 				if (isUserFromMutedInstance(data.body, this.userMutedInstances)) return;
 				if (data.body.userId && this.userIdsWhoMeMuting.has(data.body.userId)) return;
@@ -53,6 +58,7 @@ export class MainChannel extends Channel {
 				break;
 			}
 			case 'mention': {
+				if (data.body.agent && await this.noteEntityService.isAgentMuted([data.body], this.user?.id ?? null)) return;
 				if (isInstanceMuted(data.body, this.userMutedInstances)) return;
 				if (!this.isNoteVisibleForMe(data.body)) return;
 				if (this.isNoteMutedOrBlocked(data.body)) return;

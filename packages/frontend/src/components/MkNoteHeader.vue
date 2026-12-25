@@ -4,37 +4,44 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<header :class="[$style.root, { [$style.withMusic]: track && !prefer.r.musicStatusIconOnly.value }]">
-	<div v-if="mock" :class="$style.name">
-		<MkUserName :user="note.user"/>
+<header>
+	<div v-if="note.agent" :class="$style.agent">
+		<strong>{{ note.agent.name }}</strong>
+		<span :class="$style.isBot">{{ i18n.ts._agentConnector.note }}</span>
 	</div>
-	<MkA v-else v-user-preview="userPreview ?? note.user.id" :class="$style.name" :to="userPage(note.user)" @keydown.tab.stop>
-		<MkUserName :user="note.user"/>
-	</MkA>
-	<div v-if="note.user.isBot" :class="$style.isBot">bot</div>
-	<MkNowPlaying v-if="track" :class="[$style.music, { [$style.musicIconOnly]: prefer.r.musicStatusIconOnly.value }]" :track="track" :iconOnly="prefer.r.musicStatusIconOnly.value"/>
-	<div v-else :class="$style.username"><MkAcct :user="note.user"/></div>
-	<div v-if="note.user.badgeRoles" :class="$style.badgeRoles">
-		<img v-for="(role, i) in note.user.badgeRoles" :key="i" v-tooltip="role.name" :class="$style.badgeRole" :src="role.iconUrl!"/>
-	</div>
-	<div :class="$style.info">
-		<div v-if="mock">
-			<MkTime :time="note.createdAt" colored/>
+	<MkAgentTarget v-if="note.agentTarget" :target="note.agentTarget"/>
+	<div :class="[$style.root, { [$style.withMusic]: track && !prefer.r.musicStatusIconOnly.value }]">
+		<div v-if="mock" :class="$style.name">
+			<MkUserName :user="note.user"/>
 		</div>
-		<a v-else-if="externalNoteUrl" :href="noteUrl">
-			<MkTime :time="note.createdAt" colored/>
-		</a>
-		<MkA v-else :to="noteUrl ?? notePage(note)">
-			<MkTime :time="note.createdAt" colored/>
+		<MkA v-else v-user-preview="userPreview ?? note.user.id" :class="$style.name" :to="userPage(note.user)" @keydown.tab.stop>
+			<MkUserName :user="note.user"/>
 		</MkA>
-		<span v-if="note.visibility !== 'public'" style="margin-left: 0.5em;" :title="i18n.ts._visibility[note.visibility]">
-			<i v-if="note.visibility === 'home'" class="ti ti-home"></i>
-			<i v-else-if="note.visibility === 'followers'" class="ti ti-lock"></i>
-			<i v-else-if="note.visibility === 'specified'" ref="specified" class="ti ti-mail"></i>
-		</span>
-		<span v-if="note.localOnly" style="margin-left: 0.5em;" :title="i18n.ts._visibility['disableFederation']"><i class="ti ti-rocket-off"></i></span>
-		<span v-else-if="note.noRelay" :class="$style.noRelay" :title="i18n.ts._visibility.noRelay" role="img" :aria-label="i18n.ts._visibility.noRelay"><i class="ti ti-route-off" aria-hidden="true"></i></span>
-		<span v-if="note.channel" style="margin-left: 0.5em;" :title="note.channel.name"><i class="ti ti-device-tv"></i></span>
+		<div v-if="note.user.isBot" :class="$style.isBot">bot</div>
+		<MkNowPlaying v-if="track" :class="[$style.music, { [$style.musicIconOnly]: prefer.r.musicStatusIconOnly.value }]" :track="track" :iconOnly="prefer.r.musicStatusIconOnly.value"/>
+		<div v-else :class="$style.username"><MkAcct :user="note.user"/></div>
+		<div v-if="note.user.badgeRoles" :class="$style.badgeRoles">
+			<img v-for="(role, i) in note.user.badgeRoles" :key="i" v-tooltip="role.name" :class="$style.badgeRole" :src="role.iconUrl!"/>
+		</div>
+		<div :class="$style.info">
+			<div v-if="mock">
+				<MkTime :time="note.createdAt" colored/>
+			</div>
+			<a v-else-if="externalNoteUrl" :href="noteUrl">
+				<MkTime :time="note.createdAt" colored/>
+			</a>
+			<MkA v-else :to="noteUrl ?? notePage(note)">
+				<MkTime :time="note.createdAt" colored/>
+			</MkA>
+			<span v-if="note.visibility !== 'public'" style="margin-left: 0.5em;" :title="i18n.ts._visibility[note.visibility]">
+				<i v-if="note.visibility === 'home'" class="ti ti-home"></i>
+				<i v-else-if="note.visibility === 'followers'" class="ti ti-lock"></i>
+				<i v-else-if="note.visibility === 'specified'" ref="specified" class="ti ti-mail"></i>
+			</span>
+			<span v-if="note.localOnly" style="margin-left: 0.5em;" :title="i18n.ts._visibility['disableFederation']"><i class="ti ti-rocket-off"></i></span>
+			<span v-else-if="note.noRelay" :class="$style.noRelay" :title="i18n.ts._visibility.noRelay" role="img" :aria-label="i18n.ts._visibility.noRelay"><i class="ti ti-route-off" aria-hidden="true"></i></span>
+			<span v-if="note.channel" style="margin-left: 0.5em;" :title="note.channel.name"><i class="ti ti-device-tv"></i></span>
+		</div>
 	</div>
 </header>
 </template>
@@ -46,12 +53,13 @@ import { i18n } from '@/i18n.js';
 import { notePage } from '@@/js/note.js';
 import { userPage } from '@@/js/user.js';
 import { DI } from '@/di.js';
+import MkAgentTarget from '@/components/MkAgentTarget.vue';
 import MkNowPlaying from '@/components/MkNowPlaying.vue';
 import { useNowPlaying } from '@/composables/use-now-playing.js';
 import { prefer } from '@/preferences.js';
 
 const props = defineProps<{
-	note: Pick<Misskey.entities.Note, 'id' | 'createdAt' | 'visibility' | 'localOnly' | 'noRelay'> & {
+	note: Pick<Misskey.entities.Note, 'id' | 'createdAt' | 'visibility' | 'localOnly' | 'noRelay' | 'agent' | 'agentTarget'> & {
 		user: Pick<Misskey.entities.UserLite, 'name' | 'username' | 'host'> & Partial<Pick<Misskey.entities.UserLite, 'id' | 'emojis' | 'isBot' | 'badgeRoles' | 'hasMusicStatus'>>;
 		channel?: { name: string } | null;
 	};
@@ -65,6 +73,14 @@ const track = useNowPlaying(() => mock || !prefer.r.showMusicStatusInNoteHeader.
 </script>
 
 <style lang="scss" module>
+.agent {
+	display: flex;
+	flex-wrap: wrap;
+	gap: .5em;
+	color: var(--MI_THEME-accent);
+	overflow-wrap: anywhere;
+}
+
 .root {
 	display: flex;
 	align-items: baseline;

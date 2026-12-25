@@ -88,6 +88,9 @@ import { GridspacePlacementActionService } from './gridspace/GridspacePlacementA
 import { TimelinePlacementSource } from './gridspace/timeline/TimelinePlacementSource.js';
 import { NotePlacementService } from './NotePlacementService.js';
 import { GridspacePlacementService } from './gridspace/GridspacePlacementService.js';
+import { RateLimiterService } from '@/server/api/RateLimiterService.js';
+import { AgentAuthService } from './AgentAuthService.js';
+import { AgentService } from './AgentService.js';
 import { NoteCreateService } from './NoteCreateService.js';
 import { NoteDeleteService } from './NoteDeleteService.js';
 import { NotePiningService } from './NotePiningService.js';
@@ -456,6 +459,9 @@ const $ApQuestionService: Provider = { provide: 'ApQuestionService', useExisting
 		TimelinePlacementSource,
 		NotePlacementService,
 		GridspacePlacementService,
+		RateLimiterService,
+		AgentAuthService,
+		AgentService,
 		NoteCreateService,
 		NoteDeleteService,
 		NotePiningService,
@@ -826,6 +832,9 @@ const $ApQuestionService: Provider = { provide: 'ApQuestionService', useExisting
 		TimelinePlacementSource,
 		NotePlacementService,
 		GridspacePlacementService,
+		RateLimiterService,
+		AgentAuthService,
+		AgentService,
 		NoteCreateService,
 		NoteDeleteService,
 		NotePiningService,

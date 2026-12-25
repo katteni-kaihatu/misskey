@@ -144,7 +144,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</template>
 		<span v-else-if="notification.type === 'test'" :class="$style.text">{{ i18n.ts._notification.notificationWillBeDisplayedLikeThis }}</span>
 		<span v-else-if="notification.type === 'app'" :class="$style.text">
-			<Mfm :text="notification.body" :nowrap="false"/>
+			<a v-if="notification.agentItemId" :href="'/settings/agents?item=' + notification.agentItemId" @click.stop>{{ i18n.ts._agentConnector.alert }}</a>
+			<Mfm v-else :text="notification.body" :nowrap="false"/>
 		</span>
 
 		<div v-if="notification.type === 'reaction:grouped'">

@@ -15,6 +15,7 @@ import { i18n } from '@/i18n.js';
 import { instance } from '@/instance.js';
 import * as os from '@/os.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import { askAgent } from '@/utility/agent-question.js';
 import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
 import { store } from '@/store.js';
 import { miLocalStorage } from '@/local-storage.js';
@@ -353,6 +354,22 @@ export function getNoteMenu(props: {
 	const menuItems: MenuItem[] = [];
 
 	if ($i) {
+		const agent = appearNote.agent;
+		if (agent) {
+			const t = i18n.ts._agentConnector;
+			const label = { type: 'label' as const, text: t.title };
+			menuItems.push(misskeyApi('i/agents', { action: 'suggest', username: appearNote.user.username }).then(res =>
+				res.agents?.some(a => a.id === agent.id) ? {
+					icon: 'ti ti-robot', text: i18n.tsx._agentConnector.ask({ name: agent.name }),
+					action: () => { void askAgent(undefined, { id: agent.id, username: appearNote.user.username }); },
+				} : label).catch(() => label), {
+				icon: 'ti ti-volume-3', text: t.mute,
+				action: () => { void os.apiWithDialog('i/agents', { action: 'mute', target: 'agent:' + agent.id }); },
+			}, {
+				icon: 'ti ti-volume-3', text: t.muteOwner,
+				action: () => { void os.apiWithDialog('i/agents', { action: 'mute', target: 'owner:' + appearNote.userId }); },
+			}, { type: 'divider' });
+		}
 		const statePromise = misskeyApi('notes/state', {
 			noteId: appearNote.id,
 		});

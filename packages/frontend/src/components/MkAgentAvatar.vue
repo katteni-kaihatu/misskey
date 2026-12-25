@@ -1,0 +1,51 @@
+<!--
+ SPDX-FileCopyrightText: syuilo and misskey-project
+ SPDX-License-Identifier: AGPL-3.0-only
+-->
+
+<template>
+<span :class="$style.root">
+	<span role="img" :aria-label="agent.name" :class="$style.face">{{ agent.icon }}</span>
+	<MkAvatar :class="$style.owner" :user="user" :link="!mock" :preview="!mock"/>
+</span>
+</template>
+
+<script lang="ts" setup>
+import type { entities } from 'misskey-js';
+
+defineProps<{
+	agent: NonNullable<entities.Note['agent']>;
+	user: entities.UserLite;
+	mock?: boolean;
+}>();
+</script>
+
+<style module lang="scss">
+.root {
+	display: block;
+	position: relative;
+	container-type: inline-size;
+	overflow: visible;
+}
+
+.face {
+	display: grid;
+	place-items: center;
+	width: 100%;
+	aspect-ratio: 1;
+	border-radius: 50%;
+	background: var(--MI_THEME-accentedBg);
+	font-size: 60cqw;
+	line-height: 1;
+}
+
+.owner {
+	position: absolute !important;
+	right: -4%;
+	bottom: -4%;
+	height: 44% !important;
+	width: 44% !important;
+	border-radius: 50%;
+	box-shadow: 0 0 0 2px var(--MI_THEME-panel);
+}
+</style>

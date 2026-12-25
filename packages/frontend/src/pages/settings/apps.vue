@@ -5,6 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <div class="_gaps_m">
+	<MkA v-if="agentsEnabled" to="/settings/agents"><i class="ti ti-robot"></i> {{ i18n.ts._agentConnector.title }}</MkA>
 	<MkPagination :paginator="paginator">
 		<template #empty><MkResult type="empty"/></template>
 		<template #default="{items}">
@@ -77,6 +78,11 @@ function revoke(token: Misskey.entities.IAppsResponse[number]) {
 const headerActions = computed(() => []);
 
 const headerTabs = computed(() => []);
+
+const agentsEnabled = ref(false);
+misskeyApi('i/agents', { action: 'status' }).then(res => {
+	agentsEnabled.value = !!res.enabled;
+}).catch(() => { /* older servers */ });
 
 definePage(() => ({
 	title: i18n.ts.installedApps,

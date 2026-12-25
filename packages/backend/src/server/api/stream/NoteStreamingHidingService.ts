@@ -64,6 +64,7 @@ export class NoteStreamingHidingService {
 		}
 
 		const renoteChain = this.collectRenoteChain(note);
+		if (renoteChain.some(n => n.agent) && await this.noteEntityService.isAgentMuted(renoteChain, meId)) return null;
 		const shouldHide = await Promise.all(renoteChain.map(n => this.noteEntityService.shouldHideNote(n, meId)));
 		const shouldHideReply = await Promise.all(renoteChain.map(n => n.reply ? this.noteEntityService.shouldHideNote(n.reply, meId) : false));
 

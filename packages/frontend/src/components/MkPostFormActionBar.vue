@@ -11,6 +11,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<button class="_button" :class="[$style.footerButton, { [$style.footerButtonActive]: useCw }]" :aria-label="i18n.ts.useCw" :title="i18n.ts.useCw" @click="event => emit('cw', event)"><i class="ti ti-eye-off"></i></button>
 	<button v-if="showHashtags" class="_button" :class="[$style.footerButton, { [$style.footerButtonActive]: hashtags }]" :aria-label="i18n.ts.hashtags" :title="i18n.ts.hashtags" @click="event => emit('hashtags', event)"><i class="ti ti-hash"></i></button>
 	<button class="_button" :class="$style.footerButton" :aria-label="i18n.ts.mention" :title="i18n.ts.mention" @click="event => emit('mention', event)"><i class="ti ti-at"></i></button>
+	<slot name="agent"/>
 	<button v-if="mfm" class="_button" :class="$style.footerButton" :aria-label="i18n.ts.addMfmFunction" :title="i18n.ts.addMfmFunction" @click="event => emit('mfm', event)"><i class="ti ti-palette"></i></button>
 	<button v-if="plugins" class="_button" :class="$style.footerButton" :aria-label="i18n.ts.plugins" :title="i18n.ts.plugins" @click="event => emit('plugins', event)"><i class="ti ti-plug"></i></button>
 	<button v-if="showPreview" class="_button" :class="[$style.footerButton, { [$style.footerButtonActive]: preview }]" :aria-label="i18n.ts.preview" :title="i18n.ts.preview" @click="event => emit('preview', event)"><i class="ti ti-eye"></i></button>

@@ -10,6 +10,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<SearchText>{{ i18n.ts._settings.serviceConnectionBanner }}</SearchText>
 		</MkFeatureBanner>
 
+		<FormLink v-if="agentsEnabled" to="/settings/agents"><template #icon><i class="ti ti-robot"></i></template>{{ i18n.ts._agentConnector.title }}</FormLink>
+
 		<SearchMarker :keywords="['api', 'app', 'token', 'accessToken']">
 			<FormSection>
 				<template #label><i class="ti ti-api"></i> <SearchLabel>{{ i18n.ts._settings.api }}</SearchLabel></template>
@@ -104,6 +106,11 @@ async function generateToken() {
 const headerActions = computed(() => []);
 
 const headerTabs = computed(() => []);
+
+const agentsEnabled = ref(false);
+misskeyApi('i/agents', { action: 'status' }).then(res => {
+	agentsEnabled.value = !!res.enabled;
+}).catch(() => { /* older servers */ });
 
 definePage(() => ({
 	title: i18n.ts._settings.serviceConnection,

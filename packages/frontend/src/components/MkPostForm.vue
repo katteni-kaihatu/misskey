@@ -98,7 +98,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<MkLastFmTrackCard v-if="sharedLastFmUrl && (!useCw || showPreview)" :url="sharedLastFmUrl" :class="$style.sharedTrack"/>
 	<div v-if="showingOptions" style="padding: 8px 16px;">
 	</div>
-	<footer ref="footerEl" :class="$style.footer"><MkPostFormActionBar :poll="!!poll" :useCw="useCw" drive showHashtags :hashtags="withHashtags" :mfm="showAddMfmFunction" :plugins="postFormActions.length > 0" @upload="chooseFileFromPc" @drive="chooseFileFromDrive" @poll="togglePoll" @cw="useCw = !useCw" @hashtags="withHashtags = !withHashtags" @mention="insertMention" @mfm="insertMfmFunction" @plugins="showActions" @emoji="insertEmoji"/></footer>
+	<footer ref="footerEl" :class="$style.footer"><MkPostFormActionBar :poll="!!poll" :useCw="useCw" drive showHashtags :hashtags="withHashtags" :mfm="showAddMfmFunction" :plugins="postFormActions.length > 0" @upload="chooseFileFromPc" @drive="chooseFileFromDrive" @poll="togglePoll" @cw="useCw = !useCw" @hashtags="withHashtags = !withHashtags" @mention="insertMention" @mfm="insertMfmFunction" @plugins="showActions" @emoji="insertEmoji">
+		<template #agent>
+			<button v-if="showAgentButton" v-tooltip="i18n.ts._agentConnector.asking" :aria-label="i18n.ts._agentConnector.asking" class="_button" :class="$style.footerButton" :disabled="posting" @click="ask"><i class="ti ti-robot"></i></button>
+		</template>
+	</MkPostFormActionBar></footer>
 	<datalist id="hashtags">
 		<option v-for="hashtag in recentHashtags" :key="hashtag" :value="hashtag"></option>
 	</datalist>
@@ -131,6 +135,7 @@ import MkPollEditor from '@/components/MkPollEditor.vue';
 import MkNoteSimple from '@/components/MkNoteSimple.vue';
 import MkGridspaceNoteLinkPreview from '@/components/MkGridspaceNoteLinkPreview.vue';
 import { erase, unique } from '@/utility/array.js';
+import { askAgent, canAskAgent } from '@/utility/agent-question.js';
 import { extractMentions } from '@/utility/extract-mentions.js';
 import { formatTimeString } from '@/utility/format-time-string.js';
 import { Autocomplete } from '@/utility/autocomplete.js';
@@ -1648,6 +1653,32 @@ async function postAsScheduled() {
 
 function cancel() {
 	emit('cancel');
+}
+
+const agentsEnabled = ref(false);
+if (!props.mock && $i) canAskAgent().then(enabled => {
+	agentsEnabled.value = enabled;
+});
+const showAgentButton = computed(() => agentsEnabled.value && !postAccount.value && !targetChannel.value &&
+	!preparing.value && !posted.value && !pendingCreate.value && !resolvingLinkedQuote.value &&
+	!gridspaceQuote.value && !fixedQuoteDestination.value && !destinations.value.channels.length && destinations.value.includeDefault &&
+	!renoteTargetNote.value && !replyTargetNote.value && !quoteId.value && !useCw.value && !poll.value &&
+	!scheduledAt.value && !files.value.length && !uploader.items.value.length && !withHashtags.value &&
+	(visibility.value === 'public' || visibility.value === 'home') && text.value.length <= 2000);
+
+async function ask() {
+	if (posting.value || !showAgentButton.value) return;
+	const original = text.value;
+	posting.value = true;
+	try {
+		if (await askAgent(original || undefined) && text.value === original) {
+			clear();
+			await deleteDraft();
+			emit('posted');
+		}
+	} finally {
+		posting.value = false;
+	}
 }
 
 function insertMention() {

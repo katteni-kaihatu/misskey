@@ -6,5 +6,5 @@
 import { MiUser } from '@/models/User.js';
 
 export function isReply(note: any, viewerId?: MiUser['id'] | undefined | null): boolean {
-	return note.replyId && note.replyUserId !== note.userId && note.replyUserId !== viewerId;
+	return note.replyId && (note.agent != null || note.replyUserId !== note.userId) && note.replyUserId !== viewerId;
 }

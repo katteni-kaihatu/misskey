@@ -243,6 +243,7 @@ async function composeNotification(data: PushNotificationDataMap[keyof PushNotif
 					}];
 
 				case 'app':
+					if (data.body.agentItemId) return [i18n.ts._agentConnector.alert, { data }];
 					return [data.body.header ?? data.body.body, {
 						body: data.body.header ? data.body.body : '',
 						icon: data.body.icon ?? undefined,

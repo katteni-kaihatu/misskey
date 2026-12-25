@@ -178,7 +178,15 @@ type MinimumUser = {
 	uri: MiUser['uri'];
 };
 
+export type AgentPost = {
+	manager: import('typeorm').EntityManager;
+	agent?: MiNote['agent'];
+	target?: MiNote['agentTarget'];
+	afterCommit?: () => void;
+};
+
 type Option = {
+	agentPost?: AgentPost;
 	createdAt?: Date | null;
 	postingClient?: string | null;
 	name?: string | null;
@@ -317,6 +325,7 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 		isBot: MiUser['isBot'];
 		isCat: MiUser['isCat'];
 	}, data: {
+		agentPost?: AgentPost;
 		createdAt: Date;
 		postingClient?: string | null;
 		replyId: MiNote['id'] | null;
@@ -490,6 +499,7 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 		return this.create(user, {
 			multiNote: data.multiNote,
 			multiNoteConversationRootId: data.multiNoteConversationRootId,
+			agentPost: data.agentPost,
 			createdAt: data.createdAt,
 			files: files,
 			poll: data.poll,
@@ -792,10 +802,14 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 		const note = result.note;
 		if (note.multiNoteKind) this.wakeDispatch();
 
-		setImmediate('post created', { signal: this.#shutdownController.signal }).then(
-			() => this.postNoteCreated(note, user, data, silent, tags!, mentionedUsers!),
-			() => { /* aborted, ignore this */ },
-		);
+		const deliver = () => {
+			setImmediate('post created', { signal: this.#shutdownController.signal }).then(
+				() => this.postNoteCreated(note, user, data, silent, tags!, mentionedUsers!),
+				() => { /* aborted, ignore this */ },
+			);
+		};
+		if (data.agentPost) data.agentPost.afterCommit = deliver;
+		else deliver();
 
 		return note;
 	}
@@ -807,6 +821,8 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 			includeDefault,
 			multiNoteKind: data.placements ? 'root' : data.multiNoteConversationRootId ? 'conversation-reply' : null,
 			multiNoteRootId: data.multiNoteConversationRootId ?? null,
+			agent: data.agentPost?.agent ?? null,
+			agentTarget: data.agentPost?.target ?? null,
 			id: this.idService.gen(data.createdAt?.getTime()),
 			fileIds: data.files ? data.files.map(file => file.id) : [],
 			replyId: data.reply ? data.reply.id : null,
@@ -867,7 +883,9 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 
 		// 投稿を作成
 		try {
-			if (insert.hasPoll || insert.gridspaceShared || insert.uri || data.gridspaceReply || insert.gridspaceQuote || insert.channelId || insert.multiNoteKind) {
+			if (data.agentPost) {
+				await data.agentPost.manager.insert(MiNote, insert);
+			} else if (insert.hasPoll || insert.gridspaceShared || insert.uri || data.gridspaceReply || insert.gridspaceQuote || insert.channelId || insert.multiNoteKind) {
 				// Persist delivery with the note; tombstones serialize against late/replayed creates.
 				const replay = await this.db.transaction(async transactionalEntityManager => {
 					if (data.placements) {
